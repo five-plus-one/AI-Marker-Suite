@@ -231,7 +231,8 @@ const ZhixueAdapter = {
 
     shouldInitialize() {
         // 在整个智学网域名上都初始化，以便在首页也能使用油猴菜单
-        return window.location.hostname.includes('zhixue.com');
+        const host = window.location.hostname;
+        return host === 'zhixue.com' || host.endsWith('.zhixue.com');
     },
 
     // 快速页面检查（不等待 DOM），用于 URL 变化监听器
