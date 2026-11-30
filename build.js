@@ -221,7 +221,7 @@ const BUILD_CONFIGS = [
                 '*://ercdmark.eduyunhen.com/*',
                 '*://t.willclass.com/exams/judge/*',
                 '*://cxbc.xbzt.cn/*',
-                'https://www.yjzhixue.com/marking/*',
+                '*://www.yjzhixue.com/marking/*',
                 '*://www.xinjiaoyu.com/*',
                 '*://aimarking.five-plus-one.com/*',
                 '*://five-plus-one.github.io/*',
