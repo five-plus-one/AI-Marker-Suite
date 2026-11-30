@@ -219,7 +219,7 @@ const BUILD_CONFIGS = [
                 '*://yunyuejuan.zhengrui-edu.com/MarkingOss/NormalReadOssPaper*',
                 '*://ercdmark.eduyunhen.com/*',
                 '*://t.willclass.com/exams/judge/*',
-                'https://cxbc.xbzt.cn/*',
+                '*://cxbc.xbzt.cn/*',
                 '*://www.xinjiaoyu.com/*',
                 '*://aimarking.five-plus-one.com/*',
                 '*://five-plus-one.github.io/*',
