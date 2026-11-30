@@ -301,7 +301,7 @@ test('变异自检 M1：放宽 zhixue 守卫吞全平台 → 竞争矩阵必红�
     // 先到先得语义下，劫持风险从"末位覆盖"移到"早期适配器乱认领+first-wins 锁定"——
     // 首位适配器守卫放宽即劫持：haofenshu 的页面被 zhixue 认领后 haofenshu 反被冲突守卫挡下
     const r = run({ host: 'yue.haofenshu.com', path: '/minions/paper/1' }, {
-        mutations: [{ file: 'src/adapters/zhixue/adapter.js', find: "return window.location.hostname.includes('zhixue.com');", replace: 'return true;' }],
+        mutations: [{ file: 'src/adapters/zhixue/adapter.js', find: "return host === 'zhixue.com' || host.endsWith('.zhixue.com');", replace: 'return true;' }],
     });
     assert.strictEqual(r.winner && r.winner.id, 'zhixue', '劫持形态可检出（矩阵断言将红）');
     assert.notStrictEqual(r.winner && r.winner.id, 'haofenshu');
