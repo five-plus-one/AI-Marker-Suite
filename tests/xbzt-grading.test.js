@@ -35,7 +35,7 @@ function scene() {
     const element = new Input();
     element.ownerDocument = { defaultView: page };
     const label = { value: '1', options: [], selectedOptions: [{ textContent: '第1题' }] };
-    const mode = { value: 'BY_QUESTION', options: [{ value: 'BY_QUESTION' }] };
+    const mode = { value: 'BY_QUESTION', options: [{ value: 'BY_STUDENT' }, { value: 'BY_QUESTION' }] };
     const canvas = { width: 400, height: 200 };
     const button = { textContent: '提交分数', getAttribute: () => null, matches: () => false, click() {} };
     const root = {
@@ -76,7 +76,7 @@ function scene() {
         };
     }
 
-    return { adapter, element, button, label, location, request, paper };
+    return { adapter, element, button, label, mode, location, request, paper };
 }
 
 test('小步智堂只获取当前题和当前答卷的原始图片', async () => {
@@ -151,3 +151,26 @@ test('小步智堂收到失败回执后保留待核对状态且不重复派发',
     assert.equal(clicks, 1);
 });
 
+
+test('小步智堂按人阅时提示切换且暂停脚本取图、填分和提交', async () => {
+    const { adapter, button, element, mode, request, paper } = scene();
+    request('GET', '/api/teaching/grading/tasks/10/papers/21').reply(paper());
+    mode.value = 'BY_STUDENT';
+    assert.match(adapter.getGradingStartError(), /左上角.*按题阅/);
+    assert.equal(await adapter.detectMarkingPage(), true);
+    assert.deepEqual(Array.from(await adapter.gatherAnswerImages()), []);
+    assert.equal(adapter.fillScores([0]), false);
+    assert.equal(element.value, '');
+
+    mode.value = 'BY_QUESTION';
+    assert.equal(adapter.getGradingStartError(), '');
+    assert.deepEqual(Array.from(await adapter.gatherAnswerImages()), [first, second]);
+    assert.equal(adapter.fillScores([2.5]), true);
+
+    mode.value = 'BY_STUDENT';
+    let clicks = 0;
+    button.click = () => clicks++;
+    assert.equal(await adapter.submitGrade(), false);
+    assert.match(adapter.lastSubmitError, /按题阅/);
+    assert.equal(clicks, 0);
+});
