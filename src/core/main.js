@@ -294,6 +294,12 @@ function calculateGradingResult(result, scoringConfig, maxScore) {
 async function startAutoGrading() {
     if (!window.aiGradingState.isRunning || window.aiGradingState.isPaused) return;
     const activeAdapter = window.__AI_MARKER_ADAPTER__;
+    const startError = activeAdapter?.getGradingStartError?.();
+    if (startError) {
+        stopAutoGrading();
+        showToast(startError);
+        return;
+    }
     if (activeAdapter?.isMultiPaperMode?.()) {
         stopAutoGrading();
         showToast('已切换到批量阅卷，请点击 AI 批改继续');

@@ -50,6 +50,17 @@ const XbztAdapter = {
         return observed.questions?.get(route.identity) || null;
     },
 
+    _findModeSelect(selects) {
+        return [...selects].find(select => [...select.options].some(option => option.value === 'BY_QUESTION'));
+    },
+
+    getGradingStartError() {
+        if (!this._onGradingRoute()) return '';
+        const selects = document.querySelector('.grading-workbench')?.querySelectorAll('select') || [];
+        return this._findModeSelect(selects)?.value === 'BY_STUDENT'
+            ? '请在小步智堂左上角切换为「按题阅」，再开始 AI 批改。' : '';
+    },
+
     _view() {
         const route = this._route();
         const question = this._question(route);
@@ -66,7 +77,7 @@ const XbztAdapter = {
             || button.getAttribute('aria-disabled') === 'true' || !(maxScore > 0) || maxScore !== question.maxScore
             || !Number.isFinite(roundStep) || roundStep <= 0) return null;
         const selects = [...root.querySelectorAll('select')];
-        const mode = selects.find(select => [...select.options].some(option => option.value === 'BY_QUESTION'));
+        const mode = this._findModeSelect(selects);
         const label = selects.find(select => select.value === route.question && /^第.+题/.test(select.selectedOptions[0]?.textContent.trim()))
             ?.selectedOptions[0]?.textContent.trim().split(' · ')[0];
         if (!label || !mode || mode.disabled || this._hasNotice(root, 'span', '题目详情')
@@ -108,7 +119,8 @@ const XbztAdapter = {
     },
 
     async gatherAnswerImages() {
-        this._gathered = this._view();
+        const view = this._view();
+        this._gathered = view?.mode === 'BY_QUESTION' ? view : null;
         return this._gathered?.urls.slice() || [];
     },
 
@@ -128,7 +140,7 @@ const XbztAdapter = {
     fillScores(scores) {
         this._filled = null;
         const view = this._view(), score = scores?.[0];
-        this.lastFillError = '请核对小步智堂当前答卷和分数后重新给分';
+        this.lastFillError = this.getGradingStartError() || '请核对小步智堂当前答卷和分数后重新给分';
         if (!this._matches(view, this._gathered) || this._pending || this._attempted === view.identity
             || !Array.isArray(scores) || scores.length !== 1 || !Number.isFinite(score) || score < 0 || score > view.maxScore
             || Math.abs(score / view.roundStep - Math.round(score / view.roundStep)) > 1e-8) return false;
@@ -148,7 +160,7 @@ const XbztAdapter = {
         const filled = this._filled;
         await guard.verify?.();
         const view = this._view();
-        this.lastSubmitError = '请在小步智堂核对当前答卷是否已保存';
+        this.lastSubmitError = this.getGradingStartError() || '请在小步智堂核对当前答卷是否已保存';
         if (!filled || filled !== this._filled || !this._matches(view, filled.view) || this._pending
             || this._attempted === view.identity || view.element.value === '' || view.element.valueAsNumber !== filled.score
             || guard.signal?.aborted || guard.isCurrent?.() === false) return false;
