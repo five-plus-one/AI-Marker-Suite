@@ -634,6 +634,14 @@ function toggleAutoGrading(event) {
         userEvent: event ? { type: event.type, trusted: event.isTrusted, detail: event.detail } : undefined,
     });
     const btn = document.querySelector('.ai-grade-btn');
+    const adapter = window.__AI_MARKER_ADAPTER__;
+    if (!window.aiGradingState.isRunning) {
+        const startError = adapter?.getGradingStartError?.();
+        if (startError) {
+            showToast(startError);
+            return;
+        }
+    }
     btn.disabled = true;
     setTimeout(() => btn.disabled = false, 800);
 
