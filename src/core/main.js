@@ -272,6 +272,13 @@ function handleLeaveMarkingPage() {
 // ========== 主控流程 ==========
 async function startAutoGrading() {
     if (!window.aiGradingState.isRunning || window.aiGradingState.isPaused) return;
+    const activeAdapter = window.__AI_MARKER_ADAPTER__;
+    const startError = activeAdapter?.getGradingStartError?.();
+    if (startError) {
+        stopAutoGrading();
+        showToast(startError);
+        return;
+    }
     if (stopIfGradingTaskChanged()) return;
     const runContext = createGradingContext();
     const diagnostic = typeof DiagnosticLog === 'undefined' ? undefined : DiagnosticLog;
