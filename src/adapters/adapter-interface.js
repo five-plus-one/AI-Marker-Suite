@@ -99,4 +99,6 @@
  * @property {() => {question: string, units: {label: string, maxScore: number}[]} | null} [getQuestionContext]
  *   从已确认的原生评分栏读取题号与小题满分；未就绪返回 null。
  *   不使用答卷编号、评分值、阅卷份数或生成的输入框下标代替题号。
+ * @property {() => string} [getGradingStartError]
+ *   返回当前阅卷模式需要用户处理的提示。返回空串时继续检查配置并批改。
  */

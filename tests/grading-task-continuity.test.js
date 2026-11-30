@@ -203,3 +203,24 @@ test('其他平台保留原有换卷参数，同时记录本轮耗时和结果',
     assert.equal(events[1].details.hasNext, true);
     assert.equal(e.state.isRunning, true);
 });
+
+test('当前阅卷模式需要切换时，点击与自动续批都在检查方案和读取答卷前提示', async () => {
+    const e = fixture();
+    load(e, 'src/core/main.js');
+    const message = '请切换为「按题阅」再开始';
+    e.adapter.getGradingStartError = () => message;
+    let reads = 0;
+    e.adapter.gatherAnswerImages = async () => { reads++; return []; };
+    e.sb.checkConfigReady = () => assert.fail('应先处理阅卷模式');
+    e.state.isRunning = false;
+    e.state.hasUnsavedChanges = true;
+    e.sb.toggleAutoGrading();
+    assert.equal(e.state.isRunning, false);
+    assert.deepEqual(e.calls.toasts, [message]);
+
+    e.state.isRunning = true;
+    await e.sb.startAutoGrading();
+    assert.equal(e.state.isRunning, false);
+    assert.equal(reads, 0);
+    assert.deepEqual(e.calls.toasts, [message, message]);
+});
