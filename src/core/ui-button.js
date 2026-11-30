@@ -636,6 +636,13 @@ function toggleAutoGrading(event) {
     });
     const btn = document.querySelector('.ai-grade-btn');
     const adapter = window.__AI_MARKER_ADAPTER__;
+    if (!window.aiGradingState.isRunning) {
+        const startError = adapter?.getGradingStartError?.();
+        if (startError) {
+            showToast(startError);
+            return;
+        }
+    }
     if (!window.aiGradingState.isRunning && !window.aiGradingState.hasUnsavedChanges &&
         adapter?.isMultiPaperMode?.()) {
         closeSettingsPanel();
