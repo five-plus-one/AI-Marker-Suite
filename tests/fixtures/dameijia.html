@@ -1,0 +1,121 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>达美嘉阅卷验收</title>
+<label><input id="auto" type="checkbox" checked>自动提交</label>
+<div id="demoCanvas"><canvas width="120" height="20"></canvas></div>
+<div class="panel">
+    <div class="groupListDiv">
+        <div class="item"><input class="form-control" readonly><span>满:3</span></div>
+        <div class="item" hidden><input class="form-control" readonly></div>
+    </div>
+    <div class="submitDiv"><button class="submit" hidden>提交</button></div>
+</div>
+<pre id="result"></pre>
+<script>
+const runId = new URLSearchParams(location.search).get('run');
+const store = { 'ai-grading-show-onboarding': false };
+window.GM_getValue = (key, fallback) => store[key] ?? fallback;
+window.GM_setValue = (key, value) => store[key] = value;
+window.GM_registerMenuCommand = () => {};
+window.GM_xmlhttpRequest = options => { queueMicrotask(() => options.onerror?.()); return { abort() {} }; };
+
+const input = document.querySelector('.item input');
+const button = document.querySelector('.submit');
+const auto = document.getElementById('auto');
+let bitmap;
+let failSave = false;
+const clicks = [];
+const rule = { questionNum: '5', fullScore: 3, scoreRuleType: 1, buchang: '1', qList1: [], qList2: [0, 1, 2, 3] };
+window.vm = {
+    status: 'yuejuan', panelType: 'shubiao', autoValue: true, groupEntiy: { stat: '1' },
+    imgCompleted: false, submitStatus: false, scoreRuleList: [rule], perGroupInfo_curUserCompletedTotal: 0,
+    async $nextTick() {}
+};
+window.hcanvas = { canvas: document.querySelector('canvas'), getImage: () => bitmap };
+async function showPaper(scoreId) {
+    vm.imgCompleted = false;
+    vm.submitStatus = false;
+    input.value = '';
+    vm.tasklist = [{
+        scoreId, questionNum: '5', groupName: '14', isException: 'F', fullScore: '3.00',
+        get score() { return input.value; },
+        set score(value) { input.value = value; }
+    }];
+    const image = new Image();
+    image.src = '/edei/imageAction!getTeacherAppScoreImage.action?scoreId=' + scoreId + '&crossPage=F';
+    await image.decode();
+    bitmap = { image };
+    vm.imgCompleted = true;
+}
+const initialPaper = showPaper('100');
+auto.onchange = () => { vm.autoValue = auto.checked; button.hidden = auto.checked; };
+button.onclick = async () => {
+    clicks.push([vm.tasklist[0].scoreId, vm.tasklist[0].score]);
+    vm.submitStatus = true;
+    if (failSave) return;
+    await new Promise(resolve => setTimeout(resolve, 25));
+    vm.perGroupInfo_curUserCompletedTotal++;
+    await showPaper('101');
+};
+</script>
+<script src="/__fixture/ai_marker.user.js"></script>
+<script>
+(async () => {
+    const assert = (condition, message) => { if (!condition) throw new Error(message); };
+    const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+    let result;
+    try {
+        await initialPaper;
+        for (let i = 0; i < 120 && !document.querySelector('.ai-grade-btn'); i++) await delay(50);
+        const adapter = window.__AI_MARKER_ADAPTER__;
+        assert(adapter?.id === 'dameijia' && document.querySelectorAll('.ai-grade-btn').length === 1, '阅卷按钮');
+        assert(adapter.getGradingStartError().includes('自动提交') && !adapter.fillScores([2]), '自动提交时保护原站');
+        auto.click();
+        const question = adapter.getQuestionContext();
+        const current = adapter.getPaperIdentity();
+        const task = adapter.getTaskIdentifier();
+        assert(question.units[0].label === '第14题' && question.units[0].maxScore === 3, '题号和满分');
+        assert(adapter.getScoreInputs()[0].roundStep === 1, '整数步长');
+        const [url] = await adapter.gatherAnswerImages();
+        const png = await adapter.fetchImageAsBase64(url);
+        assert(png.startsWith('iVBOR'), '导出原图为有效的 PNG');
+        const evidence = new Image();
+        evidence.src = 'data:image/png;base64,' + png;
+        await evidence.decode();
+        assert(evidence.naturalWidth === 480 && evidence.naturalHeight === 80, '保留原图尺寸');
+        assert(!adapter.fillScores([1.5]) && !adapter.fillScores([4]) && input.value === '', '限制原站可给分值');
+        assert(adapter.fillScores([0]) && input.value === '0' && clicks.length === 0, '零分填写与提交分离');
+        assert(adapter.fillScores([2]) && input.value === '2' && clicks.length === 0, '合成答卷两点得两分');
+        await adapter.submitGrade({ isCurrent: () => false });
+        assert(clicks.length === 0, '当前答卷校验失败时不提交');
+        vm.timeWarning = '请稍候';
+        assert(!await adapter.submitGrade() && clicks.length === 0, '平台计时时不提交非零分');
+        vm.timeWarning = null;
+        assert(await adapter.submitGrade({ isCurrent: () => adapter.getPaperIdentity() === current }), '原站保存确认');
+        assert(await adapter.waitForNextPaper(url, { paperId: current, taskId: task }), '同题换卷');
+        assert(clicks.length === 1 && clicks[0].join(':') === '100:2', '分数只提交给原答卷一次');
+        assert(!adapter.fillScores([1]), '禁止复用旧卷评分');
+        await adapter.gatherAnswerImages();
+        auto.click();
+        assert(!adapter.fillScores([1]), '途中开启自动提交后暂停');
+        auto.click();
+        vm.status = 'huiping';
+        assert(adapter.isRegradeMode() && !adapter.fillScores([1]), '回评隔离');
+        vm.status = 'yuejuan';
+        vm.tasklist.push(vm.tasklist[0]);
+        assert(!adapter.fillScores([1]), '多小题隔离');
+        vm.tasklist.pop();
+        assert(adapter.fillScores([1]), '新卷可填分');
+        const controller = new AbortController();
+        failSave = true;
+        setTimeout(() => controller.abort(), 40);
+        assert(!await adapter.submitGrade({ signal: controller.signal }), '没有保存回执时暂停');
+        vm.submitStatus = false;
+        assert(!adapter.fillScores([1]) && clicks.length === 2, '防止重复提交');
+        result = { runId, width: innerWidth, passed: true };
+    } catch (error) {
+        result = { runId, passed: false, error: String(error), stack: error.stack };
+    }
+    document.getElementById('result').textContent = btoa(unescape(encodeURIComponent(JSON.stringify(result))));
+})();
+</script>
