@@ -6,7 +6,7 @@ const DameijiaAdapter = {
     id: 'dameijia',
     name: '达美嘉',
     iconUrl: '',
-    urlPatterns: [`http://116.204.47.45${DAMEIJIA_MARKING}*`],
+    urlPatterns: [`*://116.204.47.45${DAMEIJIA_MARKING}*`],
     _attempted: new Set(),
 
     shouldInitialize() {
