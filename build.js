@@ -223,7 +223,7 @@ const BUILD_CONFIGS = [
                 '*://t.willclass.com/exams/judge/*',
                 '*://cxbc.xbzt.cn/*',
                 '*://www.yjzhixue.com/marking/*',
-                'http://116.204.47.45/edei/awardPointAction!yuejuanjsp.action*',
+                '*://116.204.47.45/edei/awardPointAction!yuejuanjsp.action*',
                 '*://www.xinjiaoyu.com/*',
                 '*://aimarking.five-plus-one.com/*',
                 '*://five-plus-one.github.io/*',
