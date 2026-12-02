@@ -57,7 +57,7 @@ async function connect(url) {
         await client.send('Runtime.enable');
         await client.send('Network.enable');
         const selected = process.argv.find(arg => arg.startsWith('--fixture='))?.slice(10);
-        const fixtures = ['embedded-ui', 'diagnostic-export', 'workflow', 'api-endpoints', 'renderer', 'bundle', 'output-mode', 'subscore', 'xinkao-cloud', 'xinkao-campus', 'xinkao-intranet', 'xinkao-public', 'qiwang', 'yunhen', 'willclass', 'qitian', 'taowei', 'yuejuantong', 'bfzks', 'baishi', 'xkw-cloud', 'eiduo', 'dcesa', 'review-evidence', 'question-guard', 'startup', 'startup-registration', 'startup-navigation', 'qiguang',
+        const fixtures = ['embedded-ui', 'diagnostic-export', 'workflow', 'api-endpoints', 'renderer', 'bundle', 'output-mode', 'subscore', 'xinkao-cloud', 'xinkao-campus', 'xinkao-intranet', 'xinkao-public', 'qiwang', 'yunhen', 'willclass', 'qitian', 'taowei', 'yuejuantong', 'bfzks', 'baishi', 'xkw-cloud', 'wentongyun', 'eiduo', 'dcesa', 'review-evidence', 'question-guard', 'startup', 'startup-registration', 'startup-navigation', 'qiguang',
             'qiguang-original-deployment', 'qiguang-public-deployment', 'qiguang-private-deployment', 'qiguang-domain-deployment',
             'qiguang-late-deployment', 'qiguang-module-negative', 'qiguang-form-negative', 'ameqp-fast', 'ameqp-slow',
             'ameqp-multi', 'ameqp-fill-palette', 'ameqp-fill-keyboard', 'ameqp-fill-single', 'ameqp-unknown', 'ameqp-prefixed', 'ameqp-query', 'ameqp-unknown-multi', 'ameqp-mixed', 'qiguang-zhenxue-deployment',
@@ -96,6 +96,7 @@ async function connect(url) {
         const qiwangHtml = fs.readFileSync(path.join(root, 'tests/fixtures/qiwang.html'), 'utf8');
         const dcesaHtml = fs.readFileSync(path.join(root, 'tests/fixtures/dcesa.html'), 'utf8');
         const xkwCloudHtml = fs.readFileSync(path.join(root, 'tests/fixtures/xkw-cloud.html'), 'utf8');
+        const wentongyunHtml = fs.readFileSync(path.join(root, 'tests/fixtures/wentongyun.html'), 'utf8');
         const qitianHtml = fs.readFileSync(path.join(root, 'tests/fixtures/qitian.html'), 'utf8');
         const xinjiaoyuHtml = fs.readFileSync(path.join(root, 'tests/fixtures/xinjiaoyu.html'), 'utf8');
         const hanhanHtml = fs.readFileSync(path.join(root, 'tests/fixtures/hanhan.html'), 'utf8');
@@ -122,7 +123,14 @@ async function connect(url) {
             (async () => {
                 const url = new URL(event.params.request.url);
                 let body = '', type = 'text/plain', status = 404;
-                if (url.hostname === 'www.xinjiaoyu.com') {
+                if (url.hostname === 'www.wtjy.com' && url.pathname === '/') {
+                    body = wentongyunHtml; type = 'text/html; charset=utf-8'; status = 200;
+                } else if (url.hostname === 'www.wtjy.com' && url.pathname === '/dist/ai_marker.user.js') {
+                    body = bundle; type = 'application/javascript'; status = 200;
+                } else if (url.hostname === 'static.wtjy.com' && url.pathname === '/fixture/answer.png') {
+                    body = '<svg xmlns="http://www.w3.org/2000/svg" width="900" height="620"><text x="20" y="40">Practice answer</text></svg>';
+                    type = 'image/svg+xml'; status = 200;
+                } else if (url.hostname === 'www.xinjiaoyu.com') {
                     if (url.pathname === '/teacher/grading_center/homework/2/class/3/grading_by_question/17') {
                         body = xinjiaoyuHtml; type = 'text/html; charset=utf-8'; status = 200;
                     } else if (url.pathname === '/dist/ai_marker.user.js') {
@@ -342,6 +350,7 @@ async function connect(url) {
             const markview = ['yuejuantong', 'bfzks'].includes(fixture);
             const baishi = fixture === 'baishi';
             const xkwCloud = fixture === 'xkw-cloud';
+            const wentongyun = fixture === 'wentongyun';
             const eiduo = fixture === 'eiduo';
             const qiwang = fixture === 'qiwang';
             const willclass = fixture === 'willclass';
@@ -359,7 +368,7 @@ async function connect(url) {
             const youfen = fixture.startsWith('youfen-');
             const xiaoleyouyue = fixture.startsWith('xiaoleyouyue-');
             let url = pathToFileURL(path.join(root, `tests/fixtures/${startup ? 'startup' : fixture}.html`)).href + '?run=' + runId + '&mode=' + mode;
-            if (deployment || ameqp || jzsmartedu || jiukexing || zhixue || zhixueHomework || haofenshu || wzedu || xiaoxianai || huixue || youfen || xiaoleyouyue || xiangshangxue || yuandingbang || qitian || hanhan || xinjiaoyu || taowei || xinkao || markview || baishi || xkwCloud || eiduo || dcesa || qiwang || yunhen || willclass) {
+            if (deployment || ameqp || jzsmartedu || jiukexing || zhixue || zhixueHomework || haofenshu || wzedu || xiaoxianai || huixue || youfen || xiaoleyouyue || xiangshangxue || yuandingbang || qitian || hanhan || xinjiaoyu || taowei || xinkao || markview || baishi || xkwCloud || wentongyun || eiduo || dcesa || qiwang || yunhen || willclass) {
                 if (!interceptionEnabled) { await client.send('Fetch.enable', { patterns: [{ urlPattern: '*', requestStage: 'Request' }] }); interceptionEnabled = true; }
                 const origin = zhixue ? 'https://www.zhixue.com' : fixture.startsWith('qiguang-zhenxue-') ? 'https://crock.51zhenxue.com'
                     : fixture === 'qiguang-original-deployment' ? 'http://120.78.5.37:8091'
@@ -393,6 +402,8 @@ async function connect(url) {
             if (qiwang) url = 'https://yunyuejuan.zhengrui-edu.com/MarkingOss/NormalReadOssPaper?run=' + runId;
             if (dcesa) url = 'https://dcesa.cn/?run=' + runId + '#/exam/area/sample-exam';
             if (xkwCloud) url = 'https://xycp.xkw.com/static-v2/exam/index.html?run=' + runId + '#/exam/index';
+            if (wentongyun) url = 'https://www.wtjy.com/?run=' + runId
+                + '#/mark/new-mark-question?examPaperId=exam&sheetDetailId=sheet&questionNum=18&score=16&type=5&again=0&isClass=1&finshed=false';
             if (baishi) url = 'https://ebs.bsedu.com/tasklist?projectId=exercise&run=' + runId;
             if (qitian) url = 'https://yj.7net.cc/Review?th=15&km=chemistry&run=' + runId;
             if (xinjiaoyu) url = 'https://www.xinjiaoyu.com/teacher/grading_center/homework/2/class/3/grading_by_question/17?run=' + runId;
