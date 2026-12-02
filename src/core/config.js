@@ -3,7 +3,7 @@
 
 const SCRIPT_CONFIG = {
     /** 当前脚本版本号，修改此处即可同步更新所有引用 */
-    VERSION: '1.21.43.9',
+    VERSION: '1.21.43.10',
 
     /** 轻量级更新检查 UL（优先使用，~1KB）—— stable 渠道默认值 */
     MANIFEST_URL: 'https://auto-update.aimarking.five-plus-one.com/ota/manifest.json',
@@ -46,6 +46,9 @@ const SCRIPT_CONFIG = {
      * 运行时从远端 manifest.json 加载，此处作为构建时的数据源
      */
     CHANGELOG: {
+        '1.21.43.10': [
+            '【修复】五岳阅卷在保存确认延迟或答卷已切换时更容易恢复连续批改，无人模式可重试尚未发出的提交。',
+        ],
         '1.21.43.9': [
             '【新平台】支持达美嘉普通单题阅卷，可读取答卷原图、填写整题分数并继续批阅同一道题。',
         ],
