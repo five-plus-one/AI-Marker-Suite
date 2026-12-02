@@ -99,12 +99,13 @@ async function waitForNextPaperWithRetry(adapter, oldImgUrl, maxRounds = 3, runC
     return false;
 }
 
-async function findPaperAfterUnconfirmedSubmission(context) {
+async function findPaperAfterUnconfirmedSubmission(context, ordinaryChecks = 0) {
     const budget = createUnattendedRetryBudget(context, 'submission-receipt', requireCurrentGradingContext);
     if (!context.paperId) return false;
     let observedPaper = null;
     do {
-        if (stopIfGradingTaskChanged(context) || PresetManager.data.active !== context.presetName) return false;
+        if (!isGradingContextCurrent(context) || stopIfGradingTaskChanged(context)
+            || PresetManager.data.active !== context.presetName) return false;
         try {
             requireGradingQuestionContext(context);
             const paper = readGradingPaperIdentity(context.adapter);
@@ -114,7 +115,13 @@ async function findPaperAfterUnconfirmedSubmission(context) {
             if (error.code !== 'GRADING_STEP_RETRY') throw error;
             observedPaper = null;
         }
-    } while (await budget.retry(3000, 'unconfirmed'));
+        if (ordinaryChecks > 0) {
+            ordinaryChecks--;
+            await abortableGradingDelay(3000, context.controller.signal);
+        } else if (!await budget.retry(3000, 'unconfirmed')) {
+            break;
+        }
+    } while (true);
     return false;
 }
 
@@ -951,6 +958,7 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
                 runContext.paperWaitKeys = adapter.getPaperWaitKeys?.(runContext.imageUrls);
                 let definitelyUnsent = false;
                 let accepted;
+                const attemptStarted = Date.now();
                 try {
                     accepted = await adapter.submitGrade({
                         signal: runContext.controller.signal,
@@ -962,7 +970,10 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
                             try { requireGradingContextTarget(runContext, false, false); return true; } catch (_) { return false; }
                         },
                         verify: () => verifyGradingContext(runContext),
-                        onNotDispatched: () => { definitelyUnsent = true; }
+                        onNotDispatched: () => { definitelyUnsent = true; },
+                        onObservation: (stage, details) => diagnostic?.grading('platform-submit-observation', runContext, {
+                            stage, elapsedMs: Date.now() - attemptStarted, ...details,
+                        }),
                     });
                 } catch (error) {
                     if (definitelyUnsent) throw gradingStepRetry(error.message);
@@ -973,7 +984,9 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
                 return accepted;
             });
         } catch (error) {
-            if (!isUnattendedRun(runContext) || error.code === 'GRADING_STEP_RETRY' || !isGradingContextCurrent(runContext)) throw error;
+            const wuyueUnsent = adapter?.id === 'wuyue' && adapter.lastSubmissionOutcome === 'not-dispatched';
+            if (!isGradingContextCurrent(runContext) || (!wuyueUnsent
+                && (!isUnattendedRun(runContext) || error.code === 'GRADING_STEP_RETRY'))) throw error;
             submitError = error;
         }
         diagnostic?.grading('platform-submit-returned', runContext, { adapterAccepted: !!submitted });
@@ -1120,7 +1133,10 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
                 }
                 if (!isGradingContextCurrent(runContext)) return;
             }
-            if (maxRetries && await findPaperAfterUnconfirmedSubmission(runContext) && !adapter?.recoverSubmission) {
+            const wuyueUnknown = adapter?.id === 'wuyue' && adapter.lastSubmissionOutcome === 'unknown';
+            const ordinaryChecks = wuyueUnknown && mode === 'normal' && !runContext.manual ? 2 : 0;
+            if ((maxRetries || ordinaryChecks) && await findPaperAfterUnconfirmedSubmission(runContext, ordinaryChecks)
+                && !adapter?.recoverSubmission) {
                 showToast('已看到下一份答卷，继续批改');
                 window.aiGradingState.cycleStartTime = Date.now();
                 setTimeout(() => { if (isGradingContextCurrent(runContext)) startAutoGrading(); }, 500);

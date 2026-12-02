@@ -136,6 +136,51 @@ test('五岳保存成功回执后才确认，重复提交仅发送一次',async(
     assert.equal(await pending,true);assert.equal(f.sent.length,1);
     assert.equal(await f.adapter.submitGrade(),false);
 });
+
+test('五岳提交按钮暂不可用时明确报告未发出，按钮恢复后仅发送一次', async () => {
+    const f = setup();
+    assert.equal(f.adapter.fillScores([4]), true);
+    let unsent = 0;
+    f.button.disabled = true;
+    assert.equal(await f.adapter.submitGrade({ onNotDispatched: () => unsent++ }), false);
+    assert.equal(unsent, 1);
+    assert.equal(f.sent.length, 0);
+    f.button.disabled = false;
+    assert.equal(await f.adapter.submitGrade(), true);
+    assert.equal(f.sent.length, 1);
+});
+
+test('五岳在观察窗口延长后仍接受同一请求的成功回执', async () => {
+    const f = setup();
+    f.delay();
+    assert.equal(f.adapter.fillScores([4]), true);
+    let timer;
+    f.sb.setTimeout = callback => { timer = callback; return 1; };
+    f.sb.clearTimeout = () => {};
+    const stages = [];
+    const result = f.adapter.submitGrade({ onObservation: stage => stages.push(stage) });
+    timer();
+    f.latest().respond({ code: 200, datas: { saveResponse: { code: 200 } } });
+    assert.equal(await result, true);
+    assert.equal(f.sent.length, 1);
+    assert.deepEqual(stages, ['click-attempted', 'request-observed', 'receipt-wait-extended', 'receipt']);
+});
+
+test('五岳点击后没有观察到请求时仍按结果未知处理', async () => {
+    const f = setup();
+    assert.equal(f.adapter.fillScores([4]), true);
+    f.button.click = () => {};
+    let timer;
+    let unsent = 0;
+    f.sb.setTimeout = callback => { timer = callback; return 1; };
+    f.sb.clearTimeout = () => {};
+    const result = f.adapter.submitGrade({ onNotDispatched: () => unsent++ });
+    timer();
+    timer();
+    assert.equal(await result, false);
+    assert.equal(unsent, 0);
+    assert.equal(f.adapter.lastSubmissionOutcome, 'unknown');
+});
 test('五岳服务器拒绝与业务保存失败均不确认成功',async()=>{
     for(const body of [{code:500},{code:200,datas:{saveResponse:{code:500}}},{code:200,datas:{}}]) {
         const f=setup();f.response(body);f.adapter.fillScores([2]);
