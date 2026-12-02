@@ -234,47 +234,67 @@ const WuyueAdapter = {
 
     async submitGrade(guard = {}) {
         if (this._submitting) return false;
+        this.lastSubmitError = '';
+        this.lastSubmissionOutcome = 'not-dispatched';
         const pending = this._filled, panel = WUYUE_HELPERS.panel(), inputs = this.getScoreInputs();
         const button = panel && Array.from(panel.querySelectorAll(WUYUE_SELECTORS.SUBMIT_BUTTON))
             .find(el => WUYUE_HELPERS.visible(el));
-        if (!pending || !button || button.disabled || button.classList.contains('disabled1')
-            || guard.signal?.aborted || guard.isCurrent?.() === false || !this.isMarkingPage()
+        if (!pending || guard.signal?.aborted || guard.isCurrent?.() === false || !this.isMarkingPage()
             || pending.task !== this.getTaskIdentifier() || pending.paper !== this.getPaperIdentity()
             || pending.review !== this.isRegradeMode() || inputs.length !== pending.values.length
             || inputs.some((input, i) => input.element !== pending.elements[i] || input.element.disabled
                 || input.element.readOnly || WUYUE_HELPERS.number(input.element.value) !== pending.values[i])) return false;
         const auto = WUYUE_HELPERS.autoSubmitSwitch(panel);
         if (auto?.getAttribute('aria-checked') === 'true') return false;
+        if (!button || button.disabled || button.classList.contains('disabled1')) {
+            this.lastSubmitError = '五岳提交按钮暂不可用，请等给分板就绪后继续';
+            guard.onNotDispatched?.();
+            guard.onObservation?.('button-unavailable');
+            return false;
+        }
         const pageWindow = typeof unsafeWindow !== 'undefined' && unsafeWindow ? unsafeWindow : window;
         const proto = pageWindow.XMLHttpRequest?.prototype;
         if (!proto) return false;
-        this._submitting = true; this.lastSubmitError = '';
+        this._submitting = true;
         try {
             return await new Promise(resolve => {
                 const originalOpen = proto.open, originalSend = proto.send, candidates = new WeakMap();
                 let settled = false, observed = null, endpoint = '';
+                let timer;
+                const report = (stage, details = {}) => guard.onObservation?.(stage, {
+                    visibility: document.visibilityState,
+                    ...details,
+                });
                 const restore = () => {
                     if (proto.open === open) proto.open = originalOpen;
                     if (proto.send === send) proto.send = originalSend;
                 };
-                const finish = ok => {
+                const finish = (outcome, stage, details) => {
                     if (settled) return;
                     settled = true; clearTimeout(timer); restore();
                     guard.signal?.removeEventListener('abort', cancelled);
                     if (observed) for (const type of ['load', 'error', 'timeout', 'abort']) {
-                        observed.removeEventListener(type, type === 'load' ? loaded : cancelled);
+                        observed.removeEventListener(type, type === 'load' ? loaded : transportFailed);
                     }
+                    const ok = outcome === 'saved';
+                    this.lastSubmissionOutcome = outcome;
                     if (ok) this._filled = null;
                     else this.lastSubmitError = '平台尚未确认保存成功，请核对给分板和页面提示后继续';
+                    report(stage, details);
                     resolve(ok);
                 };
-                const cancelled = () => finish(false);
+                const cancelled = () => finish('unknown', 'cancelled');
+                const transportFailed = event => finish('unknown', 'transport-error', { type: event?.type });
                 const loaded = () => {
+                    const status = observed.status;
                     try {
                         const body = observed.responseType === 'json' ? observed.response : JSON.parse(observed.responseText);
                         const saved = endpoint.endsWith('/SaveAndInit') ? body?.datas?.saveResponse : body;
-                        finish(observed.status >= 200 && observed.status < 300 && body?.code === 200 && saved?.code === 200);
-                    } catch (_) { finish(false); }
+                        const code = Number.isInteger(body?.code) ? body.code : undefined;
+                        const saveCode = Number.isInteger(saved?.code) ? saved.code : undefined;
+                        const ok = status >= 200 && status < 300 && code === 200 && saveCode === 200;
+                        finish(ok ? 'saved' : 'unknown', 'receipt', { status, code, saveCode });
+                    } catch (_) { finish('unknown', 'unreadable-receipt', { status }); }
                 };
                 function open(method, url, ...args) {
                     try {
@@ -296,17 +316,26 @@ const WuyueAdapter = {
                                     && data.stepInfoList.length === pending.values.length
                                     && data.stepInfoList.every((step, i) => Number(step.stepScore) === pending.values[i]))) {
                                 observed = this; endpoint = candidates.get(this);
-                                for (const type of ['load', 'error', 'timeout', 'abort']) this.addEventListener(type, type === 'load' ? loaded : cancelled);
+                                for (const type of ['load', 'error', 'timeout', 'abort']) this.addEventListener(type, type === 'load' ? loaded : transportFailed);
+                                report('request-observed');
                                 restore();
                             }
                         } catch (_) { /* 只观察原站生成的本题评分请求 */ }
                     }
                     return originalSend.call(this, body);
                 }
-                const timer = setTimeout(cancelled, 15000);
+                timer = setTimeout(() => {
+                    report('receipt-wait-extended', { requestObserved: !!observed });
+                    timer = setTimeout(() => finish('unknown', 'receipt-wait-ended', {
+                        requestObserved: !!observed,
+                    }), 15000);
+                }, 15000);
                 guard.signal?.addEventListener('abort', cancelled, { once: true });
-                try { proto.open = open; proto.send = send; button.click(); }
-                catch (_) { finish(false); }
+                try {
+                    proto.open = open; proto.send = send;
+                    report('click-attempted');
+                    button.click();
+                } catch (_) { finish('unknown', 'click-error'); }
             });
         } finally { this._submitting = false; }
     },
