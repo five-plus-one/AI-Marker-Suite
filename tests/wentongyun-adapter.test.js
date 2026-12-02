@@ -70,6 +70,43 @@ test('文通云各合法档位含零分只暂存，提交阶段一次原生点�
     }
 });
 
+test('文通云班级阅卷使用当前名单和给分板，确认零分写回后等待下一份', async () => {
+    const { adapter, state, parent, roster, image } = fixture({ byClass: true });
+    const identity = adapter.getPaperIdentity(), url = image.src;
+    assert.ok(identity);
+    assert.deepEqual([adapter.getScoreInputs()[0].label, adapter.getScoreInputs()[0].maxScore, adapter.getScoreInputs()[0].roundStep], ['18', 16, 1]);
+    assert.equal((await adapter.gatherAnswerImages())[0], url);
+    assert.equal(adapter.fillScores([11.5]), false);
+    assert.equal(adapter.fillScores([0]), true);
+    assert.equal(state.clicks, 0);
+    assert.equal(await adapter.submitGrade(), true);
+    assert.equal(roster.studentList[0].score, 0);
+    assert.equal(parent.workloadData.readCount, 0);
+    assert.equal(image.src, url);
+    assert.equal(await adapter.waitForNextPaper(url, { paperId: identity }), true);
+    assert.equal(await adapter.submitGrade(), false);
+    assert.equal(state.clicks, 1);
+});
+
+test('文通云班级阅卷核对未评分名单，并区分已阅增加和原卷成绩写回', async () => {
+    for (const change of [f => f.roster.subStuIndex = 1, f => f.roster.classQues = '2',
+        f => f.roster.studentList[0].score = 0, f => f.parent.studentId = 'wrong',
+        f => f.sb.location.hash = f.sb.location.hash.replace('finshed=false', 'finshed=true')]) {
+        const f = fixture({ byClass: true });
+        assert.equal(f.adapter.fillScores([16]), true);
+        change(f);
+        assert.equal(await f.adapter.submitGrade(), false);
+        assert.equal(f.state.clicks, 0);
+    }
+    const f = fixture({ byClass: true });
+    f.state.mode = 'unconfirmed-class';
+    assert.equal(f.adapter.fillScores([16]), true);
+    assert.equal(await f.adapter.submitGrade(), false);
+    assert.equal(f.roster.studentList[0].score, null);
+    assert.equal(f.parent.workloadData.readCount, 1);
+    assert.equal(f.state.clicks, 1);
+});
+
 test('文通云遵循实际给分档位，非法分数不能提交先前暂存分数', async () => {
     for (const score of [-1, 5, 1.5, NaN, Infinity, '2', null]) {
         const f = fixture(); assert.equal(f.adapter.fillScores([2]), true);

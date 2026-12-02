@@ -3,7 +3,7 @@
 
 const SCRIPT_CONFIG = {
     /** 当前脚本版本号，修改此处即可同步更新所有引用 */
-    VERSION: '1.21.43.7',
+    VERSION: '1.21.43.8',
 
     /** 轻量级更新检查 UL（优先使用，~1KB）—— stable 渠道默认值 */
     MANIFEST_URL: 'https://auto-update.aimarking.five-plus-one.com/ota/manifest.json',
@@ -46,6 +46,9 @@ const SCRIPT_CONFIG = {
      * 运行时从远端 manifest.json 加载，此处作为构建时的数据源
      */
     CHANGELOG: {
+        '1.21.43.8': [
+            '【修复】文通云按班级阅卷支持一键给分，可读取当前答卷、核对成绩是否保存并继续批改。',
+        ],
         '1.21.43.7': [
             '【优化】小步智堂在开始批改前提示切换到「按题阅」，方便连续批改同一道题。',
         ],
