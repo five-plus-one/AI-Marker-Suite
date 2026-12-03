@@ -65,14 +65,21 @@ async function verifySettingsViewport(client, width) {
                     inside: bounds.top >= visible.offsetTop && bounds.bottom <= visible.offsetTop + visible.height
                         && bounds.left >= visible.offsetLeft && bounds.right <= visible.offsetLeft + visible.width + 1 };
                 document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}));
-                return { ...result, closed: menu.hidden, returned: document.activeElement === more };
+                const closed = menu.hidden, returned = document.activeElement === more;
+                let received = false;
+                window.checkForUpdate = (force, button) => { received = force && button.id === 'btn-check-update'; };
+                more.click();
+                menu.querySelector('#btn-check-update').click();
+                return { ...result, closed, returned, action: received && menu.hidden };
             })()`);
-            assert(menu.focused && menu.inside && menu.closed && menu.returned, '更多菜单可见且支持键盘');
+            assert(menu.focused && menu.inside && menu.closed && menu.returned && menu.action, '菜单可见、支持键盘并执行原操作');
             await client.send('Emulation.setPageScaleFactor', { pageScaleFactor: 1 });
             assert.deepEqual((await inspect()).visibleActions, normal.visibleActions, '视口恢复后操作自动按原序展开');
             await client.send('Emulation.setPageScaleFactor', { pageScaleFactor: 1.35 });
         }
+        await setViewport(540);
         const target = await inspect();
+        assert(target.height < zoomed.height && target.inside && target.dirty, '短窗口仍可触屏保存');
         await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: target.x, y: target.y }] });
         await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
         await evaluate(client, waitForLayout);
