@@ -47,14 +47,16 @@ async function verifySettingsViewport(client, width) {
         const normal = await inspect();
         assert(normal.inside && normal.dirty, '保存按钮和编辑状态在初始视口可达');
 
-        await client.send('Emulation.setPageScaleFactor', { pageScaleFactor: 1.35 });
+        // Make the narrow toolbar smaller than the two labelled buttons across host font sets.
+        const pageScaleFactor = width === 420 ? 1.8 : 1.35;
+        await client.send('Emulation.setPageScaleFactor', { pageScaleFactor });
         const zoomed = await inspect();
         assert(zoomed.height < 720 && zoomed.inside && zoomed.dirty && zoomed.buttonHeight >= 43.5,
             '可见视口缩小时保存按钮完整可达 ' + JSON.stringify(zoomed));
         if (width === 420) {
             assert(!normal.more && normal.visibleActions.join() === 'btn-history,btn-check-update',
                 '容器宽度足够时按顺序展开');
-            assert(zoomed.more, '辅助操作在变窄时进入更多菜单');
+            assert(zoomed.more, '辅助操作在变窄时进入更多菜单 ' + JSON.stringify(zoomed));
             const menu = await evaluate(client, `(() => {
                 const more = document.querySelector('.settings-secondary-actions .fp-embedded-more');
                 more.focus();
@@ -75,11 +77,11 @@ async function verifySettingsViewport(client, width) {
             assert(menu.focused && menu.inside && menu.closed && menu.returned && menu.action, '菜单可见、支持键盘并执行原操作');
             await client.send('Emulation.setPageScaleFactor', { pageScaleFactor: 1 });
             assert.deepEqual((await inspect()).visibleActions, normal.visibleActions, '视口恢复后操作自动按原序展开');
-            await client.send('Emulation.setPageScaleFactor', { pageScaleFactor: 1.35 });
+            await client.send('Emulation.setPageScaleFactor', { pageScaleFactor });
         }
         await setViewport(540);
         const target = await inspect();
-        assert(target.height < zoomed.height && target.inside && target.dirty, '短窗口仍可触屏保存');
+        assert(target.height <= 540 && target.inside && target.dirty, '短窗口仍可触屏保存');
         await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: target.x, y: target.y }] });
         await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
         await evaluate(client, waitForLayout);
