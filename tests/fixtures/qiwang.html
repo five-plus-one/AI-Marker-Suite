@@ -61,8 +61,16 @@ function inputkey(key) {
     return false;
 }
 const requests = [];
-window.GM_getValue = (key, fallback) => key === 'ai-grading-show-onboarding' ? false : fallback;
-window.GM_setValue = () => {};
+const storage = new Map([['ai-grading-show-onboarding', false]]);
+if (xinkaoCloud) {
+    storage.set('ai-grading-presets', JSON.stringify({
+        active: '默认配置',
+        bindings: {},
+        list: { '默认配置': { scoring: { units: [{ label: '上一题', maxScore: 12, roundStep: 0.5 }] } } }
+    }));
+}
+window.GM_getValue = (key, fallback) => storage.get(key) ?? fallback;
+window.GM_setValue = (key, value) => { storage.set(key, value); };
 window.GM_registerMenuCommand = () => {};
 window.GM_xmlhttpRequest = options => {
     const url = new URL(options.url);
@@ -89,6 +97,14 @@ window.GM_xmlhttpRequest = options => {
         check(context.question === '18' && context.units[0].label === '18' && context.units[0].maxScore === maxScore, '读取当前题号和满分');
         for (let attempt = 0; attempt < 30 && !document.querySelector('.ai-grade-btn'); attempt++) await sleep(100);
         check(document.querySelector('.ai-grade-btn')?.getClientRects().length && !document.getElementById('ai-history-only-style'), '答题卡加载后显示批改菜单');
+        if (xinkaoCloud) {
+            document.querySelector('.ai-settings-btn').click();
+            const row = document.querySelector('#scoring-units-list .scoring-unit-item');
+            check(row?.querySelector('.su-label').value === '18'
+                && Number(row.querySelector('.su-max-score').value) === maxScore, '打开设置自动带入本题评分框和满分');
+            const savedUnits = JSON.parse(storage.get('ai-grading-presets')).list['默认配置'].scoring.units;
+            check(savedUnits[0].maxScore === 12 && !fields()[0].value, '预填仅更新设置表单，原方案和答卷得分由用户确认');
+        }
         const old = await adapter.gatherAnswerImages();
         check(pictures[0].src === urlFor('a', 0) && old[0] === urlFor('a', 0, 'example', 'https:'), '助手使用 HTTPS 下载答题卡');
         const oldIdentity = adapter.getPaperIdentity();
