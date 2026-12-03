@@ -7,6 +7,8 @@ function saveQuestionOnboardingPreference(disabled) {
     } catch (_) { return false; }
 }
 
+let settingsViewportCleanup, settingsActionToolbar;
+
 // ========== 创建配置面板（侧边栏） ==========
 function createSettingsPanel(options) {
     if (document.getElementById('ai-grading-settings')) return;
@@ -35,8 +37,12 @@ function createSettingsPanel(options) {
             }
 
             #ai-grading-settings {
-                position: fixed !important; top: 0 !important; right: 0 !important;
-                height: 100vh !important; width: 440px !important;
+                position: fixed !important;
+                top: var(--fp-viewport-top, 0px) !important;
+                right: var(--fp-viewport-right, 0px) !important;
+                height: 100vh !important;
+                height: min(100dvh, var(--fp-viewport-height, 100dvh)) !important;
+                max-height: var(--fp-viewport-height, 100vh) !important;
                 background: rgba(255, 255, 255, 0.96) !important;
                 backdrop-filter: blur(24px) saturate(180%) !important; -webkit-backdrop-filter: blur(24px) saturate(180%) !important;
                 border-left: 1px solid rgba(0,0,0,0.08) !important;
@@ -53,7 +59,7 @@ function createSettingsPanel(options) {
             }
             #ai-grading-settings.open { transform: translateX(0) !important; }
             #ai-grading-settings.minimized .settings-body { display: none !important; }
-            #ai-grading-settings.minimized .sidebar-footer { display: none !important; }
+            #ai-grading-settings.minimized .settings-action-footer { display: none !important; }
 
             #ai-grading-settings .sidebar-header {
                 padding: 20px 24px 16px !important;
@@ -84,11 +90,6 @@ function createSettingsPanel(options) {
             #ai-grading-settings .settings-body::-webkit-scrollbar { width: 5px !important; }
             #ai-grading-settings .settings-body::-webkit-scrollbar-thumb { background: rgba(0,0,0,0.12) !important; border-radius: 4px !important; }
 
-            #ai-grading-settings .save-btn-container {
-                position: sticky !important; top: 0 !important; z-index: 10 !important;
-                background: rgba(255,255,255,0.92) !important; backdrop-filter: blur(12px) !important;
-                padding: 12px 24px !important; border-bottom: 1px solid rgba(0,0,0,0.05) !important;
-            }
             #ai-grading-settings .save-btn {
                 width: 100% !important; padding: 11px 16px !important; background: #1a1a1a !important;
                 color: white !important; border: none !important;
@@ -282,10 +283,35 @@ function createSettingsPanel(options) {
             .mode-desc.trial-desc { color: #7c3aed; }
             .mode-desc.unattended-desc { color: #D93025; }
 
-            .sidebar-footer {
-                padding: 12px 24px 16px; border-top: 1px solid rgba(0,0,0,0.06);
-                display: flex; gap: 8px; flex-shrink: 0;
-                background: rgba(255,255,255,0.92);
+            #ai-grading-settings .settings-action-footer {
+                --settings-footer-side: 24px;
+                --settings-footer-bottom: 16px;
+                display: grid !important;
+                grid-template-columns: minmax(0, 1fr) minmax(44px, 1.2fr) !important;
+                gap: 8px !important;
+                flex: none !important;
+                border-top: 1px solid #e1e6ef !important;
+                padding: 12px var(--settings-footer-side) var(--settings-footer-bottom) !important;
+                padding-right: max(var(--settings-footer-side), env(safe-area-inset-right)) !important;
+                padding-bottom: max(var(--settings-footer-bottom), env(safe-area-inset-bottom)) !important;
+                padding-left: max(var(--settings-footer-side), env(safe-area-inset-left)) !important;
+            }
+            #ai-grading-settings .settings-secondary-actions {
+                display: flex !important;
+                justify-content: flex-end !important;
+                min-width: 0 !important;
+                gap: 8px !important;
+            }
+            #ai-grading-settings .settings-secondary-actions > button {
+                flex: none !important;
+                white-space: nowrap !important;
+            }
+            #ai-grading-settings .settings-secondary-actions > .fp-embedded-more {
+                padding: 8px !important;
+                border: 1px solid #d8dee8 !important;
+                border-radius: 7px !important;
+                background: #fff !important;
+                color: #344054 !important;
             }
             .footer-btn {
                 flex: 1; padding: 9px 12px; background: transparent; color: #666;
@@ -381,7 +407,7 @@ function createSettingsPanel(options) {
 
             /* UI refresh: explicit light theme and contrast-safe controls */
             #ai-grading-settings {
-                width: min(100vw, 560px) !important;
+                width: min(560px, var(--fp-viewport-width, 100vw)) !important;
                 background: #f7f8fa !important;
                 border-left: 1px solid #e1e6ef !important;
                 box-shadow: -24px 0 70px rgba(18,28,45,0.18) !important;
@@ -394,8 +420,7 @@ function createSettingsPanel(options) {
             #ai-grading-settings .about-link-icon-svg,
             #ai-grading-settings .about-link-icon-svg * { color: inherit !important; }
             #ai-grading-settings .sidebar-header,
-            #ai-grading-settings .save-btn-container,
-            #ai-grading-settings .sidebar-footer {
+            #ai-grading-settings .settings-action-footer {
                 background: #fff !important;
                 border-color: #e1e6ef !important;
             }
@@ -550,12 +575,12 @@ function createSettingsPanel(options) {
             #ai-grading-settings .settings-page .about-page {
                 padding: 0 !important;
             }
-            #ai-grading-settings .sidebar-footer {
+            #ai-grading-settings .settings-action-footer {
                 align-items: center !important;
             }
-            #ai-grading-settings .sidebar-footer .save-btn {
-                flex: 1.45 !important;
-                min-height: 36px !important;
+            #ai-grading-settings .settings-action-footer .save-btn {
+                min-width: 0 !important;
+                min-height: 44px !important;
                 padding: 9px 12px !important;
                 border-radius: 7px !important;
             }
@@ -574,8 +599,9 @@ function createSettingsPanel(options) {
                 #ai-grading-settings .settings-page {
                     padding: 14px 14px 18px !important;
                 }
-                #ai-grading-settings .sidebar-footer {
-                    padding: 10px 12px 12px !important;
+                #ai-grading-settings .settings-action-footer {
+                    --settings-footer-side: 12px;
+                    --settings-footer-bottom: 12px;
                 }
             }
             #ai-grading-settings .header-btn,
@@ -761,9 +787,6 @@ function createSettingsPanel(options) {
         <div class="settings-body">
             <!-- 配置标签页 -->
             <div class="tab-content active" id="tab-config">
-                <div class="save-btn-container">
-                    <button class="save-btn" id="save-config-btn">保存并启用</button>
-                </div>
 
                 <!-- ===== 基本 ===== -->
                 <div class="group-title" id="group-basic">基本</div>
@@ -1294,9 +1317,12 @@ function createSettingsPanel(options) {
             </div>
         </div>
 
-        <div class="sidebar-footer">
-            <button class="footer-btn" id="btn-history">评阅历史</button>
-            <button class="footer-btn" id="btn-check-update">检查更新</button>
+        <div class="settings-action-footer">
+            <button class="save-btn" id="save-config-btn" type="button" data-fp-tooltip="保存方案">保存并启用</button>
+            <div class="settings-secondary-actions" role="group" aria-label="设置操作">
+                <button class="footer-btn" id="btn-history" type="button" data-fp-tooltip="评阅历史">评阅历史</button>
+                <button class="footer-btn" id="btn-check-update" type="button" data-fp-tooltip="检查更新">检查更新</button>
+            </div>
         </div>
     `;
     getUIRoot().appendChild(panel);
@@ -1655,15 +1681,7 @@ function setupSettingsMenuLayout(panel) {
     const body = panel.querySelector('.settings-body');
     const configTab = panel.querySelector('#tab-config');
     const aboutTab = panel.querySelector('#tab-about');
-    const footer = panel.querySelector('.sidebar-footer');
     if (!body || !configTab) return;
-
-    const saveContainer = panel.querySelector('.save-btn-container');
-    const saveBtn = panel.querySelector('#save-config-btn');
-    if (footer && saveBtn) {
-        footer.appendChild(saveBtn);
-        if (saveContainer) saveContainer.remove();
-    }
 
     const navItems = [
         { id: 'plan', label: '方案', title: '方案', desc: '选择当前配置方案，并决定是否绑定到当前试题。' },
@@ -1854,6 +1872,11 @@ function openSettingsPanel() {
     if (panel) {
         syncZhixueQuotaSetting();
         panel.style.setProperty('display', 'flex', 'important');
+        settingsViewportCleanup ??= FivePlusOneEmbeddedUI.fitVisualViewport(panel, dockFloatingButtons);
+        settingsActionToolbar ??= FivePlusOneEmbeddedUI.enhanceToolbar(panel.querySelector('.settings-secondary-actions'), {
+            textLabels: true,
+            moreLabel: '更多设置操作',
+        });
         panel.dispatchEvent(new Event('marker-account-refresh'));
         requestAnimationFrame(() => panel.classList.add('open'));
     }
@@ -1869,6 +1892,10 @@ function closeSettingsPanel() {
     const panel = document.getElementById('ai-grading-settings');
     const overlay = document.getElementById('ai-settings-overlay');
     if (panel) panel.classList.remove('open');
+    settingsViewportCleanup?.();
+    settingsViewportCleanup = null;
+    settingsActionToolbar?.destroy();
+    settingsActionToolbar = null;
     if (overlay) { overlay.style.opacity = '0'; overlay.style.pointerEvents = 'none'; }
     // 按钮簇归位
     undockFloatingButtons();
