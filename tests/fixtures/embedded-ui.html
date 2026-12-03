@@ -28,6 +28,12 @@ window.getChannelName=()=> 'dev';window.getBuildChannel=()=> 'dev';window.getBui
   if(document.readyState==='loading')await new Promise(r=>document.addEventListener('DOMContentLoaded',r,{once:true}));
   AI_UI_ROOTS.push('#component-sample');ensureUIIsolation();
   PresetManager.init();ProviderManager.init();WorkflowManager.init();initMarkdownRenderer();injectMarkdownStyles();
+  if (new URLSearchParams(location.search).has('settingsViewport')) {
+   createSettingsPanel({ deferOpen: true });
+   document.getElementById('ai-grading-settings').style.setProperty('transition','none','important');
+   window.settingsViewportReady = runId;
+   return;
+  }
   const sample=document.getElementById('component-sample'),bar=sample.firstElementChild;sample.dataset.theme=theme;
   for(let i=0;i<9;i++){const b=document.createElement('button');b.textContent='操作'+i;b.title='第'+i+'项操作';bar.append(b)}
   let chosen='';const controls=FivePlusOneEmbeddedUI.enhanceToolbar(bar,{onAction:e=>chosen=e.target.textContent});

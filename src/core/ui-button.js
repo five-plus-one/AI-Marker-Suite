@@ -162,7 +162,8 @@ function dockFloatingButtons() {
     const panel = document.getElementById('ai-grading-settings');
     const panelWidth = (panel && panel.offsetWidth) ? panel.offsetWidth : 440;
     const gap = 40;
-    const offset = panelWidth + gap;
+    const panelRight = panel ? parseFloat(panel.style.getPropertyValue('--fp-viewport-right')) || 0 : 0;
+    const offset = panelWidth + panelRight + gap;
     const btns = document.querySelectorAll('.ai-grade-btn, .ai-history-btn, .ai-settings-btn');
     btns.forEach(b => {
         b.style.setProperty('right', offset + 'px', 'important');
