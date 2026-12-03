@@ -1,20 +1,26 @@
-<!doctype html><meta charset="utf-8"><title>启望阅卷验收</title>
+<!doctype html><meta charset="utf-8"><title>正常阅卷验收</title>
 <select class="navTeaSelect"><option data-teacode="topic-18" data-teascore="13">18</option></select>
 <div class="curState">正常阅卷</div>
 <div id="moveBanner"><input type="checkbox" class="autohuiche"></div>
 <div id="div-readPaper"><div id="myimg"><img class="teaimg" id="pic0"><img class="teaimg" id="pic1"></div></div>
-<div id="moveDiv"><table><tbody class="xtlist"><tr><td>18(+13)</td><td><input class="fenshu" data-score="13" onfocus="fenshuFocus(this)"></td></tr></tbody></table>
+<div id="moveDiv"><table><tbody class="xtlist"><tr><td>18(+13)</td><td><input class="fenshu" data-score="13" data-addorsubtractflag="0" onfocus="fenshuFocus(this)"></td></tr></tbody></table>
 <button class="btn-standard-pri phr15" onclick="inputkey(']')">提交分数</button></div>
 <pre id="result" hidden></pre>
 <script>
 var guId = 'fixture-exam', subId = 'physics', teaCode = 'topic-18';
 var testPaperId = 'paper-a', examcode = 'code-a', markingOrReview = '1', huipFlag = 0, jumpNum = 1, teaScopart = '';
 var teaposdt = [{}, {}];
-const answerHost = 'qw-xinkao.oss-cn-hangzhou.aliyuncs.com';
-const urlFor = (paper, index, signature = 'example', protocol = 'http:') =>
+const xinkaoCloud = location.hostname === 'exam.xinkaoyun.com';
+const answerHost = xinkaoCloud ? 'osspic.xinkaoyun.com' : 'qw-xinkao.oss-cn-hangzhou.aliyuncs.com';
+const defaultProtocol = xinkaoCloud ? 'https:' : 'http:';
+const maxScore = xinkaoCloud ? 17 : 13;
+const urlFor = (paper, index, signature = 'example', protocol = defaultProtocol) =>
     `${protocol}//${answerHost}/__fixture/paper-${paper}-${index}.jpg?Expires=500&Signature=${signature}&x-oss-process=image%2Fcrop%2Cx_1094%2Cy_112%2Fformat%2Cwebp`;
 const pictures = [...document.querySelectorAll('img.teaimg')];
 const fields = () => [...document.querySelectorAll('input.fenshu')];
+document.querySelector('.navTeaSelect option').dataset.teascore = maxScore;
+document.querySelector('tbody.xtlist td').textContent = `18(+${maxScore})`;
+fields()[0].dataset.score = maxScore;
 const setPaperId = code => { testPaperId = 'paper-' + code; examcode = 'code-' + code; };
 const setImages = (code, signature, protocol) => Promise.all(pictures.map((image, index) => {
     image.src = urlFor(code, index, signature, protocol);
@@ -24,8 +30,8 @@ const firstPaper = setImages('a');
 let focused, confirmations = 0, nextPaperStarted;
 const ajaxComplete = new Set();
 window.jQuery = () => ({
-    on(event, listener) { if (event === 'ajaxComplete.aiMarkerQiwang') ajaxComplete.add(listener); },
-    off(event, listener) { if (event === 'ajaxComplete.aiMarkerQiwang') ajaxComplete.delete(listener); }
+    on(event, listener) { if (event === 'ajaxComplete.aiMarkerMarkingOss') ajaxComplete.add(listener); },
+    off(event, listener) { if (event === 'ajaxComplete.aiMarkerMarkingOss') ajaxComplete.delete(listener); }
 });
 function fenshuFocus(input) { focused = input; }
 function inputkey(key) {
@@ -76,13 +82,15 @@ window.GM_xmlhttpRequest = options => {
     try {
         const adapter = window.__AI_MARKER_ADAPTER__;
         await firstPaper;
-        check(adapter?.id === 'qiwang' && await adapter.detectMarkingPage(), '只启用对应平台并等待答题卡就绪');
+        check(adapter?.id === (xinkaoCloud ? 'xinkao-cloud' : 'qiwang') && await adapter.detectMarkingPage(), '只启用对应平台并等待答题卡就绪');
+        const nativeTaskId = JSON.stringify([guId, subId, teaCode]);
+        check(adapter.getTaskIdentifier() === (xinkaoCloud ? 'xinkao-cloud:' : '') + nativeTaskId, '评分方案按平台和题目绑定');
         const context = adapter.getQuestionContext();
-        check(context.question === '18' && context.units[0].label === '18' && context.units[0].maxScore === 13, '读取当前题号和满分');
+        check(context.question === '18' && context.units[0].label === '18' && context.units[0].maxScore === maxScore, '读取当前题号和满分');
         for (let attempt = 0; attempt < 30 && !document.querySelector('.ai-grade-btn'); attempt++) await sleep(100);
-        check(document.querySelector('.ai-grade-btn')?.getClientRects().length && !document.getElementById('ai-history-only-style'), '原站 HTTP 答题卡加载后显示批改菜单');
+        check(document.querySelector('.ai-grade-btn')?.getClientRects().length && !document.getElementById('ai-history-only-style'), '答题卡加载后显示批改菜单');
         const old = await adapter.gatherAnswerImages();
-        check(pictures[0].src === urlFor('a', 0) && old[0] === urlFor('a', 0, 'example', 'https:'), '仍为 HTTP 的页面地址转为 HTTPS 供助手下载');
+        check(pictures[0].src === urlFor('a', 0) && old[0] === urlFor('a', 0, 'example', 'https:'), '助手使用 HTTPS 下载答题卡');
         const oldIdentity = adapter.getPaperIdentity();
         await setImages('a', 'renewed%2Bsignature%3D', 'https:');
         check(adapter.getPaperIdentity() === oldIdentity, '切换协议和签名续签保留当前卷身份');
@@ -93,11 +101,17 @@ window.GM_xmlhttpRequest = options => {
         try { await adapter.fetchImageAsBase64('https://example.com/paper.jpg'); } catch { blocked = true; }
         check(blocked && requests.length === 1, '只下载当前答题卡的已验证图片');
         fields()[0].value = '7';
-        check([[], [null], [14], [1.001], ['1e1'], [2, 3]].every(scores => !adapter.fillScores(scores))
+        check([[], [null], [maxScore + 1], [1.001], ['1e1'], [2, 3]].every(scores => !adapter.fillScores(scores))
             && fields()[0].value === '7', '缺项、越界和无效格式保留原分数');
         check(adapter.fillScores([0]) && fields()[0].value === '0', '填写零分');
-        check(adapter.fillScores([13]) && fields()[0].value === '13', '填写满分');
+        check(adapter.fillScores([maxScore]) && fields()[0].value === String(maxScore), '填写满分');
         check(adapter.fillScores([12.75]) && fields()[0].value === '12.75', '填写两位小数');
+        if (xinkaoCloud) {
+            fields()[0].dataset.addorsubtractflag = '1';
+            check(!adapter.fillScores([3]) && !adapter.submitGrade() && confirmations === 0
+                && fields()[0].value === '12.75', '原站扣分模式保留当前分数供人工核对');
+            fields()[0].dataset.addorsubtractflag = '0';
+        }
         const autoEnter = document.querySelector('.autohuiche');
         autoEnter.checked = true;
         check(!adapter.fillScores([3]) && !await adapter.submitGrade() && confirmations === 0, '原站自动回车开启时不改变分数');
@@ -120,11 +134,12 @@ window.GM_xmlhttpRequest = options => {
         check(await wait && adapter.getPaperIdentity() !== oldIdentity, '全部新图就绪后确认换卷');
         check(!adapter.fillScores([1]), '上一卷的评分不能填写到新卷');
         const second = document.createElement('tr');
-        second.innerHTML = '<td>18(2)(+5)</td><td><input class="fenshu" data-score="5" onfocus="fenshuFocus(this)"></td>';
+        second.innerHTML = '<td>18(2)(+5)</td><td><input class="fenshu" data-score="5" data-addorsubtractflag="0" onfocus="fenshuFocus(this)"></td>';
         document.querySelector('tbody.xtlist').append(second);
-        document.querySelector('tbody.xtlist td').textContent = '18(1)(+8)';
-        fields()[0].dataset.score = '8';
-        teaScopart = '0,2.50,4,5,8';
+        const firstMax = maxScore - 5;
+        document.querySelector('tbody.xtlist td').textContent = `18(1)(+${firstMax})`;
+        fields()[0].dataset.score = firstMax;
+        teaScopart = `0,2.50,4,5,${firstMax}`;
         await adapter.gatherAnswerImages();
         check(adapter.getQuestionContext().units.length === 2 && adapter.fillScores([4, 2.5]), '按原站允许分值分小题填分');
         check(!adapter.fillScores([8, 3]) && fields().map(field => field.value).join(',') === '4,2.50', '有一项不符合给分规则时保留所有原分数');
@@ -143,7 +158,7 @@ window.GM_xmlhttpRequest = options => {
         await adapter.gatherAnswerImages();
         teaScopart = '';
         check(adapter.fillScores([0.29, 0.58]) && !adapter.submitGrade() && confirmations === 2, '原站合计会被截断时暂停提交');
-        check(adapter.fillScores([8, 5]) && adapter.submitGrade() && confirmations === 3
+        check(adapter.fillScores([firstMax, 5]) && adapter.submitGrade() && confirmations === 3
             && adapter.isGradingTaskComplete() && !await adapter.waitForNextPaper(), '最后一份成功保存后按原站回执结束');
         huipFlag = 1;
         check(adapter.isRegradeMode() && !adapter.isMarkingPage() && !adapter.fillScores([0, 0]), '回评状态不能填分');
