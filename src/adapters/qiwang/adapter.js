@@ -287,6 +287,7 @@ const XinkaoCloudAdapter = {
     answerHost: 'osspic.xinkaoyun.com',
     urlPatterns: ['*://exam.xinkaoyun.com/MarkingOss/NormalReadOssPaper*'],
     taskPrefix: 'xinkao-cloud:',
+    prefillUnboundScoreInputs: true,
     requiresAdditiveScores: true,
     _nativeTotal(values) {
         // 鑫考云每加一项都截取到两位小数，再把结果用于下一项。
