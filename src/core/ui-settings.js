@@ -306,6 +306,10 @@ function createSettingsPanel(options) {
                 flex: none !important;
                 white-space: nowrap !important;
             }
+            #ai-grading-settings .settings-action-footer button:focus-visible {
+                outline: 2px solid var(--fp-primary, #2166ad) !important;
+                outline-offset: 2px !important;
+            }
             #ai-grading-settings .settings-secondary-actions > .fp-embedded-more {
                 padding: 8px !important;
                 border: 1px solid #d8dee8 !important;
