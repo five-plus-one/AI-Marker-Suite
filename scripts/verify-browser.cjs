@@ -57,7 +57,7 @@ async function connect(url) {
         await client.send('Runtime.enable');
         await client.send('Network.enable');
         const selected = process.argv.find(arg => arg.startsWith('--fixture='))?.slice(10);
-        const fixtures = ['embedded-ui', 'diagnostic-export', 'workflow', 'api-endpoints', 'renderer', 'bundle', 'output-mode', 'subscore', 'xinkao-cloud', 'xinkao-campus', 'xinkao-intranet', 'xinkao-public', 'qiwang', 'yunhen', 'willclass', 'qitian', 'taowei', 'yuejuantong', 'bfzks', 'baishi', 'xkw-cloud', 'wentongyun', 'eiduo', 'dcesa', 'review-evidence', 'question-guard', 'startup', 'startup-registration', 'startup-navigation', 'qiguang',
+        const fixtures = ['embedded-ui', 'diagnostic-export', 'workflow', 'api-endpoints', 'renderer', 'bundle', 'output-mode', 'subscore', 'xinkao-cloud', 'xinkao-campus', 'xinkao-intranet', 'xinkao-public', 'qiwang', 'marking-oss-xinkao', 'yunhen', 'willclass', 'qitian', 'taowei', 'yuejuantong', 'bfzks', 'baishi', 'xkw-cloud', 'wentongyun', 'eiduo', 'dcesa', 'review-evidence', 'question-guard', 'startup', 'startup-registration', 'startup-navigation', 'qiguang',
             'qiguang-original-deployment', 'qiguang-public-deployment', 'qiguang-private-deployment', 'qiguang-domain-deployment',
             'qiguang-late-deployment', 'qiguang-module-negative', 'qiguang-form-negative', 'ameqp-fast', 'ameqp-slow',
             'ameqp-multi', 'ameqp-fill-palette', 'ameqp-fill-keyboard', 'ameqp-fill-single', 'ameqp-unknown', 'ameqp-prefixed', 'ameqp-query', 'ameqp-unknown-multi', 'ameqp-mixed', 'qiguang-zhenxue-deployment',
@@ -188,9 +188,11 @@ async function connect(url) {
                 } else if (url.origin === 'https://apis.eduyunhen.com' && url.pathname === '/marking-main/exam/grad/read_over') {
                     body = JSON.stringify({ code: url.searchParams.get('result') === 'ok' ? 200 : 400 });
                     type = 'application/json'; status = 200;
-                } else if (url.hostname === 'yunyuejuan.zhengrui-edu.com' && url.pathname === '/MarkingOss/NormalReadOssPaper') {
+                } else if (['yunyuejuan.zhengrui-edu.com', 'exam.xinkaoyun.com'].includes(url.hostname)
+                    && url.pathname === '/MarkingOss/NormalReadOssPaper') {
                     body = qiwangHtml; type = 'text/html; charset=utf-8'; status = 200;
-                } else if (url.hostname === 'qw-xinkao.oss-cn-hangzhou.aliyuncs.com' && /^\/__fixture\/paper-[abc]-[01]\.jpg$/.test(url.pathname)) {
+                } else if (['qw-xinkao.oss-cn-hangzhou.aliyuncs.com', 'osspic.xinkaoyun.com'].includes(url.hostname)
+                    && /^\/__fixture\/paper-[abc]-[01]\.jpg$/.test(url.pathname)) {
                     body = yuandingbangJpeg; type = 'image/jpeg'; status = 200;
                 } else if (url.hostname === 'dcesa.cn' && url.pathname === '/') {
                     body = dcesaHtml; type = 'text/html; charset=utf-8'; status = 200;
@@ -335,7 +337,7 @@ async function connect(url) {
                 interceptionError = new Error(`${error.message} (${event.params.request.url}; request ${event.params.networkId}; navigation ${requestNavigation}/${navigation})`);
             });
         });
-        for (const fixture of fixtures) for (const width of [1280, 420]) for (const theme of ['light', 'dark']) for (const touch of ['embedded-ui', 'diagnostic-export', 'qiwang'].includes(fixture) ? [false, true] : [false]) {
+        for (const fixture of fixtures) for (const width of [1280, 420]) for (const theme of ['light', 'dark']) for (const touch of ['embedded-ui', 'diagnostic-export', 'qiwang', 'marking-oss-xinkao'].includes(fixture) ? [false, true] : [false]) {
             consoleMessages = [];
             await client.send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
             await client.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }] });
@@ -359,7 +361,7 @@ async function connect(url) {
             const xkwCloud = fixture === 'xkw-cloud';
             const wentongyun = fixture === 'wentongyun';
             const eiduo = fixture === 'eiduo';
-            const qiwang = fixture === 'qiwang';
+            const markingOss = ['qiwang', 'marking-oss-xinkao'].includes(fixture);
             const willclass = fixture === 'willclass';
             const yunhen = fixture === 'yunhen';
             const dcesa = fixture === 'dcesa';
@@ -375,7 +377,7 @@ async function connect(url) {
             const youfen = fixture.startsWith('youfen-');
             const xiaoleyouyue = fixture.startsWith('xiaoleyouyue-');
             let url = pathToFileURL(path.join(root, `tests/fixtures/${startup ? 'startup' : fixture}.html`)).href + '?run=' + runId + '&mode=' + mode;
-            if (deployment || ameqp || jzsmartedu || dameijia || jiukexing || zhixue || zhixueHomework || haofenshu || wzedu || xiaoxianai || huixue || youfen || xiaoleyouyue || xiangshangxue || yuandingbang || qitian || hanhan || xinjiaoyu || taowei || xinkao || markview || baishi || xkwCloud || wentongyun || eiduo || dcesa || qiwang || yunhen || willclass) {
+            if (deployment || ameqp || jzsmartedu || dameijia || jiukexing || zhixue || zhixueHomework || haofenshu || wzedu || xiaoxianai || huixue || youfen || xiaoleyouyue || xiangshangxue || yuandingbang || qitian || hanhan || xinjiaoyu || taowei || xinkao || markview || baishi || xkwCloud || wentongyun || eiduo || dcesa || markingOss || yunhen || willclass) {
                 if (!interceptionEnabled) { await client.send('Fetch.enable', { patterns: [{ urlPattern: '*', requestStage: 'Request' }] }); interceptionEnabled = true; }
                 const origin = zhixue ? 'https://www.zhixue.com' : fixture.startsWith('qiguang-zhenxue-') ? 'https://crock.51zhenxue.com'
                     : fixture === 'qiguang-original-deployment' ? 'http://120.78.5.37:8091'
@@ -408,7 +410,8 @@ async function connect(url) {
             if (eiduo) url = 'https://ui.eiduo.com/exam-webapp/marking/index?examId=1&subjectId=2&isArbitrate=false&check=false&run=' + runId;
             if (willclass) url = 'https://t.willclass.com/exams/judge/90001?run=' + runId + '#questionIds=401,402';
             if (yunhen) url = 'https://ercdmark.eduyunhen.com/home/index?run=' + runId;
-            if (qiwang) url = 'https://yunyuejuan.zhengrui-edu.com/MarkingOss/NormalReadOssPaper?run=' + runId;
+            if (fixture === 'qiwang') url = 'https://yunyuejuan.zhengrui-edu.com/MarkingOss/NormalReadOssPaper?run=' + runId;
+            if (fixture === 'marking-oss-xinkao') url = 'https://exam.xinkaoyun.com/MarkingOss/NormalReadOssPaper?score=17&run=' + runId;
             if (dcesa) url = 'https://dcesa.cn/?run=' + runId + '#/exam/area/sample-exam';
             if (xkwCloud) url = 'https://xycp.xkw.com/static-v2/exam/index.html?run=' + runId + '#/exam/index';
             if (wentongyun) url = 'https://www.wtjy.com/?run=' + runId

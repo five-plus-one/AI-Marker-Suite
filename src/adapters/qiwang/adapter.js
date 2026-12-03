@@ -1,18 +1,12 @@
-const QIWANG_HOST = 'yunyuejuan.zhengrui-edu.com';
-const QIWANG_ANSWER_HOST = 'qw-xinkao.oss-cn-hangzhou.aliyuncs.com';
-const QIWANG_SAVE_PATH = '/MarkingOss/PutOssRating';
-const QIWANG_NO_PAPER = '-2000';
-const QIWANG_ROUTE = /^\/MarkingOss\/NormalReadOssPaper\/?$/;
+const MARKING_OSS_SAVE_PATH = '/MarkingOss/PutOssRating';
+const MARKING_OSS_NO_PAPER = '-2000';
+const MARKING_OSS_ROUTE = /^\/MarkingOss\/NormalReadOssPaper\/?$/;
 
-const QiwangAdapter = {
-    name: '启望阅卷',
-    id: 'qiwang',
+const MarkingOssAdapter = {
     iconUrl: '',
-    urlPatterns: [`*://${QIWANG_HOST}/MarkingOss/NormalReadOssPaper*`],
-
     shouldInitialize() {
         const { protocol, host, pathname } = window.location;
-        return protocol === 'https:' && host === QIWANG_HOST && QIWANG_ROUTE.test(pathname);
+        return protocol === 'https:' && host === this.host && MARKING_OSS_ROUTE.test(pathname);
     },
 
     _page() {
@@ -32,9 +26,10 @@ const QiwangAdapter = {
         const label = option?.textContent.trim();
         if (String(markingOrReview) !== '1' || String(huipFlag) !== '0' || String(jumpNum) !== '1' || !guId || !subId || !teaCode
             || !label || option.dataset.teacode !== String(teaCode)) return null;
-        return { taskId: JSON.stringify([guId, subId, teaCode].map(String)), label, max: this._points(option.dataset.teascore) };
+        return { taskId: this._taskId(guId, subId, teaCode), label, max: this._points(option.dataset.teascore) };
     },
 
+    _taskId(...parts) { return this.taskPrefix + JSON.stringify(parts.map(String)); },
     getTaskIdentifier() { return this._question()?.taskId || ''; },
     isMarkingPage() { return !!this._question(); },
 
@@ -52,7 +47,7 @@ const QiwangAdapter = {
 
     _secureAnswerUrl(value) {
         const url = new URL(value);
-        if (!/^https?:$/.test(url.protocol) || url.host !== QIWANG_ANSWER_HOST || url.username || url.password
+        if (!/^https?:$/.test(url.protocol) || url.host !== this.answerHost || url.username || url.password
             || !/\.(?:jpe?g|png|webp)$/i.test(url.pathname)) return null;
         // 原站可能以 HTTP 写入图片地址。只升级此图源的协议，保留原签名与裁切参数。
         url.protocol = 'https:';
@@ -143,6 +138,7 @@ const QiwangAdapter = {
                 .replace(/\s*[（(]\s*\+\s*\d+(?:\.\d+)?\s*[）)]\s*$/, '').trim();
             const maximum = this._points(element.dataset.score);
             if (!panel.contains(element) || !label || !(maximum > 0) || element.disabled || element.readOnly
+                || (this.requiresAdditiveScores && element.dataset.addorsubtractflag !== '0')
                 || !MarkingPaper.visible(element)) return null;
             return { element, label, index, maxScore: maximum / 100, maximum };
         });
@@ -203,9 +199,9 @@ const QiwangAdapter = {
     _submissionResult(xhr, settings, paper, values, total) {
         if (String(settings.type).toUpperCase() !== 'POST' || typeof settings.data !== 'string') return null;
         const url = new URL(settings.url, window.location.href);
-        if (url.origin !== window.location.origin || url.pathname !== QIWANG_SAVE_PATH) return null;
+        if (url.origin !== window.location.origin || url.pathname !== MARKING_OSS_SAVE_PATH) return null;
         const data = new URLSearchParams(settings.data);
-        const task = JSON.stringify(['guId', 'subId', 'teaCode'].map(key => data.get(key)));
+        const task = this._taskId(data.get('guId') ?? '', data.get('subId') ?? '', data.get('teaCode') ?? '');
         const sent = data.get('detailScore')?.split(',').map(value => this._points(value));
         const matches = task === paper.taskId && data.get('Id') === paper.paperId && data.get('huipFlag') === '0'
             && this._points(data.get('scores')) === total
@@ -214,9 +210,13 @@ const QiwangAdapter = {
         const result = xhr.responseJSON;
         if (String(result?.success) !== '1') return null;
         const next = result.content?.Id;
-        if (String(next) === QIWANG_NO_PAPER) return { paper, done: true };
+        if (String(next) === MARKING_OSS_NO_PAPER) return { paper, done: true };
         if (this._isPaperId(next) && String(next) !== paper.paperId) return { paper, nextId: String(next) };
         return null;
+    },
+
+    _nativeTotal(values) {
+        return String(values.reduce((sum, value) => sum + Number(value.text), 0)).replace(/^(\d+\.\d{2}).*$/, '$1');
     },
 
     submitGrade(options = {}) {
@@ -232,8 +232,7 @@ const QiwangAdapter = {
         const values = this._validatedScores(inputs.map(({ element }) => element.value), inputs, true);
         if (!values) return false;
         const total = values.reduce((sum, value) => sum + value.points, 0);
-        const nativeTotal = String(values.reduce((sum, value) => sum + Number(value.text), 0)).replace(/^(\d+\.\d{2}).*$/, '$1');
-        if (this._points(nativeTotal) !== total) {
+        if (this._points(this._nativeTotal(values)) !== total) {
             this.lastSubmitError = '原站合计分数与小题之和不一致，请核对后提交';
             return false;
         }
@@ -242,11 +241,11 @@ const QiwangAdapter = {
             receipt ||= this._submissionResult(xhr, settings, paper, values, total);
         };
         // 原站同步保存。仅在原站按钮处理期间观察同题同卷的保存回执。
-        eventTarget.on('ajaxComplete.aiMarkerQiwang', onComplete);
+        eventTarget.on('ajaxComplete.aiMarkerMarkingOss', onComplete);
         try {
             if (!MarkingPaper.submit(this, button, { ...options, isCurrent: current })) return false;
         } finally {
-            eventTarget.off('ajaxComplete.aiMarkerQiwang', onComplete);
+            eventTarget.off('ajaxComplete.aiMarkerMarkingOss', onComplete);
         }
         if (!receipt) return false;
         this._submissionReceipt = receipt;
@@ -257,7 +256,7 @@ const QiwangAdapter = {
     isGradingTaskComplete() {
         const receipt = this._submissionReceipt;
         return receipt?.paper.taskId === this.getTaskIdentifier()
-            && (receipt.done && String(this._page().testPaperId) === QIWANG_NO_PAPER
+            && (receipt.done && String(this._page().testPaperId) === MARKING_OSS_NO_PAPER
                 || MarkingPaper.visible(document.querySelector('#demo_alert')));
     },
 
@@ -270,8 +269,37 @@ const QiwangAdapter = {
     }
 };
 
-if (QiwangAdapter.shouldInitialize()) {
+const QiwangAdapter = {
+    ...MarkingOssAdapter,
+    name: '启望阅卷',
+    id: 'qiwang',
+    host: 'yunyuejuan.zhengrui-edu.com',
+    answerHost: 'qw-xinkao.oss-cn-hangzhou.aliyuncs.com',
+    urlPatterns: ['*://yunyuejuan.zhengrui-edu.com/MarkingOss/NormalReadOssPaper*'],
+    taskPrefix: ''
+};
+
+const XinkaoCloudAdapter = {
+    ...MarkingOssAdapter,
+    name: '鑫考云',
+    id: 'xinkao-cloud',
+    host: 'exam.xinkaoyun.com',
+    answerHost: 'osspic.xinkaoyun.com',
+    urlPatterns: ['*://exam.xinkaoyun.com/MarkingOss/NormalReadOssPaper*'],
+    taskPrefix: 'xinkao-cloud:',
+    requiresAdditiveScores: true,
+    _nativeTotal(values) {
+        // 鑫考云每加一项都截取到两位小数，再把结果用于下一项。
+        return values.reduce((sum, value) => {
+            const subtotal = String(sum + Number(value.text)).replace(/^(\d+\.\d{2}).*$/, '$1');
+            return Number(subtotal);
+        }, 0);
+    }
+};
+
+for (const adapter of [QiwangAdapter, XinkaoCloudAdapter]) {
+    if (!adapter.shouldInitialize()) continue;
     const existing = window.__AI_MARKER_ADAPTER__;
-    if (existing) console.error(`[注册冲突] ${existing.name} 与启望阅卷同时匹配当前页面`);
-    else window.__AI_MARKER_ADAPTER__ = QiwangAdapter;
+    if (existing) console.error(`[注册冲突] ${existing.name} 与${adapter.name}同时匹配当前页面`);
+    else window.__AI_MARKER_ADAPTER__ = adapter;
 }
