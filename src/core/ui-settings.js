@@ -2235,30 +2235,28 @@ function fillFormFromActivePreset() {
     const unitsList = document.getElementById('scoring-units-list');
     unitsList.innerHTML = '';
     const units = config.scoring?.units || [];
-    if (units.length > 0) {
+    const adapter = window.__AI_MARKER_ADAPTER__;
+    const prefersPageScores = adapter?.prefillUnboundScoreInputs && currentUrlId
+        && PresetManager.data.bindings[currentUrlId] !== PresetManager.data.active;
+    const detectedInputs = prefersPageScores || !units.length ? adapter?.getScoreInputs?.() || [] : [];
+    const sameScores = units.length === detectedInputs.length && units.every((unit, index) =>
+        unit.label === detectedInputs[index].label && Number(unit.maxScore) === detectedInputs[index].maxScore);
+    const useDetectedScores = detectedInputs.length > 0 && !sameScores;
+    if (useDetectedScores) {
+        detectedInputs.forEach((inp, i) => addScoringUnitItem({
+            label: inp.label || `第${i + 1}题`,
+            maxScore: inp.maxScore || '',
+            roundStep: (adapter.scoreDetectionLabel || adapter.useDetectedScoreStep) ? inp.roundStep : undefined,
+            source: 'detected'
+        }));
+        unitsList.closest('.form-section')?.classList.remove('collapsed');
+        if (detectedInputs.some(inp => !(inp.maxScore > 0))) {
+            setTimeout(() => showToast(`已检测到 ${detectedInputs.length} 个输入框，请填写小题分后保存`, 'info'), 300);
+        }
+    } else if (units.length > 0) {
         units.forEach(u => addScoringUnitItem(u));
     } else {
-        let detected = false;
-        // 尝试从 adapter 自动检测
-        const adapter = window.__AI_MARKER_ADAPTER__;
-        if (adapter && typeof adapter.getScoreInputs === 'function') {
-            const inputs = adapter.getScoreInputs();
-            if (inputs.length > 0) {
-                detected = true;
-                inputs.forEach((inp, i) => addScoringUnitItem({ label: inp.label || `第${i + 1}题`,
-                    maxScore: inp.maxScore || '', roundStep: (adapter.scoreDetectionLabel || adapter.useDetectedScoreStep) ? inp.roundStep : undefined, source: 'detected' }));
-                // 自动展开"分数设置"手风琴，引导用户填写小题分
-                const unitsSection = document.getElementById('scoring-units-list')?.closest('.form-section');
-                if (unitsSection) unitsSection.classList.remove('collapsed');
-                const hasEmpty = inputs.some(inp => !inp.maxScore || inp.maxScore <= 0);
-                if (hasEmpty) {
-                    setTimeout(() => showToast(`已检测到 ${inputs.length} 个输入框，请填写小题分后保存`, 'info'), 300);
-                }
-            }
-        }
-        if (!detected) {
-            addScoringUnitItem({ label: '总分', maxScore: scoring.maxScore > 0 ? scoring.maxScore : '', source: 'fallback' });
-        }
+        addScoringUnitItem({ label: '总分', maxScore: scoring.maxScore > 0 ? scoring.maxScore : '', source: 'fallback' });
     }
     refreshScoringTotal();
     validateRequiredFields({ showErrors: false });
@@ -2310,6 +2308,7 @@ function fillFormFromActivePreset() {
 
     updateUIVisibility();
     clearUnsavedChanges();
+    if (prefersPageScores && useDetectedScores) markUnsavedChanges();
 }
 
 function escapeSettingsHtml(value) {
