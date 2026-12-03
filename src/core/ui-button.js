@@ -162,7 +162,8 @@ function dockFloatingButtons() {
     const panel = document.getElementById('ai-grading-settings');
     const panelWidth = (panel && panel.offsetWidth) ? panel.offsetWidth : 440;
     const gap = 40;
-    const offset = panelWidth + gap;
+    const panelRight = panel ? parseFloat(panel.style.getPropertyValue('--fp-viewport-right')) || 0 : 0;
+    const offset = panelWidth + panelRight + gap;
     const btns = document.querySelectorAll('.ai-grade-btn, .ai-history-btn, .ai-settings-btn');
     btns.forEach(b => {
         b.style.setProperty('right', offset + 'px', 'important');
@@ -353,7 +354,7 @@ function markUnsavedChanges() {
         const saveBtn = document.getElementById('save-config-btn');
         if (saveBtn) {
             saveBtn.classList.add('highlight-save');
-            saveBtn.innerHTML = '保存修改 <span style="font-size:11px;opacity:0.6;font-weight:normal;margin-left:6px;">未保存</span>';
+            saveBtn.textContent = '保存修改';
         }
 
         if (typeof updateSettingsHeaderStatus === 'function') updateSettingsHeaderStatus();
@@ -371,7 +372,7 @@ function clearUnsavedChanges() {
     const saveBtn = document.getElementById('save-config-btn');
     if (saveBtn) {
         saveBtn.classList.remove('highlight-save');
-        saveBtn.innerHTML = '保存并启用';
+        saveBtn.textContent = '保存并启用';
     }
 
     updateMainButtonState();

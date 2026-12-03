@@ -4,6 +4,7 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { spawn } = require('node:child_process');
 const { isCancelledInterception } = require('./browser-interception.cjs');
+const { verifySettingsViewport } = require('./verify-settings-viewport.cjs');
 const root = path.resolve(__dirname, '..');
 const candidates = [process.env.CHROME_BIN, process.platform === 'win32' ? 'C:/Program Files/Google/Chrome/Application/chrome.exe' : '/usr/bin/google-chrome', '/usr/bin/chromium'];
 const browser = candidates.find(candidate => candidate && fs.existsSync(candidate));
@@ -454,6 +455,29 @@ async function connect(url) {
                 throw Error(JSON.stringify({ ...(result || { error: 'No browser result' }), consoleMessages, page: page.result?.value }));
             }
             results.push({ fixture, width, theme, touch, ...result });
+        }
+        if (fixtures.includes('embedded-ui')) {
+            if (interceptionEnabled) await client.send('Fetch.disable');
+            for (const width of [420, 1280]) {
+                const runId = 'settings-viewport-' + width + '-' + Date.now();
+                const fixtureUrl = pathToFileURL(path.join(root, 'tests/fixtures/embedded-ui.html')).href;
+                await client.send('Emulation.resetPageScaleFactor');
+                await client.send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
+                await client.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
+                await client.send('Page.navigate', { url: fixtureUrl + '?run=' + runId + '&settingsViewport=1' });
+                let ready = false;
+                for (let attempt = 0; attempt < 100 && !ready; attempt++) {
+                    const reply = await client.send('Runtime.evaluate', {
+                        expression: 'window.settingsViewportReady', returnByValue: true,
+                    });
+                    ready = reply.result?.value === runId;
+                    if (!ready) await pause(50);
+                }
+                if (!ready) throw Error('Settings viewport fixture failed to load');
+                const row = results.find(result => result.fixture === 'embedded-ui'
+                    && result.width === width && result.theme === 'light' && result.touch);
+                row.settingsViewport = await verifySettingsViewport(client, width);
+            }
         }
         if (interceptionError) throw interceptionError;
         console.log(JSON.stringify({ passed: true, cancelledInterceptions, results }));
