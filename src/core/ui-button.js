@@ -355,7 +355,7 @@ function markUnsavedChanges() {
         const saveBtn = document.getElementById('save-config-btn');
         if (saveBtn) {
             saveBtn.classList.add('highlight-save');
-            saveBtn.innerHTML = '保存修改 <span style="font-size:11px;opacity:0.6;font-weight:normal;margin-left:6px;">未保存</span>';
+            saveBtn.textContent = '保存修改';
         }
 
         if (typeof updateSettingsHeaderStatus === 'function') updateSettingsHeaderStatus();
@@ -373,7 +373,7 @@ function clearUnsavedChanges() {
     const saveBtn = document.getElementById('save-config-btn');
     if (saveBtn) {
         saveBtn.classList.remove('highlight-save');
-        saveBtn.innerHTML = '保存并启用';
+        saveBtn.textContent = '保存并启用';
     }
 
     updateMainButtonState();
