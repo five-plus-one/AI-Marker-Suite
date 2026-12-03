@@ -471,7 +471,9 @@ async function connect(url) {
                     if (!ready) await pause(50);
                 }
                 if (!ready) throw Error('Settings viewport fixture failed to load');
-                results.push({ fixture: 'settings-viewport', width, touch: true, ...await verifySettingsViewport(client, width) });
+                const row = results.find(result => result.fixture === 'embedded-ui'
+                    && result.width === width && result.theme === 'light' && result.touch);
+                row.settingsViewport = await verifySettingsViewport(client, width);
             }
         }
         if (interceptionError) throw interceptionError;
