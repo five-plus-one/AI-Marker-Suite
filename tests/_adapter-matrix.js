@@ -198,6 +198,9 @@ function loadAdapters(sb, opts = {}) {
 function loadOne(sb, dir, opts = {}) {
     const errors = [];
     runFile(sb, 'src/core/marking-paper.js', opts.mutations, errors);
+    if (dir === 'dongni' || dir === 'jzsmartedu') {
+        runFile(sb, 'src/adapters/dongni/read-paper.js', opts.mutations, errors);
+    }
     const selRel = 'src/adapters/' + dir + '/selectors.js';
     if (fs.existsSync(path.join(ROOT, selRel))) runFile(sb, selRel, opts.mutations, errors);
     runFile(sb, 'src/adapters/' + dir + '/adapter.js', opts.mutations, errors);
@@ -432,8 +435,9 @@ const ADAPTERS = [
       near: [{ label: '近似域名 xruiya.onlyets.com（精确租户不得吞）', form: { host: 'xruiya.onlyets.com', path: '/' } },
              { label: '串台对：wyna.onlyets.com 归威科姆', form: { host: 'wyna.onlyets.com', path: '/' } }] },
     { dir: 'dongni', id: 'dongni', name: '懂你系统',
-      own: { host: 'www.dongni100.com', path: '/v2/exam/p1' },
+      own: { host: 'www.dongni100.com', path: '/v2/read-paper', search: '?examPaperId=exam&readBlockId=block&readPaperType=1' },
       near: [{ label: '裸域 dongni100.com 不算 www 精确匹配', form: { host: 'dongni100.com', path: '/v2/exam/p1' } },
+             { label: '懂你题块列表不注册', form: { host: 'www.dongni100.com', path: '/v2/read-paper/question-block' } },
              { label: '路径缺 /v2/exam/ 不注册', form: { host: 'www.dongni100.com', path: '/other/' } }] },
     { dir: 'huixue', id: 'huixue', name: '惠州市智慧教育平台',
       own: { host: 'hx-webscan.hzjy.edu.cn', path: '/web-reviewer/', hash: '#/generalReview' },
