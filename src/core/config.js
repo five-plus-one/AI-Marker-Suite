@@ -3,7 +3,7 @@
 
 const SCRIPT_CONFIG = {
     /** 当前脚本版本号，修改此处即可同步更新所有引用 */
-    VERSION: '1.21.43.15',
+    VERSION: '1.21.43.16',
 
     /** 轻量级更新检查 UL（优先使用，~1KB）—— stable 渠道默认值 */
     MANIFEST_URL: 'https://auto-update.aimarking.five-plus-one.com/ota/manifest.json',
@@ -46,6 +46,9 @@ const SCRIPT_CONFIG = {
      * 运行时从远端 manifest.json 加载，此处作为构建时的数据源
      */
     CHANGELOG: {
+        '1.21.43.16': [
+            '【新平台】支持铭牍阅卷正常卷，可读取当前题答卷、填写建议分数并在平台确认保存后继续阅卷。',
+        ],
         '1.21.43.15': [
             '【新平台】支持考网普通正评的键盘敲分，可读取答卷和题目满分，填写整题分数并在确认保存后继续阅卷。',
             '【安全】更新脚本的富文本清理组件。',
