@@ -51,7 +51,7 @@ const submissions = [];
 let outcome = 'accepted';
 let confirmation = true;
 function task(letter) {
-    return { examid: 1, groupid: 2, itemid: 3, taskid: letter.charCodeAt(0), paperid: letter.charCodeAt(0) + 100,
+    return { examid: 1, groupid: 0, itemid: 3, taskid: letter.charCodeAt(0), paperid: letter.charCodeAt(0) + 100,
         tasktype: 'N', stage: 'N', isdone: 0, url: `${imageOrigin}/fixture/${letter}.svg?_=1` };
 }
 async function showPaper(letter, imageDelay = 0) {
@@ -121,6 +121,7 @@ async function sendScore() {
         assert(adapter?.id === 'txdat' && document.querySelectorAll('.ai-grade-btn').length === 1, '铭牍正常卷入口');
         const first = adapter.getPaperIdentity();
         const taskId = adapter.getTaskIdentifier();
+        assert(taskId && first, '识别默认阅卷组的当前题和答卷');
         const [detected] = adapter.getScoreInputs();
         assert(detected.label === '26.1' && detected.maxScore === 5 && detected.roundStep === 1, '读取题号、满分和步长');
         const [url] = await adapter.gatherAnswerImages();
