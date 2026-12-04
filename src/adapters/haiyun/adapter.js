@@ -10,7 +10,7 @@ const HaiyunAdapter = {
     iconUrl: 'https://zp.kaow.cn/favicon.ico',
 
     shouldInitialize() {
-        return window.location.hostname.includes('kaow.cn');
+        return window.location.hostname === 'zp.kaow.cn';
     },
 
     isMarkingPage() {
