@@ -261,7 +261,7 @@ const BUILD_CONFIGS = [
                 '*://*/biluo/*',
                 '*://zp.kaow.cn/*',
                 '*://www.kaow.cn/read/read-normal/*',
-                'https://www.txdat.net/read/read*',
+                '*://www.txdat.net/read/read*',
                 '*://*.timesphoenix.com/*',
                 '*://timesphoenix.com/*',
                 '*://*.taoweiedu.com/web/*',
