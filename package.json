@@ -13,7 +13,7 @@
   "devDependencies": {
     "@fiveplusone/embedded-ui": "file:vendor/fiveplusone-embedded-ui-0.1.4.tgz",
     "acorn": "8.16.0",
-    "dompurify": "^3.4.17",
+    "dompurify": "^3.5.1",
     "katex": "^0.18.10",
     "marked": "^18.0.4",
     "terser": "^5.51.4"
