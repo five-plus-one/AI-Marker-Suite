@@ -31,8 +31,9 @@ const TxdatAdapter = {
 
     getTaskIdentifier() {
         const task = this._view().task;
-        if (!task?.examid || !task.groupid || !task.itemid) return '';
-        return JSON.stringify(['txdat', task.examid, task.groupid, task.itemid, task.tasktype, task.stage]);
+        const group = String(task?.groupid ?? '');
+        if (!task?.examid || !/^\d+$/.test(group) || !task.itemid) return '';
+        return JSON.stringify(['txdat', task.examid, group, task.itemid, task.tasktype, task.stage]);
     },
 
     getGradingTaskIdentifier() { return this.getTaskIdentifier(); },
