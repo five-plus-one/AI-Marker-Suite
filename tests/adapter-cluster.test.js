@@ -126,7 +126,7 @@ function loadAllAdapters(sb) {
     vm.createContext(sb);
     const errors = [];
     for (const d of order) {
-        for (const f of ['selectors.js', 'adapter.js']) {
+        for (const f of ['selectors.js', 'read-paper.js', 'adapter.js']) {
             const p = path.join(ROOT, 'src', 'adapters', d, f);
             if (!fs.existsSync(p)) continue;
             try {
