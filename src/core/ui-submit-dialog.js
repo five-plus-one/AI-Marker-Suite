@@ -366,12 +366,13 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
             .asd-info-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; color: #86868b; font-weight: 600; }
             .asd-info-content { font-size: 13px; color: #4a4a4a; line-height: 1.6; white-space: pre-wrap; font-family: "SF Mono", "JetBrains Mono", Consolas, monospace; background: rgba(0,0,0,0.02); padding: 14px; border-radius: 10px; border: 1px solid rgba(0,0,0,0.04); }
 
-            .asd-footer { padding: 16px 32px 20px; border-top: 1px solid rgba(0,0,0,0.06); background: rgba(255,255,255,0.4); display: flex; justify-content: space-between; align-items: center; }
+            .asd-footer { padding: 16px 32px 20px; border-top: 1px solid rgba(0,0,0,0.06); background: rgba(255,255,255,0.4); display: flex; justify-content: space-between; align-items: center; gap: 10px; }
             .asd-countdown { position: relative; width: 36px; height: 36px; display: flex; align-items: center; justify-content: center; }
             .asd-countdown-ring { width: 36px; height: 36px; position: absolute; top: 0; left: 0; }
             .asd-countdown-num { font-size: 12px; font-weight: 600; color: #1d1d1f; font-family: "SF Mono", monospace; }
-            .asd-buttons { display: flex; gap: 10px; }
-            .asd-buttons button { padding: 10px 24px; border: none; border-radius: 10px; font-size: 13px; font-weight: 500; cursor: pointer; transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1); }
+            .asd-buttons { display: flex; flex: 1; min-width: 0; gap: 10px; }
+            .asd-secondary-actions { display: flex; flex: 1; min-width: 0; justify-content: flex-end; gap: 10px; }
+            .asd-buttons button { flex: none; white-space: nowrap; padding: 10px 24px; border: none; border-radius: 10px; font-size: 13px; font-weight: 500; cursor: pointer; transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1); }
             .asd-cancel-btn { background: rgba(0,0,0,0.05); color: #1d1d1f; }
             .asd-cancel-btn:hover { background: rgba(0,0,0,0.09); }
             .asd-confirm-btn { background: #1d1d1f; color: white; box-shadow: 0 6px 16px rgba(0,0,0,0.12); }
@@ -450,6 +451,12 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
                 color: #344054;
             }
             #auto-submit-dialog .asd-cancel-btn:hover { background: #f3f6fa; }
+            #auto-submit-dialog .asd-secondary-actions .fp-embedded-more {
+                padding-inline: 12px;
+                background: #fff;
+                border: 1px solid #d8dee8;
+                color: #344054;
+            }
             #auto-submit-dialog .asd-confirm-btn {
                 background: #172033;
                 color: #fff;
@@ -460,6 +467,9 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
                 box-shadow: 0 8px 18px rgba(18,28,45,0.18);
             }
             #auto-submit-dialog .asd-countdown-num { color: #172033; }
+            @media (pointer: coarse) {
+                #auto-submit-dialog .asd-buttons button { min-height: 44px; }
+            }
             @media (max-width: 760px) {
                 #auto-submit-dialog { width: calc(100vw - 20px); max-height: calc(100vh - 20px); }
                 #auto-submit-dialog .asd-grid { grid-template-columns: 1fr; }
@@ -646,10 +656,12 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
         <div class="asd-footer">
             ${countdownHtml}
             <div class="asd-buttons">
-                ${cancelBtnHtml}
-                ${blankBtnHtml}
-                ${correctionBtnHtml}
-                ${pauseBtnHtml}
+                <div class="asd-secondary-actions">
+                    ${cancelBtnHtml}
+                    ${blankBtnHtml}
+                    ${correctionBtnHtml}
+                    ${pauseBtnHtml}
+                </div>
                 <button class="asd-confirm-btn" id="confirm-submit-btn">${confirmLabel}</button>
             </div>
         </div>
@@ -726,12 +738,13 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
     }
 
     // "暂停" 按钮
-    if (!isTrial) {
-        dialog.querySelector('#pause-cancel-btn').addEventListener('click', () => {
+    const pauseBtn = dialog.querySelector('#pause-cancel-btn');
+    if (pauseBtn) {
+        pauseBtn.addEventListener('click', () => {
             if (dialog.gradingDisposed || !isGradingContextCurrent(runContext)) return;
             if (!window.aiGradingState.countdownPaused) {
                 window.aiGradingState.countdownPaused = true;
-                dialog.querySelector('#pause-cancel-btn').textContent = '撤销并退出';
+                pauseBtn.textContent = '撤销并退出';
                 const cdDisplay = dialog.querySelector('#countdown-display');
                 if (cdDisplay) {
                     // 倒计时容器固定 36px 是给圆环用的，「已暂停」三个字会被挤成竖排
@@ -1167,6 +1180,16 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
 
     dialog.confirmSubmit = confirmSubmitFn;
     dialog.querySelector('#confirm-submit-btn').addEventListener('click', confirmSubmitFn);
+    const actionToolbar = FivePlusOneEmbeddedUI.enhanceToolbar(dialog.querySelector('.asd-secondary-actions'), {
+        textLabels: true,
+        moreLabel: '更多提交操作',
+    });
+    const cleanupDrag = dialog.cleanupListeners;
+    dialog.cleanupListeners = () => {
+        dialog.cleanupListeners = null;
+        actionToolbar.destroy();
+        cleanupDrag?.();
+    };
     diagnostic?.grading('submit-confirmation-shown', runContext, {
         mode, score: Number.isFinite(score) ? score : null, dual: !!dualEval,
         autoSubmitAfterMs: showCountdown ? countdownSeconds * 1000 : null, fillFailed: !!extraInfo?.fillFailed,
