@@ -1,4 +1,4 @@
-<!doctype html><meta charset="utf-8"><title>焦作阅卷验收</title>
+<!doctype html><meta charset="utf-8"><title>单份阅卷验收</title>
 <style>.body-center-main{width:300px}.js-image{width:300px}#read-paper-score-board{padding:16px}input{padding:8px}button{padding:8px;margin:4px}.el-message{padding:12px}</style>
 <div id="platform-native">
  <div class="body-center-main"><div class="single-img-wrap"><img class="js-image img-item" src="/__fixture/answer.svg"></div></div>
@@ -9,40 +9,51 @@
 </div><pre id="result"></pre>
 <script>
 const params=new URLSearchParams(location.search),mode=params.get('mode'),runId=params.get('run');
+const dongni=location.hostname==='www.dongni100.com';
+const fullScore=dongni?3:15, blockId=dongni?params.get('readBlockId'):'block';
 const store={'ai-grading-show-onboarding':false};
 window.GM_getValue=(key,fallback)=>store[key]??fallback;window.GM_setValue=(key,value)=>store[key]=value;
 window.GM_registerMenuCommand=()=>{};window.GM_deleteValue=key=>delete store[key];
 window.GM_xmlhttpRequest=options=>{queueMicrotask(()=>options.onerror?.());return{abort(){}}};
 const platform=document.getElementById('platform-native'),board=document.getElementById('read-paper-score-board');
 const input=board.querySelector('input'),image=document.querySelector('.js-image'),imageVm={};
+if(dongni)image.setAttribute('src','//www.dongni100.com/__fixture/answer.svg');
 image.parentElement.__vue__=imageVm;
 let clicks=0,keyups=0,serverMode='success';
-const row={label:'17',fullScore:15,score:'',step:0,trueIndex:0};
-const read={step:'0.000',scoreValue:'15.00',pointDetail:[],scoreOptions:[]};
-const parent={type:2,readPaperType:'1',examPaperId:'exam',readBlockId:'block',scoreList:[{score:''}],readProgressInfo:{myselfReadCount:0}};
+const row={label:'17',fullScore,score:'',step:0,trueIndex:0};
+const read={step:'0.000',scoreValue:fullScore.toFixed(2),pointDetail:[],scoreOptions:[]};
+const parent={type:2,readPaperType:'1',examPaperId:'exam',readBlockId:blockId,scoreList:[{score:''}],readProgressInfo:{myselfReadCount:0}};
 const nativeVm={$options:{name:'ScoreBoard'},$parent:parent,type:2,boardType:'3',autoSubmit:false,
- effectScoreList:[row],scorePointListModel:[row],currQuesBlock:{readBlockId:'block',paperRead:[read]}};
+ effectScoreList:[row],scorePointListModel:[row],currQuesBlock:{readBlockId:blockId,paperRead:[read]}};
 board.__vue__=nativeVm;
 function paper(id){
  const data={examResultItemId:'part-'+id,paperReadId:'read',saveFileUrl:'/__fixture/answer.svg'};
  nativeVm.readItem={examResultItemId:'paper-'+id,data:[data]};parent.cacheImageList=[nativeVm.readItem,{examResultItemId:'preloaded'}];
- Object.assign(imageVm,{readItem:data,saveFileUrl:data.saveFileUrl,showSrcList:[{src:image.src}],saveFileUrlList:[{src:image.src}]});
+ const src=dongni?image.getAttribute('src'):image.src;
+ Object.assign(imageVm,{readItem:data,saveFileUrl:data.saveFileUrl,showSrcList:[{src}],saveFileUrlList:[{src}]});
  input.value='';row.score='';parent.scoreList[0].score='';
 }
 paper('A');
 input.addEventListener('input',()=>row.score=input.value);
 input.addEventListener('change',()=>parent.scoreList[0].score=row.score);
 input.addEventListener('keyup',()=>keyups++);
-if(mode==='scoreboard'){
+const scoreBoardMode=mode==='scoreboard'||(dongni&&mode==='spa');
+if(scoreBoardMode){
  nativeVm.boardType='2';
  const keyboard=board.querySelector('.keyboard'),submit=keyboard.querySelector('.submit-section');
  const extremes=document.createElement('div');extremes.className='score-0-full';
  const collapse=document.createElement('div');collapse.className='score-collapse';
  const palette=document.createElement('div');palette.className='score-btn';collapse.append(palette);
- for(const score of [0,1,2.5,15]){
-  const button=document.createElement('button');button.type='button';button.textContent=score===0?'零分':score===15?'满分':String(score);
+ for(const score of [0,1,2.5,fullScore]){
+  const button=document.createElement('button');button.type='button';button.textContent=score===0?'零分':score===fullScore?'满分':String(score);
   button.onclick=()=>{row.score=score;parent.scoreList[0].score=score};
-  (score===0||score===15?extremes:palette).append(button);
+  (score===0||score===fullScore?extremes:palette).append(button);
+ }
+ if(dongni){
+  const frequent=document.createElement('div');frequent.className='frequently-score-box';
+  const button=document.createElement('button');button.type='button';button.textContent='1';
+  button.onclick=()=>{row.score=1;parent.scoreList[0].score=1};frequent.append(button);collapse.append(frequent);
+  const interval=document.createElement('input');interval.value='1';collapse.prepend(interval);
  }
  board.append(extremes,collapse,submit);keyboard.remove();
 }
@@ -60,31 +71,46 @@ if(mode==='late')platform.remove();
   if(mode==='foreign-route'){await wait(100);assert(!window.__AI_MARKER_ADAPTER__,'题块列表保持空注册槽')}
   else{
    if(mode==='late'){assert(!window.__AI_MARKER_ADAPTER__,'未完成页面特征时等待');await wait(150);document.body.append(platform)}
-   if(mode==='spa'){assert(!window.__AI_MARKER_ADAPTER__,'首页不提前注册');location.hash='/v2/read-paper?examPaperId=exam&readBlockId=block&readPaperType=1'}
+   if(mode==='spa'){
+    assert(!window.__AI_MARKER_ADAPTER__,'首页等待进入阅卷台');
+    if(dongni){history.pushState({},'', '/v2/read-paper'+location.search);platform.append(document.createComment('阅卷台已就绪'))}
+    else location.hash='/v2/read-paper?examPaperId=exam&readBlockId=block&readPaperType=1';
+   }
    for(let i=0;i<120&&!document.querySelector('.ai-grade-btn');i++)await wait(50);
    const a=window.__AI_MARKER_ADAPTER__;
-   assert(a?.id==='jzsmartedu'&&a.isMarkingPage(),'完整压缩脚本识别焦作阅卷');
+   assert(a?.id===(dongni?'dongni':'jzsmartedu')&&a.isMarkingPage(),'完整脚本识别阅卷台');
    assert(document.querySelectorAll('.ai-grade-btn').length===1,'唯一批改入口');
    assert((await a.gatherAnswerImages()).length===1,'只读取当前答卷作答');
    const old=a.getPaperIdentity(),task=a.getTaskIdentifier();
-   assert(a.getScoreInputs()[0].maxScore===15,'读取平台满分');
+   assert(a.getScoreInputs()[0].maxScore===fullScore,'读取平台满分');
    const question=a.getQuestionContext();
-   assert(question?.units[0].label==='17'&&question.units[0].maxScore===15,'题号校验使用当前题块和原生满分');
-   row.fullScore=14;
+   assert(question?.units[0].label==='17'&&question.units[0].maxScore===fullScore,'题号校验使用当前题块和原生满分');
+   row.fullScore=fullScore-1;
    assert(a.getQuestionContext()===null,'原生评分状态不一致时拒绝建立题号基准');
-   row.fullScore=15;
-   if(mode==='scoreboard'){
+   row.fullScore=fullScore;
+   if(dongni){
+    const shown=imageVm.showSrcList[0].src;imageVm.showSrcList[0].src='/__fixture/stale.svg';
+    assert(!a.getPaperIdentity(),'显示图片和当前答卷不一致时暂停取图');
+    imageVm.showSrcList[0].src=shown;
+   }
+   if(scoreBoardMode){
     document.querySelector('.ai-settings-btn').click();
     for(let i=0;i<50&&!document.querySelector('#btn-detect-inputs');i++)await wait(20);
     document.querySelector('#btn-detect-inputs').click();
     assert(document.querySelector('#scoring-units-list').textContent.includes('17'),'设置面板检测当前题号');
-    assert(Array.from(document.querySelectorAll('#scoring-units-list input')).some(el=>el.value==='15'),'设置面板自动取得满分');
+    assert(Array.from(document.querySelectorAll('#scoring-units-list input')).some(el=>el.value===String(fullScore)),'设置面板自动取得满分');
     assert(!a.fillScores([1.23])&&parent.scoreList[0].score==='','缺少档位时保持空分');
    }
    assert(a.fillScores([0])&&Number(parent.scoreList[0].score)===0,'零分同步平台实际提交模型');
+   if(dongni&&scoreBoardMode){
+    const palette=board.querySelector('.score-btn');palette.hidden=true;
+    assert(a.fillScores([1])&&parent.scoreList[0].score===1,'收起全部分数时可从常用分数填分');
+    assert(board.querySelector('.score-collapse input').value==='1','保留原生打分间隔');
+    palette.hidden=false;
+   }
    assert(clicks===0&&keyups===0,'填分不触发平台快捷提交');
    read.step='0.5';assert(!a.fillScores([1.23]),'步长外分数不填入');assert(a.fillScores([2.5]),'支持半分步长');
-   if(mode==='scoreboard')parent.scoreList[0].score=3;else input.value='3';
+   if(scoreBoardMode)parent.scoreList[0].score=3;else input.value='3';
    assert(!await a.submitGrade(),'教师手动改分后保留确认');assert(clicks===0,'改分后不点击提交');
    assert(a.fillScores([2.5]),'重新批改后同步分数');
    const guard={isCurrent:()=>a.getPaperIdentity()===old,verify:async()=>{}};
@@ -94,6 +120,7 @@ if(mode==='late')platform.remove();
    assert(JSON.stringify(a.getQuestionContext())===JSON.stringify(question),'同题换卷保留原基准');
    assert(!await a.submitGrade(),'同一份分数仅提交一次');assert(clicks===1,'提交次数准确');
    nativeVm.autoSubmit=true;assert(!a.fillScores([1]),'平台自动提交开启时暂停填分');
+   if(dongni)assert(a.lastFillError.includes('自动提交')&&clicks===1,'提示关闭自动提交并保留提交次数');
    nativeVm.autoSubmit=false;parent.isHistory=true;assert(a.isRegradeMode()&&!a.fillScores([1]),'历史回评保持平台操作');
   }
   document.getElementById('result').textContent=btoa(unescape(encodeURIComponent(JSON.stringify({runId,passed:true,width:innerWidth,mode,checks:mode==='foreign-route'?1:17}))));
