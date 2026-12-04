@@ -11,6 +11,7 @@ window.aiGradingState = { isRunning: false, isPaused: false, gradingMode: 'trial
     currentImageUrls: [], currentBase64DataArray: [] };
 window.__AI_MARKER_ADAPTER__ = { getPaperIdentity: () => 'fixture', getScoreInputs: () => [] };
 </script>
+<script src="../../node_modules/@fiveplusone/embedded-ui/index.cjs"></script>
 <script src="../../src/core/runtime.js"></script>
 <script src="../../src/core/ui-modal.js"></script>
 <script src="../../src/core/ui-submit-dialog.js"></script>
@@ -29,7 +30,10 @@ window.__AI_MARKER_ADAPTER__ = { getPaperIdentity: () => 'fixture', getScoreInpu
         assert(dialog.querySelectorAll('.asd-md-content').length === 2 &&
             [...dialog.querySelectorAll('.asd-md-content')].every(el => el.textContent === '精简模式下不提供评分依据。'), '双评缺省依据说明');
         fixtureConfig.outputMode = 'detailed';
-        dialog.querySelector('#correction-btn').click();
+        if (!dialog.querySelector('#correction-btn')) dialog.querySelector('.fp-embedded-more').click();
+        const correctionAction = document.getElementById('correction-btn');
+        assert(correctionAction?.getClientRects().length, '宽窄窗口均可打开纠错');
+        correctionAction.click();
         const correction = document.getElementById('correction-panel');
         assert(correction.querySelector('.cor-answer-block').textContent === notice, '纠错使用批改时的精简配置');
         assert(correction.querySelector('.cor-score-value').textContent === '4', '纠错分数保持原值');
@@ -56,7 +60,7 @@ window.__AI_MARKER_ADAPTER__ = { getPaperIdentity: () => 'fixture', getScoreInpu
         assert(dialog.querySelector('.asd-score-num').textContent === '4', '分数显示保持原值');
         assert(dialog.querySelector('#confirm-submit-btn').textContent === '确认提交', '确认操作可用');
         document.getElementById('result').textContent = btoa(unescape(encodeURIComponent(JSON.stringify({
-            runId, passed: true, width: innerWidth, checks: 10
+            runId, passed: true, width: innerWidth, checks: 11
         }))));
     } catch (error) {
         document.getElementById('result').textContent = btoa(unescape(encodeURIComponent(JSON.stringify({
