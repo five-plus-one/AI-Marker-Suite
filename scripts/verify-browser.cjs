@@ -63,7 +63,8 @@ async function connect(url) {
             'qiguang-late-deployment', 'qiguang-module-negative', 'qiguang-form-negative', 'ameqp-fast', 'ameqp-slow',
             'ameqp-multi', 'ameqp-fill-palette', 'ameqp-fill-keyboard', 'ameqp-fill-single', 'ameqp-unknown', 'ameqp-prefixed', 'ameqp-query', 'ameqp-unknown-multi', 'ameqp-mixed', 'qiguang-zhenxue-deployment',
             'qiguang-zhenxue-late', 'qiguang-zhenxue-module-negative',
-            'jzsmartedu-ready', 'jzsmartedu-scoreboard', 'jzsmartedu-late', 'jzsmartedu-spa', 'jzsmartedu-foreign-route', 'dameijia', 'kaow', 'txdat', 'txdat-trial',
+            'jzsmartedu-ready', 'jzsmartedu-scoreboard', 'jzsmartedu-late', 'jzsmartedu-spa', 'jzsmartedu-foreign-route',
+            'dongni-scoreboard', 'dongni-keyboard', 'dongni-spa', 'dongni-foreign-route', 'dameijia', 'kaow', 'txdat', 'txdat-trial',
             'jiukexing-ready', 'jiukexing-multi', 'jiukexing-late', 'jiukexing-spa', 'zhixue', 'zhixue-homework',
             'zhixue-continuity-exam', 'zhixue-continuity-homework', 'haofenshu', 'yuandingbang',
             'hanhan', 'xinjiaoyu', 'wzedu-ready', 'wzedu-keyboard', 'wzedu-late', 'wzedu-spa', 'wzedu-bound', 'wzedu-review', 'youfen-ready', 'xiaoleyouyue-ready', 'xiaoleyouyue-multi', 'xiaoleyouyue-late', 'xiaoxianai-ready', 'xiaoxianai-late', 'xiaoxianai-spa', 'xiaoxianai-exam', 'huixue-ready', 'huixue-late', 'huixue-spa', 'huizhou-ready', 'huizhou-late', 'huizhou-spa', 'xiangshangxue-ready', 'xiangshangxue-multi', 'xiangshangxue-late']
@@ -298,7 +299,8 @@ async function connect(url) {
                 } else if (url.host === '116.204.47.45:9999' && url.pathname === '/edei/imageAction!getTeacherAppScoreImage.action') {
                     body = '<svg xmlns="http://www.w3.org/2000/svg" width="480" height="80"><rect width="480" height="80" fill="white"/><text x="10" y="48">合成答卷：任用贤人，减轻徭役和赋税</text></svg>';
                     type = 'image/svg+xml; charset=utf-8'; status = 200;
-                } else if (url.hostname === 'jzjx.jzsmartedu.cn' && url.pathname === '/dnpc/') {
+                } else if ((url.hostname === 'jzjx.jzsmartedu.cn' && url.pathname === '/dnpc/')
+                    || (url.hostname === 'www.dongni100.com' && ['/home', '/v2/read-paper', '/v2/read-paper/question-block'].includes(url.pathname))) {
                     body = jzsmarteduHtml; type = 'text/html; charset=utf-8'; status = 200;
                 } else if (url.pathname === '/OraOnlineCheck/OraCheck/Review') {
                     body = deploymentHtml;
@@ -363,6 +365,7 @@ async function connect(url) {
             const deployment = fixture.startsWith('qiguang-');
             const ameqp = fixture.startsWith('ameqp-');
             const jzsmartedu = fixture.startsWith('jzsmartedu-');
+            const dongni = fixture.startsWith('dongni-');
             const dameijia = fixture === 'dameijia';
             const kaow = fixture === 'kaow';
             const txdat = ['txdat', 'txdat-trial'].includes(fixture);
@@ -394,7 +397,7 @@ async function connect(url) {
             const youfen = fixture.startsWith('youfen-');
             const xiaoleyouyue = fixture.startsWith('xiaoleyouyue-');
             let url = pathToFileURL(path.join(root, `tests/fixtures/${startup ? 'startup' : fixture}.html`)).href + '?run=' + runId + '&mode=' + mode;
-            if (deployment || ameqp || jzsmartedu || dameijia || kaow || txdat || jiukexing || zhixue || zhixueHomework || haofenshu || wzedu || xiaoxianai || huixue || youfen || xiaoleyouyue || xiangshangxue || yuandingbang || qitian || hanhan || xinjiaoyu || taowei || xinkao || markview || baishi || xkwCloud || wentongyun || eiduo || dcesa || markingOss || yunhen || willclass) {
+            if (deployment || ameqp || jzsmartedu || dongni || dameijia || kaow || txdat || jiukexing || zhixue || zhixueHomework || haofenshu || wzedu || xiaoxianai || huixue || youfen || xiaoleyouyue || xiangshangxue || yuandingbang || qitian || hanhan || xinjiaoyu || taowei || xinkao || markview || baishi || xkwCloud || wentongyun || eiduo || dcesa || markingOss || yunhen || willclass) {
                 if (!interceptionEnabled) { await client.send('Fetch.enable', { patterns: [{ urlPattern: '*', requestStage: 'Request' }] }); interceptionEnabled = true; }
                 const origin = zhixue ? 'https://www.zhixue.com' : fixture.startsWith('qiguang-zhenxue-') ? 'https://crock.51zhenxue.com'
                     : fixture === 'qiguang-original-deployment' ? 'http://120.78.5.37:8091'
@@ -417,6 +420,13 @@ async function connect(url) {
                     const route = jzMode === 'spa' ? '/home' : jzMode === 'foreign-route' ? '/v2/read-paper/question-block' : '/v2/read-paper';
                     url = 'https://jzjx.jzsmartedu.cn/dnpc/?run=' + runId + '&mode=' + jzMode
                         + '#' + route + '?examPaperId=exam&readBlockId=block&readPaperType=1';
+                }
+                if (dongni) {
+                    const dongniMode = fixture.slice('dongni-'.length);
+                    const route = dongniMode === 'spa' ? '/home'
+                        : dongniMode === 'foreign-route' ? '/v2/read-paper/question-block' : '/v2/read-paper';
+                    url = 'https://www.dongni100.com' + route + '?run=' + runId + '&mode=' + dongniMode
+                        + '&examPaperId=exam&readBlockId=9007199254740993&readPaperType=1';
                 }
                 if (jiukexing) url = 'https://marking.jkxjxw.com/' + (fixture === 'jiukexing-spa' ? 'task/taskDetail' : 'marking')
                     + '?run=' + runId + '&mode=' + fixture.slice(10) + '&examId=exam&subjectId=subject&questionBlockId=block&isdp=1';

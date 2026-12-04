@@ -72,6 +72,8 @@ function loadAllAdapters(sb) {
         try {
             const selPath = path.join(adDir, d, 'selectors.js');
             if (fs.existsSync(selPath)) vm.runInContext(fs.readFileSync(selPath, 'utf8'), sb, { filename: d + '/selectors.js' });
+            const readPaperPath = path.join(adDir, d, 'read-paper.js');
+            if (fs.existsSync(readPaperPath)) vm.runInContext(fs.readFileSync(readPaperPath, 'utf8'), sb, { filename: d + '/read-paper.js' });
             vm.runInContext(fs.readFileSync(path.join(adDir, d, 'adapter.js'), 'utf8'), sb, { filename: d + '/adapter.js' });
         } catch (e) {
             errors.push(d + ': ' + e.message);
