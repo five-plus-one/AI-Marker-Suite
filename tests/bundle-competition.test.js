@@ -12,6 +12,7 @@ const M = require('./_adapter-matrix.js');
 // near 形态在 bundle 级的期望：被兄弟适配器正确接管（串台对）；未列出的必须是空槽。
 // 家族互串（原 KNOWN-2/3/5/6 源）已由 strict-a 附 A 修复：共享 DOM 不再互认，相关 near 形态恢复空槽。
 const NEAR_BUNDLE_OWNER = {
+    '考网路径由海云智评部署接管': 'haiyun',
     '串台对：yj5.7net.cc 归 qitian-new': 'qitian-new',
     '串台对：pj.yixx.cn 归 guangda（显式排除，双特征齐备也不认）': 'guangda',
     '串台对：jxp.jkxjxw.com 归九科星(作业)': 'jiukexing-homework',
