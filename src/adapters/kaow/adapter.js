@@ -5,7 +5,7 @@ const KAOW_IMAGE_HOST = 'imgal.kaow.cn';
 const KaowAdapter = {
     id: 'kaow',
     name: '考网',
-    urlPatterns: [`https://${KAOW_HOST}${KAOW_ROUTE}*`],
+    urlPatterns: [`*://${KAOW_HOST}${KAOW_ROUTE}*`],
     useDetectedScoreStep: true,
     prefillUnboundScoreInputs: true,
     _attempted: new Set(),
