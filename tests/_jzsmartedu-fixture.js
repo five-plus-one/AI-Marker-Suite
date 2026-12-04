@@ -1,7 +1,4 @@
-const fs = require('node:fs');
-const path = require('node:path');
-const vm = require('node:vm');
-const { makeStub, ADAPTERS } = require('./_adapter-matrix');
+const { makeStub, loadOne, ADAPTERS } = require('./_adapter-matrix');
 
 module.exports = function fixture() {
     const sb = makeStub(ADAPTERS.find(a => a.id === 'jzsmartedu').own);
@@ -68,8 +65,8 @@ module.exports = function fixture() {
     sb.showToast = message => state.notices.push(message);
     sb.setTimeout = callback => { state.poll++; state.onPoll?.(); queueMicrotask(callback); return 0; };
     sb.fetchImageAsBase64 = async value => value;
-    vm.createContext(sb);
-    vm.runInContext(fs.readFileSync(path.join(__dirname, '../src/adapters/jzsmartedu/adapter.js'), 'utf8'), sb);
+    const { errors } = loadOne(sb, 'jzsmartedu');
+    if (errors.length) throw new Error(errors.join('\n'));
     return { sb, state, input, boardVm, parent, read, image, imageVm, body, button, palette, advance, success,
         adapter: sb.__AI_MARKER_ADAPTER__ };
 };
