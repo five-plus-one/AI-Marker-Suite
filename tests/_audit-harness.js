@@ -57,6 +57,7 @@ function env() {
         checkConfigReady: () => ({ ready: true }), recordOutputLimitOutcome() {},
         filterUsableImagesForAI: x => ({ kept: x, removed: [] }),
         ScoreCalculator: { calculate: ({ aiScore }) => ({ finalScore: aiScore, finalUnitScores: null, bonus: 0, breakdown: {} }) },
+        FivePlusOneEmbeddedUI: { enhanceToolbar: () => ({ destroy() {} }) },
         callAIGrading: async () => ({ score: 8, comment: 'test', studentAnswer: 'answer' }),
     };
     sb.window = sb; sb.top = sb;
