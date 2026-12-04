@@ -1,19 +1,18 @@
-// ========== 懂你系统（dongni100.com）适配器 ==========
-// www.dongni100.com — Vue2 + Element UI SPA（fat-web），教师端「精准化教学」/v2/exam/*
-//
-// 平台阅卷模型（2026-11-10 实测，证据见 tmp/agn_dongni_report.md）：
-// - 题块制按题批改：阅卷安排按题号(9-20)分配任务量（单评/仲裁双模式），老师逐份打分
-// - 答题卡为题块裁切图：img.img-dom，URL 形态
-//   https://cdn.dongni100.com/upload/answerCard/{y}/{m}/{d}/{examId}/{paperId}/{stuId}_{考号}/{题块}.jpg
-//   → 考号在 URL 里 = 稳定试卷/学生标识（同卷不变、换卷必变，#281 强信号模式）
-// - 记分 API：POST /api/exam/mark/handle/subjective/question/score（主观题）、
-//   handle/student/score、handle/student/scoreCurrentPage、handle/objective/question/score
-// - 认证走请求头 dongni-login / function / timestampss / recognitionversion（axios 拦截器注入）
-//
-// [待复现]（批改工作台现场未实测，选择器按已实测姊妹页（抽样详情/阅卷记录/修订分数）推定）：
-//   - 批改工作台给分控件形态（radio 档位 vs 打分板按钮）与提交按钮文本
-//   - 翻卷交互（自动下一份 vs 手动）
-//   实现上凡依赖处均带多特征兜底，识别不了宁可不批（不猜、不误给分）
+const DongniScoreBoard = {
+    ...DongniReadPaper,
+    _query() {
+        return new URLSearchParams(window.location.search);
+    },
+    shouldInitialize() {
+        return window.location.hostname === 'www.dongni100.com'
+            && /^\/v2\/read-paper\/?$/.test(window.location.pathname);
+    },
+    getTaskIdentifier() {
+        const query = this._query();
+        return `dongni_read_${JSON.stringify([
+            query.get('examPaperId'), query.get('readBlockId'), query.get('readPaperType')])}`;
+    },
+};
 
 const DongniAdapter = {
     name: '懂你系统',
@@ -22,18 +21,28 @@ const DongniAdapter = {
     iconUrl: '',
 
     shouldInitialize() {
-        // 域名 + 阅卷相关路径族双闸（/v2/exam/ 为考试/阅卷模块；其余模块不激活）
         return window.location.hostname === 'www.dongni100.com'
-            && window.location.pathname.includes('/v2/exam/');
+            && (DongniScoreBoard.shouldInitialize() || window.location.pathname.includes('/v2/exam/'));
     },
 
     // 快速页面检查（不等待 DOM），供 URL 变化监听器使用
     isMarkingPage() {
+        if (DongniScoreBoard.shouldInitialize()) return DongniScoreBoard.isMarkingPage();
         return this.shouldInitialize() && !!document.querySelector(DONGNI_SELECTORS.ANSWER_IMAGE);
     },
 
     async detectMarkingPage() {
         if (!this.shouldInitialize()) return false;
+        if (DongniScoreBoard.shouldInitialize()) {
+            const task = DongniScoreBoard.getTaskIdentifier();
+            const deadline = Date.now() + 8000;
+            do {
+                if (!DongniScoreBoard.shouldInitialize() || DongniScoreBoard.getTaskIdentifier() !== task) return false;
+                if (DongniScoreBoard.isMarkingPage()) return true;
+                await new Promise(resolve => setTimeout(resolve, 200));
+            } while (Date.now() < deadline);
+            return false;
+        }
         console.log('[懂你] 开始检测批改页面...');
         try {
             await waitForElement(DONGNI_SELECTORS.PAGE_DETECT_IMAGE, 8000).catch(() => null);
@@ -54,6 +63,7 @@ const DongniAdapter = {
     questionContextOptional: true,
 
     getQuestionContext() {
+        if (DongniScoreBoard.shouldInitialize()) return DongniScoreBoard.getQuestionContext();
         const params = new URLSearchParams(window.location.search);
         const question = DONGNI_SELECTORS.TASK_QID_QUERY_KEYS.map(key => params.get(key)).find(Boolean);
         const [unit] = this.getScoreInputs();
@@ -63,6 +73,7 @@ const DongniAdapter = {
     },
 
     getTaskIdentifier() {
+        if (DongniScoreBoard.shouldInitialize()) return DongniScoreBoard.getTaskIdentifier();
         // #298-①：只取 URL query，禁止 DOM 探测——填分点选给分 radio 会翻转
         // label.is-active/el-radio.is-checked 等 DOM 态，掺入标识会每次填分误触发任务切换
         const p = new URLSearchParams(window.location.search);
@@ -79,6 +90,7 @@ const DongniAdapter = {
     // ---------- 稳定试卷/学生标识（#281 强信号，供答卷一致性校验） ----------
     // 答题图 URL 的 {stuId}_{考号} 段：同卷不变、换卷必变
     getPaperIdentity() {
+        if (DongniScoreBoard.shouldInitialize()) return DongniScoreBoard.getPaperIdentity();
         try {
             const img = document.querySelector(DONGNI_SELECTORS.ANSWER_IMAGE);
             const src = img ? (img.src || img.getAttribute('src') || '') : '';
@@ -91,6 +103,7 @@ const DongniAdapter = {
 
     // ---------- 图片获取 ----------
     async gatherAnswerImages() {
+        if (DongniScoreBoard.shouldInitialize()) return DongniScoreBoard.gatherAnswerImages();
         console.log('[懂你] 开始获取答题卡图片...');
         // 等题块图渲染（URL 先于位图就绪）
         const startTime = Date.now();
@@ -111,7 +124,8 @@ const DongniAdapter = {
         return [];
     },
 
-    async fetchImageAsBase64(url) {
+    async fetchImageAsBase64(url, signal) {
+        if (DongniScoreBoard.shouldInitialize()) return DongniScoreBoard.fetchImageAsBase64(url, signal);
         // cdn.dongni100.com 跨域，走 GM_xmlhttpRequest（#297 形态：2xx/空数据/超时显式拒绝）
         return new Promise((resolve, reject) => {
             GM_xmlhttpRequest({
@@ -148,7 +162,8 @@ const DongniAdapter = {
 
     // ---------- 评分单元（题块制：一块一单元） ----------
     getScoreInputs() {
-        // 实测给分形态：满分档位 radio（0..满分）。满分=档位最大值；[待复现] 批改台或为打分板按钮
+        if (DongniScoreBoard.shouldInitialize()) return DongniScoreBoard.getScoreInputs();
+        // 考试管理页的档位单选以最大档位为满分。
         const radios = Array.from(document.querySelectorAll(DONGNI_SELECTORS.SCORE_RADIO))
             .filter(r => r.getClientRects().length > 0 || (r.closest('.el-radio') && r.closest('.el-radio').getClientRects().length > 0));
         if (radios.length > 0) {
@@ -175,6 +190,13 @@ const DongniAdapter = {
 
     // ---------- 填分（全或无，模板=guangda #275 两遍式，#296） ----------
     fillScores(scores) {
+        this.lastFillError = '';
+        if (DongniScoreBoard.shouldInitialize()) {
+            const filled = DongniScoreBoard.fillScores(scores);
+            this.lastFillError = DongniScoreBoard.lastFillError;
+            return filled;
+        }
+        if (!this.shouldInitialize()) return false;
         if (!scores || scores.length === 0) return false;
         const inputs = this.getScoreInputs();
         if (inputs.length === 0) {
@@ -234,7 +256,9 @@ const DongniAdapter = {
     },
 
     // ---------- 提交（失败必须显式失败，#296；精确匹配+生效验证，#298-②） ----------
-    submitGrade() {
+    submitGrade(guard) {
+        if (DongniScoreBoard.shouldInitialize()) return DongniScoreBoard.submitGrade(guard);
+        if (!this.shouldInitialize()) return false;
         const btns = Array.from(document.querySelectorAll(DONGNI_SELECTORS.SUBMIT_BUTTON));
         const btn = btns.find(b => {
             const t = (b.textContent || '').replace(/\s+/g, '');
@@ -273,7 +297,8 @@ const DongniAdapter = {
     },
 
     // ---------- 等待下一份（强信号优先；弱信号不做触发，铁律） ----------
-    async waitForNextPaper(oldImageUrl) {
+    async waitForNextPaper(oldImageUrl, options = {}) {
+        if (DongniScoreBoard.shouldInitialize()) return DongniScoreBoard.waitForNextPaper(oldImageUrl, options);
         console.log('[懂你] 等待下一份答卷...');
         const oldId = this.getPaperIdentity();
         const pathOf = (u) => {
@@ -308,6 +333,7 @@ const DongniAdapter = {
 
     // ---------- 回评模式 ----------
     isRegradeMode() {
+        if (DongniScoreBoard.shouldInitialize()) return DongniScoreBoard.isRegradeMode();
         if (DONGNI_SELECTORS.REGRADE_PATH_RE.test(window.location.pathname + window.location.hash)) return true;
         // [待复现] 批改台回评态 DOM 特征；实测「修订分数/打回」按钮为回评侧操作
         return !!document.querySelector('.edit-score-box');
@@ -392,10 +418,21 @@ const DongniAdapter = {
     },
 };
 
-// 注册守卫（#324 教训：无守卫注册会劫持全平台会话）：
-// shouldInitialize 域名+路径双闸，且不覆盖其他适配器已建立的注册；
-// 注册时初始化平台并保留其他适配器的注册。
-if (DongniAdapter.shouldInitialize() && !window.__AI_MARKER_ADAPTER__) {
-    DongniAdapter.initializePage();
-    window.__AI_MARKER_ADAPTER__ = DongniAdapter;
-}
+(function registerDongniAdapter() {
+    if (window.location.hostname !== 'www.dongni100.com') return;
+    let observer;
+    function register() {
+        if (!DongniAdapter.shouldInitialize()) return false;
+        observer?.disconnect();
+        window.removeEventListener('popstate', register);
+        if (!window.__AI_MARKER_ADAPTER__) {
+            DongniAdapter.initializePage();
+            window.__AI_MARKER_ADAPTER__ = DongniAdapter;
+        }
+        return true;
+    }
+    if (register()) return;
+    observer = new MutationObserver(register);
+    observer.observe(document.documentElement || document.body, { childList: true, subtree: true });
+    window.addEventListener('popstate', register);
+})();
