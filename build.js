@@ -109,6 +109,7 @@ const BUILD_CONFIGS = [
             'adapters/huahanyun/selectors.js',
             'adapters/huahanyun/adapter.js',
             'adapters/dongni/selectors.js',
+            'adapters/dongni/read-paper.js',
             'adapters/dongni/adapter.js',
             'adapters/xkw/selectors.js',
             'adapters/xkw/adapter.js',
