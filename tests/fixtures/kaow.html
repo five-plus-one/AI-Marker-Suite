@@ -1,0 +1,134 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>考网正评验收</title>
+<div id="mainContainer" class="read-normal">
+    <div class="image-wrap"><div class="draw-wrap"><img alt="合成答卷"></div></div>
+    <div id="pane-keyBoard" class="el-tab-pane">键盘敲分</div>
+    <div class="item-score-input"><input type="text" placeholder="满分：40"></div>
+    <button class="submit-score-button" disabled>提交分数</button>
+</div>
+<pre id="result"></pre>
+<script>
+const store = { 'ai-grading-show-onboarding': false };
+window.GM_getValue = (key, fallback) => store[key] ?? fallback;
+window.GM_setValue = (key, value) => store[key] = value;
+window.GM_registerMenuCommand = () => {};
+window.GM_xmlhttpRequest = request => {
+    const controller = new AbortController();
+    if (new URL(request.url).hostname !== 'imgal.kaow.cn') queueMicrotask(() => request.onerror?.());
+    else fetch(request.url, { signal: controller.signal })
+        .then(async response => request.onload?.({ status: response.status, response: await response.arrayBuffer() }))
+        .catch(() => request.onerror?.());
+    return { abort: () => controller.abort() };
+};
+
+const root = document.querySelector('#mainContainer');
+const inputBox = root.querySelector('.item-score-input');
+const input = inputBox.querySelector('input');
+const button = root.querySelector('button');
+const image = root.querySelector('img');
+const scoreRule = { inputRef: 'scoreInput_0', submitScore: '', fullScore: 40, scoreArray: Array.from({ length: 41 }, (_, i) => i) };
+const vm = root.__vue__ = {
+    $options: { name: 'ReadNormal' }, itemId: '19', currentItemInfo: { itemId: '19', pjStatus: 'regular' },
+    currentTaskInfo: { taskId: 'A', encode: 'demo-A', taskType: 'normal', imageList: [] },
+    submitScoreMode: 'keyBoard', subItemList: [scoreRule], readProgress: { personalReadCntSys: 0 },
+    submitDisabled: true, submitLoading: false, Imageloading: true,
+    $refs: { scoreInput_0: [{ $el: inputBox }] }, $nextTick: () => Promise.resolve()
+};
+const clicks = [];
+let outcome = 'accepted';
+const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+async function showImage(letter) {
+    vm.Imageloading = true;
+    const src = `http://imgal.kaow.cn/fixture/${letter}.svg?access_token=fixture&t=1`;
+    vm.currentTaskInfo.imageList = [{ imageUrl: src }];
+    image.src = src;
+    await image.decode();
+    vm.Imageloading = false;
+}
+const initialImage = showImage('a');
+input.oninput = () => { scoreRule.submitScore = input.value; };
+input.onkeyup = event => {
+    if (event.key === 'Enter') button.click();
+    button.disabled = vm.submitDisabled = !scoreRule.scoreArray.includes(Number.parseFloat(scoreRule.submitScore));
+};
+button.onclick = async () => {
+    clicks.push([vm.currentTaskInfo.taskId, Number(scoreRule.submitScore)]);
+    vm.submitLoading = true;
+    if (outcome === 'unknown') return;
+    await delay(30);
+    vm.readProgress.personalReadCntSys++;
+    const next = vm.currentTaskInfo.taskId === 'A' ? 'B' : '';
+    if (!next) {
+        vm.currentTaskInfo = { taskId: '', taskType: '', imageList: [] };
+        const title = document.createElement('div');
+        title.className = 'el-notification__title';
+        title.textContent = '评卷完成';
+        root.append(title);
+        vm.submitLoading = false;
+        return;
+    }
+    vm.currentTaskInfo.taskId = next;
+    vm.currentTaskInfo.encode = 'demo-' + next;
+    input.value = scoreRule.submitScore = '';
+    vm.submitLoading = false;
+    // 密号已变但仍显示旧图，模拟原站取图请求慢于取卷请求。
+    await delay(550);
+    await showImage(next.toLowerCase());
+};
+</script>
+<script src="/__fixture/ai_marker.user.js"></script>
+<script>
+(async () => {
+    const runId = new URLSearchParams(location.search).get('run');
+    const assert = (condition, label) => { if (!condition) throw new Error(label); };
+    let result;
+    try {
+        await initialImage;
+        for (let check = 0; check < 120 && !document.querySelector('.ai-grade-btn'); check++) await delay(50);
+        const adapter = window.__AI_MARKER_ADAPTER__;
+        assert(adapter?.id === 'kaow' && document.querySelectorAll('.ai-grade-btn').length === 1, '考网页面入口');
+        const task = adapter.getTaskIdentifier();
+        const first = adapter.getPaperIdentity();
+        const detected = adapter.getScoreInputs()[0];
+        assert(detected.label === '19' && detected.maxScore === 40 && detected.roundStep === 1, '作文题号、满分与整数步长');
+        const [url] = await adapter.gatherAnswerImages();
+        assert(url.startsWith('https://imgal.kaow.cn/') && atob(await adapter.fetchImageAsBase64(url)).startsWith('<svg'), '通过 HTTPS 取得原图');
+        assert(!adapter.fillScores([24, 5]) && !adapter.fillScores([40.5]) && !adapter.fillScores([24.5]) && !adapter.fillScores([41]), '拒绝超分、半分和额外分项');
+        assert(adapter.fillScores([0]) && scoreRule.submitScore === '0' && clicks.length === 0, '零分填写不提交');
+        vm.submitScoreMode = 'mouse';
+        assert(adapter.getGradingStartError().includes('键盘敲分') && !await adapter.submitGrade(), '仅在键盘敲分提交');
+        vm.submitScoreMode = 'keyBoard';
+        // 内容 17、表达 13、书写卷面 4，平台接收整题 34 分。
+        assert(adapter.fillScores([34]) && input.value === '34' && clicks.length === 0, '按作文细则填写整题总分');
+        assert(!await adapter.submitGrade({ isCurrent: () => false }) && clicks.length === 0, '提交前核对答卷');
+        assert(await adapter.submitGrade({ isCurrent: () => adapter.getPaperIdentity() === first }), '原站保存回执');
+        assert(!adapter.getPaperIdentity() && !adapter.fillScores([24]), '密号先变时拒绝复用旧卷图片和建议分');
+        assert(await adapter.waitForNextPaper(url, { paperId: first, taskId: task }), '等新图加载后续批');
+        assert(clicks.length === 1 && clicks[0].join(':') === 'A:34', '只向来源答卷保存一次');
+        const [secondUrl] = await adapter.gatherAnswerImages();
+        vm.currentTaskInfo.taskType = 'rescore';
+        assert(adapter.isRegradeMode() && !adapter.fillScores([25]), '回评隔离');
+        vm.currentTaskInfo.taskType = 'normal';
+        assert(adapter.fillScores([25]), '第二份答卷可以填写');
+        outcome = 'unknown';
+        const controller = new AbortController();
+        setTimeout(() => controller.abort(), 90);
+        assert(!await adapter.submitGrade({ signal: controller.signal }), '回执超时时暂停');
+        vm.submitLoading = false;
+        assert(!adapter.fillScores([25]) && clicks.length === 2, '避免重发结果不明的提交');
+        vm.currentTaskInfo.taskId = 'C';
+        vm.currentTaskInfo.encode = 'demo-C';
+        input.value = scoreRule.submitScore = '';
+        await showImage('c');
+        await adapter.gatherAnswerImages();
+        outcome = 'accepted';
+        assert(adapter.fillScores([5]) && await adapter.submitGrade(), '最后一份保存');
+        assert(adapter.isGradingTaskComplete() && !await adapter.waitForNextPaper(secondUrl, { taskId: task }), '无待阅答卷时结束');
+        result = { runId, width: innerWidth, passed: true };
+    } catch (error) {
+        result = { runId, passed: false, error: String(error), stack: error.stack };
+    }
+    document.getElementById('result').textContent = btoa(unescape(encodeURIComponent(JSON.stringify(result))));
+})();
+</script>
