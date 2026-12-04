@@ -394,6 +394,7 @@ const ADAPTERS = [
     { dir: 'kaow', id: 'kaow', name: '考网',
       own: { host: 'www.kaow.cn', path: '/read/read-normal/demo/' },
       near: [{ label: '考网考试首页', form: { host: 'www.kaow.cn', path: '/exam' } },
+             { label: '考网非 HTTPS 页面', form: { host: 'www.kaow.cn', protocol: 'http:', path: '/read/read-normal/demo/' } },
              { label: '考网路径由海云智评部署接管', form: { host: 'zp.kaow.cn', path: '/read/read-normal/demo/' } },
              { label: '近似域名', form: { host: 'www.kaow.cn.invalid', path: '/read/read-normal/demo/' } }] },
     { dir: 'jiuwuyouping', id: 'jiuwuyouping', name: '九五优评',

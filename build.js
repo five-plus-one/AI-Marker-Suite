@@ -257,7 +257,7 @@ const BUILD_CONFIGS = [
                 '*://*/ameqp/Webroot/mar/*',
                 '*://*/biluo/*',
                 '*://zp.kaow.cn/*',
-                'https://www.kaow.cn/read/read-normal/*',
+                '*://www.kaow.cn/read/read-normal/*',
                 '*://*.timesphoenix.com/*',
                 '*://timesphoenix.com/*',
                 '*://*.taoweiedu.com/web/*',
