@@ -1,0 +1,252 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>铭牍阅卷正常卷</title>
+<style>#readView canvas { max-width: 100%; height: auto; }</style>
+<div id="readView"><canvas class="ems-iv-img" width="914" height="310"></canvas></div>
+<div id="scorePanel">
+    <a id="showAllLink" class="btn-xsqt">显示全卷</a>
+    <table><tr class="key-tr"><td class="first-td">26.1 (5分)</td><td><input type="text" scores=",0,1,2,3,4,5,"></td></tr></table>
+    <a href="javascript:void(0)" btntype="submit">提交</a>
+</div>
+<span id="infoTasktype"></span>
+<div class="plg-dialog" hidden>
+    <div id="confirmDialog"><span id="confirmTD"></span></div>
+    <button key="cancel">取消</button><button key="ok">确定</button>
+</div>
+<pre id="result"></pre>
+<script>
+const store = { 'ai-grading-show-onboarding': false };
+const trialMode = new URLSearchParams(location.search).get('trial') === '1';
+const fixtureEndpoint = 'https://ai.fixture.invalid/v1/chat/completions';
+if (trialMode) Object.assign(store, {
+    'ai-grading-presets': JSON.stringify({ list: { Fixture: { question: '列出三项地质过程并写出成因。',
+        answer: '岩浆活动、地壳抬升、雨水淋溶。', rubric: '列出三项过程各给1分，解释两条成因各给1分。',
+        workflowId: 'fixture', gradingMode: 'trial', scoring: { maxScore: 5, roundStep: 1, roundMethod: 'round' },
+        blankDetection: { enabled: false } } }, active: 'Fixture', bindings: {} }),
+    'ai-grading-providers-v2': JSON.stringify({ providers: { '5plus1官方': { apiKey: 'fixture' },
+        Fixture: { endpoint: fixtureEndpoint, apiKey: 'fixture', models: { fixture: {} } } },
+        activeProvider: 'Fixture', activeModel: 'fixture' }),
+    'ai-grading-workflows': JSON.stringify({ workflows: { Fixture: { id: 'fixture',
+        model: { provider: 'Fixture', model: 'fixture' }, dualEval: null } }, activeWorkflow: 'fixture' }),
+});
+window.GM_getValue = (key, fallback) => store[key] ?? fallback;
+window.GM_setValue = (key, value) => store[key] = value;
+window.GM_registerMenuCommand = () => {};
+const imageOrigin = 'https://tx-metacut.oss-cn-hangzhou.aliyuncs.com';
+let gradingRequest;
+window.GM_xmlhttpRequest = request => {
+    if (trialMode && request.method === 'POST' && request.url === fixtureEndpoint) {
+        gradingRequest = JSON.parse(request.data);
+        queueMicrotask(() => request.onload({ status: 200, responseText: JSON.stringify({
+            choices: [{ message: { content: '【答案复述】\n岩浆活动、地壳抬升、雨水淋溶。\n【得分】\n3' }, finish_reason: 'stop' }],
+        }) }));
+        return { abort() {} };
+    }
+    const controller = new AbortController();
+    if (new URL(request.url).origin !== imageOrigin) queueMicrotask(() => request.onerror?.(new Error('Fixture endpoint unavailable')));
+    else fetch(request.url, { signal: controller.signal })
+        .then(async response => request.onload?.({ status: response.status, response: await response.arrayBuffer() }))
+        .catch(() => request.onerror?.());
+    return { abort: () => controller.abort() };
+};
+
+const input = document.querySelector('#scorePanel input');
+const canvas = document.querySelector('canvas');
+const footer = document.querySelector('#infoTasktype');
+const dialog = document.querySelector('.plg-dialog');
+const showAll = document.querySelector('#showAllLink');
+const image = new Image();
+let scoreMode = 'key';
+const panel = { _enable: true, $currentBtn: { attr: () => scoreMode } };
+const viewer = { _state: 'image', oImage: image, canvas: { get: () => canvas } };
+const listeners = new Map();
+const events = {
+    on(name, listener) { listeners.set(name, listener); return this; },
+    off(name, listener) { if (listeners.get(name) === listener) listeners.delete(name); return this; }
+};
+window.jQuery = target => target === document ? events : { data: key =>
+    target === '#scorePanel' && key === 'ems-scorepanel' ? panel :
+        target === '#readView' && key === 'ems-imageview' ? viewer :
+            target === '#confirmDialog' && key === 'ems-dialog' ? { $el: { get: () => dialog } } : null };
+const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+const submissions = [];
+let outcome = 'accepted';
+let confirmation = true;
+function task(letter) {
+    return { examid: 1, groupid: 0, itemid: 3, taskid: letter.charCodeAt(0), paperid: letter.charCodeAt(0) + 100,
+        tasktype: 'N', stage: 'N', isdone: 0, url: `${imageOrigin}/fixture/${letter}.svg?_=1` };
+}
+async function showPaper(letter, imageDelay = 0) {
+    const next = panel._currentTask = task(letter);
+    footer.textContent = `正常卷：${next.paperid}`;
+    input.value = '';
+    input.disabled = false;
+    panel._enable = true;
+    viewer._state = 'image';
+    if (imageDelay) await delay(imageDelay);
+    image.src = next.url;
+    await image.decode();
+    canvas.getContext('2d').drawImage(image, 0, 0);
+}
+const firstImage = showPaper('a');
+document.querySelector('[btntype="submit"]').onclick = () => {
+    if (!panel._enable || !input.getAttribute('scores').includes(`,${input.value},`) || input.value === '') return;
+    panel._currentTask.score = Number(input.value);
+    panel._currentTask.subscore = input.value;
+    if (!confirmation) return sendScore();
+    dialog.querySelector('#confirmTD').textContent = `${input.value}分`;
+    dialog.hidden = false;
+};
+dialog.querySelector('[key="ok"]').onclick = sendScore;
+async function sendScore() {
+    const current = panel._currentTask;
+    const params = new URLSearchParams({ examid: current.examid, groupid: current.groupid, itemid: current.itemid,
+        taskid: current.taskid, score: current.score, subscore: current.subscore });
+    const request = { url: 'https://api.txdat.net/read/submit', type: 'POST', data: params.toString() };
+    submissions.push([current.taskid, current.score]);
+    panel._enable = false;
+    viewer._state = 'text';
+    const xhr = {};
+    listeners.get('ajaxSend.aiMarkerTxdat')?.({}, xhr, request);
+    if (outcome === 'unknown') return;
+    await delay(35);
+    dialog.hidden = true;
+    xhr.status = 200;
+    xhr.responseJSON = { submit: outcome === 'rejected' ? 0 : 1, stage: 'N' };
+    if (xhr.responseJSON.submit === 1) {
+        current.isdone = 1;
+        if (current.taskid === 97) {
+            footer.textContent = '-';
+            setTimeout(() => void showPaper('b', 650), 450);
+        }
+        else {
+            footer.textContent = '-';
+            const completion = document.createElement('div');
+            completion.className = 'layui-layer-content';
+            completion.textContent = '您的评卷任务已完成，是否继续阅卷？';
+            document.body.append(completion);
+        }
+    }
+    listeners.get('ajaxComplete.aiMarkerTxdat')?.({}, xhr, request);
+}
+</script>
+<script src="/__fixture/ai_marker.user.js"></script>
+<script>
+async function verifyTrial(adapter, assert) {
+    const waitFor = async predicate => {
+        for (let check = 0; check < 150 && !predicate(); check++) await delay(40);
+    };
+    const first = adapter.getPaperIdentity();
+    const start = document.querySelector('.ai-grade-btn');
+    if (window.aiGradingState.hasUnsavedChanges) {
+        start.click();
+        await waitFor(() => document.querySelector('#save-config-btn'));
+        document.querySelector('#save-config-btn').click();
+        await waitFor(() => !window.aiGradingState.hasUnsavedChanges && !start.disabled);
+    }
+    start.click();
+    await waitFor(() => document.querySelector('#confirm-submit-btn'));
+    const sentImage = gradingRequest?.messages.some(message => Array.isArray(message.content)
+        && message.content.filter(part => part.type === 'image_url').length === 1);
+    assert(sentImage && input.value === '3' && submissions.length === 0, '从试改入口读取答卷，保留三分待确认');
+    const confirm = document.querySelector('#confirm-submit-btn');
+    await waitFor(() => confirm?.getBoundingClientRect().right <= innerWidth);
+    const bounds = confirm?.getBoundingClientRect();
+    assert(bounds?.left >= 0 && bounds.right <= innerWidth && bounds.bottom <= innerHeight, '确认按钮保持可达');
+
+    const dialog = document.querySelector('#auto-submit-dialog');
+    const more = dialog.querySelector('.fp-embedded-more');
+    const popup = document.querySelector('.fp-embedded-toolbar-menu');
+    assert(!!more && more.hidden === (innerWidth > 600), '次要操作按可用宽度展开');
+    if (more.hidden) {
+        dialog.style.setProperty('width', '420px', 'important');
+        await waitFor(() => !more.hidden);
+        assert(!more.hidden, '窗口不变时也能按确认框宽度收起操作');
+        dialog.style.removeProperty('width');
+        await waitFor(() => more.hidden);
+        assert(more.hidden, '确认框变宽后恢复显示操作');
+    }
+    if (!more.hidden) {
+        more.focus();
+        more.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+        assert(!popup.hidden && popup.contains(document.activeElement), '可用键盘展开并定位更多操作');
+        const menuBounds = popup.getBoundingClientRect();
+        assert(menuBounds.left >= 0 && menuBounds.right <= innerWidth && menuBounds.bottom <= innerHeight, '更多菜单留在可见范围内');
+        document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        assert(popup.hidden && document.activeElement === more, '关闭更多操作并恢复焦点');
+    }
+
+    confirm.click();
+    await waitFor(() => submissions.length && adapter.getPaperIdentity() && adapter.getPaperIdentity() !== first);
+    assert(submissions.length === 1 && submissions[0].join(':') === '97:3', '用户确认后只保存一次');
+    assert(adapter.getPaperIdentity() && adapter.getPaperIdentity() !== first && !popup.isConnected, '换卷并清理确认浮层');
+}
+
+(async () => {
+    const runId = new URLSearchParams(location.search).get('run');
+    const assert = (condition, message) => { if (!condition) throw new Error(message); };
+    let result;
+    try {
+        await firstImage;
+        for (let check = 0; check < 120 && !document.querySelector('.ai-grade-btn'); check++) await delay(50);
+        const adapter = window.__AI_MARKER_ADAPTER__;
+        assert(adapter?.id === 'txdat' && document.querySelectorAll('.ai-grade-btn').length === 1, '铭牍正常卷入口');
+        if (trialMode) {
+            await verifyTrial(adapter, assert);
+            document.getElementById('result').textContent = btoa(JSON.stringify({ runId, passed: true }));
+            return;
+        }
+        const first = adapter.getPaperIdentity();
+        const taskId = adapter.getTaskIdentifier();
+        assert(taskId && first, '识别默认阅卷组的当前题和答卷');
+        const [detected] = adapter.getScoreInputs();
+        assert(detected.label === '26.1' && detected.maxScore === 5 && detected.roundStep === 1, '读取题号、满分和步长');
+        const [url] = await adapter.gatherAnswerImages();
+        assert(atob(await adapter.fetchImageAsBase64(url)).startsWith('<svg'), '读取当前题的原图');
+        assert(!adapter.fillScores([3.5]) && !adapter.fillScores([6]) && !adapter.fillScores([1, 2]), '拒绝超分、不支持的半分和额外分项');
+        input.value = '1';
+        assert(!adapter.fillScores([3]) && input.value === '1', '保留原先手动输入的分数');
+        input.value = '';
+        assert(adapter.fillScores([0]) && input.value === '0' && submissions.length === 0, '零分只填入评分框');
+        scoreMode = 'mouse';
+        assert(adapter.getGradingStartError().includes('「键」') && !await adapter.submitGrade(), '鼠标模式不自动交卷');
+        scoreMode = 'key';
+        showAll.className = 'btn-xszt';
+        assert(!adapter.getPaperIdentity() && !await adapter.submitGrade(), '查看全卷时不交卷');
+        showAll.className = 'btn-xsqt';
+        assert(adapter.fillScores([3]) && submissions.length === 0, '按地理评分细则填写建议分');
+        assert(!await adapter.submitGrade({ isCurrent: () => false }) && submissions.length === 0, '答卷守卫可阻止提交');
+        assert(await adapter.submitGrade({ isCurrent: () => adapter.getPaperIdentity() === first }), '原站确认和保存回执');
+        assert(!adapter.getPaperIdentity() && !adapter.fillScores([2]), '更换答卷期间隔离旧图和旧分数');
+        assert(await adapter.waitForNextPaper(url, { paperId: first, taskId }), '新原图就绪后才继续');
+        assert(submissions.length === 1 && submissions[0].join(':') === '97:3', '首次仅提交一次');
+        await adapter.gatherAnswerImages();
+        panel._currentTask.isdone = 1;
+        assert(adapter.isRegradeMode() && !adapter.fillScores([2]), '回评隔离');
+        panel._currentTask.isdone = 0;
+        assert(adapter.fillScores([2]), '第二份可以填分');
+        const controller = new AbortController();
+        outcome = 'unknown';
+        setTimeout(() => controller.abort(), 80);
+        assert(!await adapter.submitGrade({ signal: controller.signal }), '回执不明时暂停');
+        dialog.hidden = true;
+        panel._enable = true;
+        viewer._state = 'image';
+        assert(!adapter.fillScores([2]) && submissions.length === 2 && !listeners.size, '避免重复提交并清理回执监听');
+        await showPaper('c');
+        await adapter.gatherAnswerImages();
+        outcome = 'rejected';
+        confirmation = false;
+        assert(adapter.fillScores([0]) && !await adapter.submitGrade() && submissions[2][1] === 0, '确认关闭时支持零分，拒收回执不能判为保存');
+        await showPaper('d');
+        await adapter.gatherAnswerImages();
+        outcome = 'accepted';
+        assert(adapter.fillScores([5]) && await adapter.submitGrade(), '原站直接保存路径');
+        assert(adapter.isGradingTaskComplete() && !await adapter.waitForNextPaper(url, { taskId }), '达到任务量后结束');
+        result = { runId, passed: true };
+    } catch (error) {
+        result = { runId, passed: false, error: String(error), stack: error.stack };
+    }
+    document.getElementById('result').textContent = btoa(unescape(encodeURIComponent(JSON.stringify(result))));
+})();
+</script>
