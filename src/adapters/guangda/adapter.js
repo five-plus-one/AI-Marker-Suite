@@ -648,11 +648,32 @@ const GuangdaEmbeddedAdapter = {
         const view = this._view();
         if (!view?.scorePanel) return '';
         if (view.vm.ishp || Number(view.vm.isplyj) !== 0) return '请在光大阅卷打开单份正常阅卷。';
-        if (view.vm.autoSubmit !== false || view.scorePanel.autoSubmit !== false) {
-            return '请打开光大阅卷的“设置”，关闭“自动提交分数”后再批改。';
-        }
         if (!this._pointsMode(view)) return '请将光大阅卷切换到“给分点”。';
         return '';
+    },
+
+    _nativeAutoSubmitOff(view) {
+        return view?.vm?.autoSubmit === false && view.scorePanel?.autoSubmit === false;
+    },
+
+    async prepareGrading({ signal, verify } = {}) {
+        this.lastFillError = '暂未关闭光大阅卷的自动提交，请刷新阅卷页后重试。';
+        await verify?.();
+        const view = this._view();
+        if (signal?.aborted || !view?.scorePanel || this.getGradingStartError()) return false;
+        const { vm } = view;
+        if (!this._nativeAutoSubmitOff(view)) {
+            if (typeof vm.autoSubmit !== 'boolean' || typeof vm.$nextTick !== 'function') return false;
+            // 原站开关更新父组件的 autoSubmit，给分区在 Vue 渲染完成后接收该设置。
+            if (vm.autoSubmit) vm.autoSubmit = false;
+            await vm.$nextTick();
+        }
+        await verify?.();
+        const current = this._view();
+        if (signal?.aborted || current?.vm !== vm || !this._nativeAutoSubmitOff(current)
+            || this.getGradingStartError()) return false;
+        this.lastFillError = '';
+        return true;
     },
 
     _pointsMode(view) {
@@ -763,17 +784,22 @@ const GuangdaEmbeddedAdapter = {
 
     fillScores(scores) {
         this._filled = null;
-        this.lastFillError = this.getGradingStartError() || '请核对光大阅卷的当前答卷与给分选项。';
         const view = this._paperSnapshot();
+        const startError = this.getGradingStartError();
+        const autoSubmitOff = this._nativeAutoSubmitOff(view);
+        this.lastFillError = startError || (view.ready && !autoSubmitOff
+            ? '光大阅卷的自动提交尚未关闭，请重新开始批改。'
+            : '请核对光大阅卷的当前答卷与给分选项。');
         if (this._submitting || !this._samePaper(view, this._gatheredPaperSnapshot)
-            || this._attempted.has(view.paper) || this.getGradingStartError()) return false;
+            || this._attempted.has(view.paper) || startError || !autoSubmitOff) return false;
         const inputs = this._scoreInputs(view, view.paper);
         if (!Array.isArray(scores) || !inputs.length || inputs.length !== scores.length) return false;
         const targets = inputs.map((input, index) => input.choices.get(scores[index]));
         if (targets.some(target => !target)) return false;
         for (const target of targets) {
-            if (!this._samePaper(view, this._paperSnapshot()) || this.getGradingStartError()
-                || !target.isConnected || !MarkingPaper.visible(target)) return false;
+            const current = this._paperSnapshot();
+            if (!this._samePaper(view, current) || !this._nativeAutoSubmitOff(current)
+                || !target.isConnected || !MarkingPaper.visible(target) || this.getGradingStartError()) return false;
             target.click();
         }
         if (!this._scoresMatch(view, scores)) return false;
@@ -797,9 +823,12 @@ const GuangdaEmbeddedAdapter = {
         try {
             await guard.verify?.();
             const { view, scores } = filled;
-            const isCurrent = () => !guard.signal?.aborted && guard.isCurrent?.() !== false
-                && this._samePaper(view, this._paperSnapshot()) && !this.getGradingStartError()
-                && this._scoresMatch(view, scores);
+            const isCurrent = () => {
+                const current = this._paperSnapshot();
+                return !guard.signal?.aborted && guard.isCurrent?.() !== false
+                    && this._samePaper(view, current) && current.scorePanel === view.scorePanel
+                    && this._nativeAutoSubmitOff(current) && !this.getGradingStartError() && this._scoresMatch(view, scores);
+            };
             const button = view.scorePanel.$el.querySelector(GUANGDA_EMBEDDED.SUBMIT);
             if (!isCurrent() || this._filled !== filled || this._attempted.has(view.paper)
                 || !MarkingPaper.visible(button) || view.scorePanel.showDialog) return false;

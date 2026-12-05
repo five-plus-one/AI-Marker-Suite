@@ -53,6 +53,7 @@ function fixture() {
         } } } } }
     };
     board.$refs = { scoreWrap: panel };
+    board.$nextTick = async () => { panel.autoSubmit = board.autoSubmit; };
     function next(id, { draw = true } = {}) {
         const parts = ['front', 'back'].map(side => `https://rescenter-1301246127.cos.ap-guangzhou.myqcloud.com/fixture/${id}-${side}.jpg?t1=1`);
         const paper = { ...task, mh: id, ksh: id, ddh: '7', isSubmit: true, tjstatus: 0, imgUrl: parts,
@@ -96,7 +97,7 @@ test('原站自动提交、回评、其他给分模式及无效分值都不会�
     const f = fixture(), a = f.adapter;
     await a.gatherAnswerImages();
     f.panel.autoSubmit = true;
-    assert.match(a.getGradingStartError(), /自动提交分数/);
+    assert.equal(a.getGradingStartError(), '');
     assert.equal(a.fillScores([3]), false);
     f.panel.autoSubmit = false;
     f.board.ishp = true;
@@ -107,6 +108,54 @@ test('原站自动提交、回评、其他给分模式及无效分值都不会�
     f.activeMode.textContent = '给分点';
     for (const scores of [[7], ['3'], [3, 4], [NaN], Array(1)]) assert.equal(a.fillScores(scores), false);
     assert.equal(f.writes(), 0);
+});
+
+test('启动批改关闭原站自动提交，评分区更新后才允许写入', async () => {
+    const f = fixture(), a = f.adapter;
+    f.board.autoSubmit = f.panel.autoSubmit = true;
+    let updatePanel;
+    f.board.$nextTick = () => new Promise(resolve => {
+        updatePanel = () => { f.panel.autoSubmit = f.board.autoSubmit; resolve(); };
+    });
+    await a.gatherAnswerImages();
+    const preparation = a.prepareGrading();
+    await Promise.resolve();
+    assert.equal(f.board.autoSubmit, false);
+    assert.equal(f.panel.autoSubmit, true);
+    assert.equal(a.fillScores([3]), false);
+    assert.equal(f.writes(), 0);
+    updatePanel();
+    assert.equal(await preparation, true);
+    assert.equal(a.fillScores([3]), true);
+    assert.equal(f.saves(), 0);
+});
+
+test('原站拒绝设置、任务离开或暂停时不会填分或提交', async () => {
+    const refused = fixture();
+    refused.board.autoSubmit = refused.panel.autoSubmit = true;
+    refused.board.$nextTick = async () => {};
+    assert.equal(await refused.adapter.prepareGrading(), false);
+    assert.match(refused.adapter.lastFillError, /自动提交/);
+
+    const moved = fixture();
+    moved.board.autoSubmit = moved.panel.autoSubmit = true;
+    moved.board.$nextTick = async () => {
+        moved.frame.contentWindow.location = new URL('https://pj.yixx.cn/njs_2002/pc#/task');
+    };
+    assert.equal(await moved.adapter.prepareGrading(), false);
+
+    const paused = fixture();
+    paused.board.autoSubmit = paused.panel.autoSubmit = true;
+    assert.equal(await paused.adapter.prepareGrading({ signal: AbortSignal.abort() }), false);
+    assert.equal(paused.board.autoSubmit, true);
+    assert.equal(paused.panel.autoSubmit, true);
+
+    const changed = fixture();
+    await changed.adapter.gatherAnswerImages();
+    assert.equal(changed.adapter.fillScores([2]), true);
+    changed.panel.autoSubmit = true;
+    assert.equal(await changed.adapter.submitGrade(), false);
+    assert.equal(changed.clicks(), 0);
 });
 
 test('合法零分经原生确认保存一次并等待新卷就绪', async () => {
@@ -138,5 +187,3 @@ test('确认校验失败不会写入，回执缺失不会重复提交', async ()
     assert.equal(g.adapter.fillScores([2]), false);
     assert.equal(g.clicks(), 1);
 });
-
-
