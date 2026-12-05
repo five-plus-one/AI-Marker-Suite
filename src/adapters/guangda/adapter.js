@@ -592,7 +592,263 @@ const GuangdaAdapter = {
 
 };
 
-// 注册适配器
-if (GuangdaAdapter.shouldInitialize()) {
-    window.__AI_MARKER_ADAPTER__ = GuangdaAdapter;
-}
+// 光大阅卷考试入口中的同源内嵌阅卷页。
+const GuangdaEmbeddedAdapter = {
+    name: '光大阅卷',
+    id: 'guangda',
+    urlPatterns: ['*://pj.yixx.cn/*'],
+    iconUrl: 'https://pj.yixx.cn/njs_2006/images/yuejuan.ico',
+    useDetectedScoreStep: true,
+    prefillUnboundScoreInputs: true,
+
+    shouldInitialize() {
+        return window.location.hostname === 'pj.yixx.cn' && /^\/njs_\d+\/iframe\/?$/.test(window.location.pathname);
+    },
+
+    _view() {
+        if (!this.shouldInitialize()) return null;
+        const topPage = typeof unsafeWindow === 'undefined' ? window : unsafeWindow;
+        try {
+            const frame = topPage.document.querySelector(GUANGDA_EMBEDDED.FRAME);
+            if (!MarkingPaper.visible(frame)) return null;
+            const page = frame.contentWindow;
+            if (page.location.origin !== topPage.location.origin
+                || !/^#\/painter(?:[?/]|$)/.test(page.location.hash)) return null;
+            const doc = page.document;
+            const vm = doc.querySelector(GUANGDA_EMBEDDED.PAINTER)?.closest('.page')?.__vue__;
+            if (vm?.$options?.name !== 'painter') return null;
+            return { doc, vm, scorePanel: vm.$refs?.scoreWrap };
+        } catch (_) {
+            return null;
+        }
+    },
+
+    isMarkingPage() { return !!this._view(); },
+
+    async detectMarkingPage() {
+        for (let check = 0; check < 20; check++) {
+            if (this.isMarkingPage()) return true;
+            await abortableGradingDelay(200);
+        }
+        return false;
+    },
+
+    isRegradeMode() { return !!this._view()?.vm.ishp; },
+
+    getTaskIdentifier() {
+        const view = this._view();
+        const task = view?.vm.tz;
+        if (!task?.testh || !task.kmh || !task.dth || !task.dtmc) return '';
+        return JSON.stringify(['guangda', task.testh, task.kmh, task.dth, task.dtmc]);
+    },
+
+    getGradingTaskIdentifier() { return this.getTaskIdentifier(); },
+
+    getGradingStartError() {
+        const view = this._view();
+        if (!view?.scorePanel) return '';
+        if (view.vm.ishp || Number(view.vm.isplyj) !== 0) return '请在光大阅卷打开单份正常阅卷。';
+        if (view.vm.autoSubmit !== false || view.scorePanel.autoSubmit !== false) {
+            return '请打开光大阅卷的“设置”，关闭“自动提交分数”后再批改。';
+        }
+        if (!this._pointsMode(view)) return '请将光大阅卷切换到“给分点”。';
+        return '';
+    },
+
+    _pointsMode(view) {
+        const mode = [...view.doc.querySelectorAll(GUANGDA_EMBEDDED.ACTIVE_MODE)].find(MarkingPaper.visible);
+        return mode?.textContent.trim() === '给分点';
+    },
+
+    _scoreInputs(view, paper) {
+        if (!view || !this._pointsMode(view)) return [];
+        const units = paper?.pjdt?.vPjxt?.filter(unit => unit.isShow);
+        const groups = [...view.doc.querySelectorAll(GUANGDA_EMBEDDED.SCORE_GROUP)].filter(MarkingPaper.visible);
+        if (!units?.length || units.length !== groups.length) return [];
+
+        const inputs = [];
+        for (const [index, unit] of units.entries()) {
+            const group = groups[index];
+            const title = group.querySelector(GUANGDA_EMBEDDED.SUB_QUESTION_LABEL)?.textContent.trim();
+            const boxes = [...group.querySelectorAll(GUANGDA_EMBEDDED.STEP)].filter(MarkingPaper.visible);
+            if (!title || title !== unit.sjtm || !boxes.length || boxes.length !== unit.vPjbz?.length) return [];
+            for (const [stepIndex, element] of boxes.entries()) {
+                const step = unit.vPjbz[stepIndex];
+                const maxScore = Number(step.fullScore);
+                if (Number(step.gfspectype || 0) !== 0 || !(maxScore > 0) || !Number.isFinite(maxScore)) return [];
+                const choices = new Map();
+                const allowed = new Set(String(step.gfstr).split(';').map(value => value.trim()));
+                for (const option of element.querySelectorAll(GUANGDA_EMBEDDED.SCORE_ITEM)) {
+                    if (!MarkingPaper.visible(option)) continue;
+                    const text = option.textContent.trim();
+                    if (!/^\d+(?:\.\d+)?$/.test(text) || !allowed.has(text) || Number(text) > maxScore
+                        || choices.has(Number(text))) return [];
+                    choices.set(Number(text), option);
+                }
+                if (!choices.size) return [];
+                const scores = [...choices.keys()].sort((a, b) => a - b);
+                const interval = scores[1] - scores[0];
+                const roundStep = interval > 0 && scores[0] === 0 && scores.at(-1) === maxScore
+                    && scores.every((score, i) => Math.abs(score - i * interval) < 1e-8) ? interval : undefined;
+                const label = boxes.length === 1 ? title : `${title} 步骤 ${step.gfstepdesc || stepIndex + 1}`;
+                inputs.push({ element, label, maxScore, roundStep, index: inputs.length, scores, choices, step });
+            }
+        }
+        return inputs;
+    },
+
+    getScoreInputs() {
+        const view = this._view();
+        return this._scoreInputs(view, view?.vm.vks?.[0]);
+    },
+
+    getQuestionContext() {
+        const question = this._view()?.vm.tz?.dtmc;
+        return question ? nativeQuestionContext(this.getScoreInputs(), question) : null;
+    },
+
+    _paperSnapshot() {
+        const view = this._view();
+        if (!view?.scorePanel || view.vm.ishp || Number(view.vm.isplyj) !== 0
+            || !view.vm.isDrawDone || view.vm.vks?.length !== 1) return { ready: false };
+        const { doc, vm } = view;
+        const paper = vm.vks[0];
+        const task = vm.tz;
+        const taskId = this.getTaskIdentifier();
+        const label = [...doc.querySelectorAll(GUANGDA_EMBEDDED.PAPER_LABEL)].find(element =>
+            MarkingPaper.visible(element) && /^密号[：:]/.test(element.textContent.trim()));
+        const mh = label?.textContent.trim().replace(/^密号[：:]\s*/, '').trim();
+        if (!taskId || !mh || !paper.ksh || !paper.ddh || !paper.isSubmit || Number(paper.tjstatus) !== 0
+            || String(paper.mh) !== mh || ['testh', 'kmh', 'dth'].some(key => paper[key] !== task[key])) return { ready: false };
+
+        const answers = vm.painter?.answer?.answers;
+        const answer = answers?.[0];
+        if (answers?.length !== 1 || !answer || answer.cantDraw || String(answer.ksh) !== String(paper.ksh)
+            || String(answer.ddh) !== String(paper.ddh) || !paper.imgUrl?.length || answer.img?.length !== paper.imgUrl.length) return { ready: false };
+        const urls = [];
+        const keys = [];
+        for (const [index, image] of answer.img.entries()) {
+            if (!image.complete || !image.naturalWidth || !image.naturalHeight) return { ready: false };
+            const source = paper.imgUrl[index];
+            if (!URL.canParse(source, doc.URL)) return { ready: false };
+            const url = new URL(source, doc.URL);
+            if ((image.currentSrc || image.src) !== url.href || url.protocol !== 'https:'
+                || url.username || url.password || (url.origin !== doc.location.origin && url.hostname !== GUANGDA_EMBEDDED.IMAGE_HOST)) return { ready: false };
+            urls.push(url.href);
+            url.searchParams.delete('t1');
+            keys.push(url.href);
+        }
+        return { ...view, paper, urls, keys, ready: true, taskId, identity: JSON.stringify([taskId, mh, paper.ksh, paper.ddh]) };
+    },
+
+    _samePaper(a, b) {
+        return a?.ready && b?.ready && a.vm === b.vm && a.paper === b.paper && a.identity === b.identity
+            && a.urls.length === b.urls.length && a.urls.every((url, index) => url === b.urls[index]);
+    },
+
+    getPaperIdentity() { return this._paperSnapshot()?.identity || ''; },
+    gatherAnswerImages() { return MarkingPaper.gather(this); },
+
+    async fetchImageAsBase64(url, signal) {
+        const current = this._paperSnapshot();
+        if (signal?.aborted || !this._samePaper(current, this._gatheredPaperSnapshot) || !current.urls.includes(url)) {
+            throw new Error('请重新读取光大阅卷的当前答卷。');
+        }
+        const result = await fetchImageAsBase64(url, signal, { autoRefreshOn403: false });
+        if (signal?.aborted || !this._samePaper(current, this._paperSnapshot())) throw new Error('答卷已切换，请重新读取。');
+        return result;
+    },
+
+    _attempted: new WeakSet(),
+
+    fillScores(scores) {
+        this._filled = null;
+        this.lastFillError = this.getGradingStartError() || '请核对光大阅卷的当前答卷与给分选项。';
+        const view = this._paperSnapshot();
+        if (this._submitting || !this._samePaper(view, this._gatheredPaperSnapshot)
+            || this._attempted.has(view.paper) || this.getGradingStartError()) return false;
+        const inputs = this._scoreInputs(view, view.paper);
+        if (!Array.isArray(scores) || !inputs.length || inputs.length !== scores.length) return false;
+        const targets = inputs.map((input, index) => input.choices.get(scores[index]));
+        if (targets.some(target => !target)) return false;
+        for (const target of targets) {
+            if (!this._samePaper(view, this._paperSnapshot()) || this.getGradingStartError()
+                || !target.isConnected || !MarkingPaper.visible(target)) return false;
+            target.click();
+        }
+        if (!this._scoresMatch(view, scores)) return false;
+        this._filled = { view, scores: [...scores] };
+        this.lastFillError = '';
+        return true;
+    },
+
+    _scoresMatch(view, scores) {
+        const inputs = this._scoreInputs(view, view.paper);
+        return inputs.length === scores.length && inputs.every((input, i) =>
+            input.step.df !== '' && input.step.df != null && Number(input.step.df) === scores[i]);
+    },
+
+    async submitGrade(guard = {}) {
+        const filled = this._filled;
+        if (this._submitting || !filled) return false;
+        this._submitting = true;
+        this._saved = null;
+        this.lastSubmitError = '请在光大阅卷核对当前答卷的提交结果。';
+        try {
+            await guard.verify?.();
+            const { view, scores } = filled;
+            const isCurrent = () => !guard.signal?.aborted && guard.isCurrent?.() !== false
+                && this._samePaper(view, this._paperSnapshot()) && !this.getGradingStartError()
+                && this._scoresMatch(view, scores);
+            const button = view.scorePanel.$el.querySelector(GUANGDA_EMBEDDED.SUBMIT);
+            if (!isCurrent() || this._filled !== filled || this._attempted.has(view.paper)
+                || !MarkingPaper.visible(button) || view.scorePanel.showDialog) return false;
+
+            const { paper, scorePanel } = view;
+            const oldRecords = new Set(scorePanel.records || []);
+            this._attempted.add(paper);
+            this._filled = null;
+            button.click();
+            let confirmed = false;
+            for (let check = 0; check < 100 && !guard.signal?.aborted; check++) {
+                if (this.getTaskIdentifier() !== view.taskId || guard.isCurrentTask?.() === false) return false;
+                const record = scorePanel.records?.find(item => !oldRecords.has(item)
+                    && String(item.ksh) === String(paper.ksh) && item.mh === paper.mh && Number(item.ddh) > 0
+                    && Number(item.pjdt?.df) === scores.reduce((total, score) => total + score, 0));
+                if (record) {
+                    this._saved = view;
+                    this.lastSubmitError = '';
+                    return true;
+                }
+                const confirm = scorePanel.$refs?.fsTipsDialog?.$refs?.sureBtn;
+                if (!confirmed && scorePanel.showDialog === true && MarkingPaper.visible(confirm)) {
+                    await guard.verify?.();
+                    if (!isCurrent() || !MarkingPaper.visible(confirm)) return false;
+                    confirmed = true;
+                    confirm.click();
+                }
+                await abortableGradingDelay(200, guard.signal);
+            }
+        } catch (_) {
+            return false;
+        } finally {
+            this._submitting = false;
+        }
+        return false;
+    },
+
+    getPaperWaitKeys() {
+        const view = this._paperSnapshot();
+        return view.ready ? [view.identity, ...view.keys] : [];
+    },
+
+    waitForNextPaper(_oldImageUrl, context = {}) {
+        const saved = this._saved;
+        if (!saved || (context.paperId && context.paperId !== saved.identity)) return false;
+        return MarkingPaper.waitForChange(this, () => this.getPaperWaitKeys(),
+            [saved.identity, ...saved.keys], { ...context, taskId: saved.taskId });
+    }
+};
+
+if (GuangdaEmbeddedAdapter.shouldInitialize()) window.__AI_MARKER_ADAPTER__ = GuangdaEmbeddedAdapter;
+else if (GuangdaAdapter.shouldInitialize()) window.__AI_MARKER_ADAPTER__ = GuangdaAdapter;
