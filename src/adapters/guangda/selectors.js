@@ -54,3 +54,16 @@ const GUANGDA_SELECTORS = {
     // 评分标准
     SCORE_STANDARD: '.pfbzWrap',
 };
+
+const GUANGDA_EMBEDDED = {
+    FRAME: 'iframe#iframe',
+    PAINTER: '#painter',
+    PAPER_LABEL: '.jl label',
+    ACTIVE_MODE: '.score-type.active-type',
+    SCORE_GROUP: '.score.big-score',
+    SUB_QUESTION_LABEL: '.xtList label',
+    STEP: '.bzList',
+    SCORE_ITEM: '.dfBox .scores li.f-csp',
+    SUBMIT: 'span.submit-btn',
+    IMAGE_HOST: 'rescenter-1301246127.cos.ap-guangzhou.myqcloud.com',
+};
