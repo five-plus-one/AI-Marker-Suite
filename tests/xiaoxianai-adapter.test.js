@@ -3,14 +3,14 @@ const assert = require('node:assert/strict');
 const M = require('./_adapter-matrix.js');
 
 // 合成答卷：React 15 owner、原生输入事件、保存后追加历史与异步换卷。
-function setup({ examId = 0 } = {}) {
+function setup({ examId = 0, number = '2.5', title = number } = {}) {
     const sb = M.makeStub({ host: 'ls.xiaoxianai.cn', path: '/webPaper/newMarkPaper' });
     sb.setTimeout = (fn, ms) => setTimeout(fn, ms === 100 ? 0 : ms);
     const immutable = value => ({ size: value.length, toJS: () => structuredClone(value) });
     const history = [];
     const p = { submit() {}, getQuestion() {}, location: { exam_id: examId, ruleId: 'rule', paperInfo: { paper_uuid: 'exam' },
-        questionsInfo: [{ number: '2.5', score: 6, question_config: { mode: 1, valid_scores: Array.from({ length: 13 }, (_, i) => i / 2), valid_step: .5 } }] },
-        state: { questionNum: '2.5', questionIndex: -1, historyQuestionList: immutable(history), currentUuid: 'A',
+        questionsInfo: [{ number, score: 6, question_config: { mode: 1, valid_scores: Array.from({ length: 13 }, (_, i) => i / 2), valid_step: .5 } }] },
+        state: { questionNum: number, questionIndex: -1, historyQuestionList: immutable(history), currentUuid: 'A',
             rotateDeg: 0, handleClip: 0, subjectiveQuestionAmount: 1, scoreInterval: 1 } };
     const owner = (el, instance) => { el.__reactInternalInstance$fixture = { _currentElement: { _owner: { _instance: instance } } }; return el; };
     const visible = () => ({ getClientRects: () => [{}] });
@@ -24,11 +24,11 @@ function setup({ examId = 0 } = {}) {
     const input = owner(new Input(), p), canvas = owner(visible(), { initCanvas() {}, props: {} });
     let row, response = 'ok', onSubmit, downloads = 0, draws = [];
     function next(id) {
-        const path = examId ? `exams/answers/14000/exam/image-${id}/2.5_0_0.png`
-            : `papers/school/exam/answers/image-${id}/2.5_0_0.jpg`;
-        row = { id: `answer-${id}`, uuid: id, image_uuid: `image-${id}`, rule_id: 'rule', number: '2.5', total_score: 6,
+        const path = examId ? `exams/answers/14000/exam/image-${id}/${number}_0_0.png`
+            : `papers/school/exam/answers/image-${id}/${number}_0_0.jpg`;
+        row = { id: `answer-${id}`, uuid: id, image_uuid: `image-${id}`, rule_id: 'rule', number, total_score: 6,
             score: 0, mark_status: 0, abnormal: 0, sub_scores_config: [], update_time: id,
-            images: [{ number: '2.5', urls: [`https://i3rx-registry.oss-cn-shanghai.aliyuncs.com/${path}?Signature=one`],
+            images: [{ number, urls: [`https://i3rx-registry.oss-cn-shanghai.aliyuncs.com/${path}?Signature=one`],
                 effect_range: [42, 85, 1079, 733], subject_range: [0, 1, 1421, 1206, 903] }] };
         p.state.currentUuid = id; p.state.currentQuestionList = immutable([row]);
         Object.assign(canvas.__reactInternalInstance$fixture._currentElement._owner._instance.props,
@@ -44,7 +44,7 @@ function setup({ examId = 0 } = {}) {
         history.push(structuredClone(row)); p.state.historyQuestionList = immutable(history);
         next('B'); p.state.questionIndex = history.length - 1;
     } };
-    const selectors = { 'input[class*="styles__scoreInput___"]': input, '#dragDiv': { textContent: '2.5（6分）(可拖动)' },
+    const selectors = { 'input[class*="styles__scoreInput___"]': input, '#dragDiv': { textContent: `${title}（6分）(可拖动)` },
         '#submitDiv > div[class*="styles__submit___"]': button, '.canvasW canvas': canvas };
     sb.document.querySelector = q => selectors[q] || null;
     sb.document.querySelectorAll = q => selectors[q] ? [selectors[q]] : [];
@@ -65,6 +65,16 @@ test('小闲识别原生题号、满分与答卷身份，签名刷新不换卷',
     h.canvas.__reactInternalInstance$fixture._currentElement._owner._instance.props.url = h.row().images[0].urls[0];
     assert.equal(a.getPaperIdentity(), old); h.next('C'); assert.notEqual(a.getPaperIdentity(), old);
 });
+test('小闲用括号显示末级题号时读取本题图片，并拒绝其他小题', async () => {
+    const h = setup({ number: '2.41.1', title: '2.41(1)' });
+    assert.equal(h.a.getQuestionContext().question, '2.41.1');
+    const [url] = await h.a.gatherAnswerImages();
+    assert.equal(await h.a.fetchImageAsBase64(url), 'cropped');
+    const other = setup({ number: '2.41.1', title: '2.41(2)' });
+    assert.equal((await other.a.gatherAnswerImages()).length, 0);
+    assert.equal(other.a.fillScores([3]), false);
+});
+
 test('小闲零分、满分、半分遵循题目规则，非法分不写入', () => {
     const { a, input } = setup();
     for (const score of [null, '', true, NaN, Infinity, -1, 6.5, 2.25, '2x']) {
