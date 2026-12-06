@@ -3,7 +3,7 @@
 
 const SCRIPT_CONFIG = {
     /** 当前脚本版本号，修改此处即可同步更新所有引用 */
-    VERSION: '1.21.43.21',
+    VERSION: '1.21.43.22',
 
     /** 轻量级更新检查 UL（优先使用，~1KB）—— stable 渠道默认值 */
     MANIFEST_URL: 'https://auto-update.aimarking.five-plus-one.com/ota/manifest.json',
@@ -46,6 +46,9 @@ const SCRIPT_CONFIG = {
      * 运行时从远端 manifest.json 加载，此处作为构建时的数据源
      */
     CHANGELOG: {
+        '1.21.43.22': [
+            '【修复】小闲阅卷可读取以括号显示末级题号的答题卡。',
+        ],
         '1.21.43.21': [
             '【修复】光大阅卷开始批改时会自动关闭原站的自动提交分数，填分后按助手所选的批改模式提交。',
         ],
