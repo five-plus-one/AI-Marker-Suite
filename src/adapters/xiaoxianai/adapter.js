@@ -73,9 +73,13 @@ const XiaoxianaiAdapter = {
             || st.currentUuid !== row.uuid || !Array.isArray(row.images) || row.images.length !== 1) return null;
         const inputs = Array.from(w.document.querySelectorAll(XIAOXIANAI_SELECTORS.INPUT));
         const input = inputs[0], title = w.document.querySelector(XIAOXIANAI_SELECTORS.TITLE)?.textContent;
+        // 小闲将多级题号的最后一级显示为括号，例如 2.41.1 显示为 2.41(1)。
+        const displayedNumber = String(row.number).replace(/^(\d+(?:\.\d+)+)\.(\d+)$/, '$1($2)');
+        const displayedTitle = title?.replace(/\s/g, '');
+        const scoreLabel = `（${row.total_score}分）`;
         if (inputs.length !== 1 || !this._visible(input) || input.disabled || input.readOnly
             || this._owner(input, v => v === p) !== p
-            || !title?.replace(/\s/g, '').startsWith(`${row.number}（${row.total_score}分）`)) return null;
+            || ![row.number, displayedNumber].some(number => displayedTitle?.startsWith(number + scoreLabel))) return null;
         const images = [];
         for (const image of row.images) {
             if (image.number !== row.number || !Array.isArray(image.urls) || !image.urls.length
