@@ -90,7 +90,7 @@
  *
  * === 状态查询 ===
  * @property {() => boolean} isRegradeMode
- *   当前是否处于回评/复核模式（此时应隐藏 AI 批改按钮）
+ *   当前是否处于平台回评/复核模式。
  *
  * @property {() => SubQuestionInfo[]} detectSubQuestions [deprecated]
  *   旧接口，保留向后兼容。新 adapter 应使用 getScoreInputs() 替代。
@@ -101,4 +101,8 @@
  *   不使用答卷编号、评分值、阅卷份数或生成的输入框下标代替题号。
  * @property {() => string} [getGradingStartError]
  *   返回当前阅卷模式需要用户处理的提示。返回空串时继续检查配置并批改。
+ * @property {() => boolean} [requiresGradingConfirmation]
+ *   当前阅卷模式逐份确认分数，使用试改流程。
+ * @property {() => string} [getPostSubmitNotice]
+ *   平台确认保存后，返回本次批改应停止并显示的提示。返回空串继续检查下一份答卷。
  */
