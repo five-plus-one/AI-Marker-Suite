@@ -30,6 +30,25 @@ function zhixueDialogText(node) {
     return node?.textContent.trim().normalize('NFKC');
 }
 
+function findZhixueEssayConfirmButton() {
+    const dialogs = visibleZhixueDialogs();
+    if (dialogs.length !== 1) return null;
+    const [dialog] = dialogs;
+    if (dialog.matches('.msgbox-fade-leave-active, .msgbox-fade-leave-to')
+        || zhixueDialogText(dialog.querySelector('.el-message-box__title')) !== '提示框') return null;
+    const message = zhixueDialogText(dialog.querySelector('.el-message-box__message'));
+    if (!/^该作文题得分:\s*\d+(?:\.\d+)?\s*分,\s*是否确认提交\?$/.test(message)) return null;
+
+    const buttons = Array.from(dialog.querySelectorAll('.el-message-box__btns button.el-button'))
+        .filter(isZhixueDialogElementVisible);
+    const confirm = buttons.find(button => button.classList.contains('el-button--primary'));
+    const cancel = buttons.find(button => !button.classList.contains('el-button--primary'));
+    if (buttons.length !== 2 || !['确认', '确定'].includes(zhixueDialogText(confirm))
+        || zhixueDialogText(cancel) !== '取消'
+        || confirm.matches(':disabled, [aria-disabled="true"], .is-loading, .is-disabled')) return null;
+    return confirm;
+}
+
 function findZhixueQuotaDialog() {
     try {
         const dialogs = visibleZhixueDialogs();
@@ -601,12 +620,22 @@ const ZhixueAdapter = {
 
     submitGrade(guard) {
         if (guard?.signal?.aborted || guard?.isCurrent?.() === false) return false;
-        const dispatch = button => {
+        const dispatch = async button => {
             if (button.disabled || button.isConnected === false) {
                 guard?.onNotDispatched?.();
                 return false;
             }
+            const hadDialog = visibleZhixueDialogs().length > 0;
             button.click();
+            if (!hadDialog) {
+                // 原站在提交点击后通过 Vue 的异步更新显示确认框。
+                await new Promise(resolve => setTimeout(resolve, 0));
+                const confirm = findZhixueEssayConfirmButton();
+                if (confirm) {
+                    if (guard?.signal?.aborted || guard?.isCurrent?.() === false) return false;
+                    confirm.click();
+                }
+            }
             return true;
         };
         // 获取iframe文档（新版微前端架构）
