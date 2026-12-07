@@ -1,0 +1,195 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>博乐学云阅卷系统</title>
+<style>#upMain img { width: 240px; }</style>
+<form id="form1">
+    <header><a id="btnMarkingMode">阅卷</a></header>
+    <div id="upMain"></div>
+    <div id="overview"><img alt="QuestionRegion" src="/OMS/tempimage/d.png" width="60"></div>
+    <div id="upFooter">
+        <span id="lblMarkingCount">15</span>
+        <span id="lblSecretCode">0000000000000001</span>
+    </div>
+    <div id="upScore"><h2>得分：<span id="lblTotalScore">0</span> 分</h2></div>
+    <div id="upRemarkList"></div>
+    <div id="upSubmit"><input id="btnSubmit" type="submit" value="提 交"></div>
+</form>
+<pre id="result"></pre>
+<script>
+const params = new URLSearchParams(location.search);
+const multi = params.get('multi') === '1';
+const trial = params.get('trial') === '1';
+const endpoint = 'https://ai.fixture.invalid/v1/chat/completions';
+const store = { 'ai-grading-show-onboarding': false };
+if (trial) Object.assign(store, {
+    'ai-grading-presets': JSON.stringify({ list: { Fixture: { question: '简述两项地质过程并解释成因。',
+        answer: '岩浆活动和地壳抬升。', rubric: '按过程和解释分别给分。', workflowId: 'fixture',
+        gradingMode: 'trial', scoring: { maxScore: 16, roundStep: 0.5, roundMethod: 'round' },
+        blankDetection: { enabled: false } } }, active: 'Fixture', bindings: {} }),
+    'ai-grading-providers-v2': JSON.stringify({ providers: { '5plus1官方': { apiKey: 'fixture' },
+        Fixture: { endpoint, apiKey: 'fixture', models: { fixture: {} } } },
+        activeProvider: 'Fixture', activeModel: 'fixture' }),
+    'ai-grading-workflows': JSON.stringify({ workflows: { Fixture: { id: 'fixture',
+        model: { provider: 'Fixture', model: 'fixture' }, dualEval: null } }, activeWorkflow: 'fixture' }),
+});
+window.GM_getValue = (key, fallback) => store[key] ?? fallback;
+window.GM_setValue = (key, value) => store[key] = value;
+window.GM_registerMenuCommand = () => {};
+let gradingRequest;
+window.GM_xmlhttpRequest = request => {
+    if (trial && request.method === 'POST' && request.url === endpoint) {
+        gradingRequest = JSON.parse(request.data);
+        queueMicrotask(() => request.onload({ status: 200, responseText: JSON.stringify({
+            choices: [{ message: { content: '【答案复述】\n岩浆活动和地壳抬升。\n【得分】\n6.5' }, finish_reason: 'stop' }],
+        }) }));
+    } else queueMicrotask(() => request.onerror?.());
+    return { abort() {} };
+};
+const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+const form = document.querySelector('#form1');
+const panel = document.querySelector('#upScore');
+const main = document.querySelector('#upMain');
+const count = document.querySelector('#lblMarkingCount');
+const secret = document.querySelector('#lblSecretCode');
+const total = document.querySelector('#lblTotalScore');
+const button = document.querySelector('#btnSubmit');
+const submissions = [];
+const inputs = () => [...panel.querySelectorAll('input')];
+const minors = multi ? ['1', '2'] : ['0'];
+let outcome = 'accepted';
+let busy = false;
+const beginListeners = new Set();
+const endListeners = new Set();
+const manager = {
+    get_isInAsyncPostBack: () => busy,
+    add_beginRequest: listener => beginListeners.add(listener),
+    add_endRequest: listener => endListeners.add(listener),
+    remove_beginRequest: listener => beginListeners.delete(listener),
+    remove_endRequest: listener => endListeners.delete(listener),
+};
+window.Sys = { WebForms: { PageRequestManager: { getInstance: () => manager } } };
+document.AutoSubmitDelay = 0;
+for (const minor of minors) {
+    const max = multi ? 8 : 16;
+    panel.insertAdjacentHTML('beforeend', '<div class="scoreitem"><label>' + (multi ? '15.' + minor : '15') +
+        ' (' + max + '分)</label><input type="text" class="score" standardscore="' + max +
+        '" scorestep="0.5" majorquestionid="15" minorquestionid="' + minor + '"></div>');
+}
+panel.addEventListener('input', () => total.textContent = String(inputs().reduce((sum, input) => sum + Number(input.value), 0)));
+
+async function showImages(letters) {
+    main.replaceChildren(...minors.map((minor, index) => {
+        const region = document.createElement('div');
+        const url = '/OMS/tempimage/' + letters[index] + '.png';
+        region.setAttribute('tagtype', 'QuestionRegion');
+        region.setAttribute('majorquestionid', '15');
+        region.setAttribute('minorquestionid', minor);
+        region.setAttribute('questionimageurl', url);
+        const image = new Image();
+        image.alt = 'QuestionRegion';
+        image.src = url;
+        region.append(image);
+        return region;
+    }));
+    await Promise.all([...main.querySelectorAll('img')].map(image => image.decode()));
+}
+const firstImages = showImages(multi ? ['a', 'b'] : ['a']);
+form.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (busy || event.submitter !== button) return;
+    const request = {};
+    submissions.push(inputs().map(input => input.value));
+    busy = true;
+    beginListeners.forEach(listener => listener(manager, { get_postBackElement: () => button, get_request: () => request }));
+    if (outcome === 'unknown') return;
+    await delay(45);
+    if (outcome === 'accepted') {
+        count.textContent = String(Number(count.textContent) + 1);
+        secret.textContent = '0000000000000002';
+        inputs().forEach(input => input.value = '');
+        total.textContent = '0';
+        setTimeout(() => void showImages(multi ? ['c', 'd'] : ['c']), 450);
+    }
+    busy = false;
+    const response = { get_webRequest: () => request, get_responseAvailable: () => true, get_statusCode: () => 200 };
+    endListeners.forEach(listener => listener(manager, { get_response: () => response, get_error: () => null }));
+});
+</script>
+<script src="/__fixture/ai_marker.user.js"></script>
+<script>
+async function waitFor(predicate) {
+    for (let check = 0; check < 150 && !predicate(); check++) await delay(40);
+}
+
+(async () => {
+    const runId = params.get('run');
+    const assert = (condition, message) => { if (!condition) throw new Error(message); };
+    let result;
+    try {
+        await firstImages;
+        await waitFor(() => document.querySelector('.ai-grade-btn'));
+        const adapter = window.__AI_MARKER_ADAPTER__;
+        assert(adapter?.id === 'bolexue' && document.querySelectorAll('.ai-grade-btn').length === 1, '博乐学阅卷入口');
+        const first = adapter.getPaperIdentity();
+        const taskId = adapter.getTaskIdentifier();
+        const scores = adapter.getScoreInputs();
+        assert(first && taskId && scores.map(score => [score.label, score.maxScore, score.roundStep].join(':')).join() ===
+            (multi ? '15.1:8:0.5,15.2:8:0.5' : '15:16:0.5'), '读取当前题及给分规则');
+
+        if (trial) {
+            const start = document.querySelector('.ai-grade-btn');
+            if (window.aiGradingState.hasUnsavedChanges) {
+                start.click();
+                await waitFor(() => document.querySelector('#save-config-btn'));
+                document.querySelector('#save-config-btn').click();
+                await waitFor(() => !window.aiGradingState.hasUnsavedChanges && !start.disabled);
+            }
+            start.click();
+            const confirmButton = () => document.querySelector('#confirm-submit-btn');
+            await waitFor(confirmButton);
+            assert(confirmButton() && inputs()[0].value === '6.5' && !submissions.length &&
+                gradingRequest?.messages.some(message => Array.isArray(message.content) && message.content.filter(part =>
+                    part.type === 'image_url' && part.image_url.url.startsWith('data:image/png;base64,')).length === 1),
+                '试改读取原图并填入建议分，等待确认');
+            confirmButton().click();
+            await waitFor(() => adapter.getPaperIdentity() && adapter.getPaperIdentity() !== first);
+            assert(submissions.length === 1 && submissions[0][0] === '6.5' && adapter.getPaperIdentity() !== first,
+                '试改确认后保存一次并进入下一份');
+        } else {
+            const urls = await adapter.gatherAnswerImages();
+            assert(urls.length === minors.length && urls.every(url => !url.endsWith('/d.png')), '读取主答卷，不采集缩略图');
+            for (const url of urls) assert((await adapter.fetchImageAsBase64(url)).startsWith('iVBORw0KGgo'), '原图像素读取');
+            assert(!adapter.fillScores(multi ? [3.25, 0] : [3.25]) && !adapter.fillScores(multi ? [99, 0] : [99]), '拒绝不合步长和越界分数');
+            inputs()[0].value = '1';
+            const values = multi ? [0, 6.5] : [0];
+            assert(!adapter.fillScores(values) && inputs()[0].value === '1', '人工分数保留');
+            inputs()[0].value = '';
+            assert(adapter.fillScores(values) && total.textContent === (multi ? '6.5' : '0') && !submissions.length,
+                '填入零分和半分并更新总分');
+            document.AutoSubmitDelay = 100;
+            assert(adapter.getGradingStartError().includes('自动阅卷') && !await adapter.submitGrade(), '原站自动阅卷时暂停');
+            document.AutoSubmitDelay = 0;
+            const remark = document.querySelector('#upRemarkList');
+            remark.innerHTML = '<div>回评列表</div>';
+            assert(adapter.isRegradeMode() && !await adapter.submitGrade(), '回评隔离');
+            remark.replaceChildren();
+            assert(!await adapter.submitGrade({ isCurrent: () => false }) && !submissions.length, '旧卷守卫阻止提交');
+            assert(await adapter.submitGrade(), '原站回执和评卷量同时确认保存');
+            assert(!adapter.getPaperIdentity() && !await adapter.submitGrade(), '密号变化但仍显示旧图时暂停');
+            assert(await adapter.waitForNextPaper(urls[0], { paperId: first, taskId }) && submissions.length === 1, '同题新图稳定后换卷');
+
+            await adapter.gatherAnswerImages();
+            outcome = multi ? 'unknown' : 'rejected';
+            const cancellation = new AbortController();
+            if (multi) setTimeout(() => cancellation.abort(), 85);
+            assert(adapter.fillScores(values) && !await adapter.submitGrade({ signal: cancellation.signal }), '回执不明或评卷量未增加时停止');
+            assert(!await adapter.submitGrade() && submissions.length === 2 && !beginListeners.size && !endListeners.size,
+                '防止重复提交并清理监听');
+        }
+        result = { runId, passed: true };
+    } catch (error) {
+        result = { runId, passed: false, error: String(error), stack: error.stack };
+    }
+    document.getElementById('result').textContent = btoa(unescape(encodeURIComponent(JSON.stringify(result))));
+})();
+</script>
