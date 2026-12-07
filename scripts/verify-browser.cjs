@@ -64,7 +64,7 @@ async function connect(url) {
             'ameqp-multi', 'ameqp-fill-palette', 'ameqp-fill-keyboard', 'ameqp-unknown', 'ameqp-prefixed', 'ameqp-query', 'ameqp-unknown-multi', 'ameqp-mixed', 'qiguang-zhenxue-deployment',
             'qiguang-zhenxue-late', 'qiguang-zhenxue-module-negative',
             'jzsmartedu-ready', 'jzsmartedu-scoreboard', 'jzsmartedu-late', 'jzsmartedu-spa', 'jzsmartedu-foreign-route',
-            'dongni-scoreboard', 'dongni-keyboard', 'dongni-spa', 'dongni-foreign-route', 'dameijia', 'kaow', 'txdat', 'txdat-trial',
+            'dongni-scoreboard', 'dongni-keyboard', 'dongni-spa', 'dongni-foreign-route', 'dameijia', 'kaow', 'txdat', 'txdat-trial', 'bolexue', 'bolexue-multi', 'bolexue-trial',
             'jiukexing-ready', 'jiukexing-multi', 'jiukexing-late', 'jiukexing-spa', 'zhixue', 'zhixue-homework',
             'zhixue-continuity-exam', 'zhixue-continuity-homework', 'zhixue-multi-paper', 'zhixue-multi-paper-container', 'haofenshu', 'yuandingbang',
             'hanhan', 'xinjiaoyu', 'wzedu-ready', 'wzedu-keyboard', 'wzedu-late', 'wzedu-spa', 'wzedu-bound', 'wzedu-review', 'youfen-ready', 'xiaoleyouyue-ready', 'xiaoleyouyue-multi', 'xiaoleyouyue-late', 'xiaoxianai-ready', 'xiaoxianai-late', 'xiaoxianai-spa', 'xiaoxianai-exam', 'huixue-ready', 'huixue-late', 'huixue-spa', 'huizhou-ready', 'huizhou-late', 'huizhou-spa', 'xiangshangxue-ready', 'xiangshangxue-multi', 'xiangshangxue-late']
@@ -79,6 +79,7 @@ async function connect(url) {
         const dameijiaHtml = fs.readFileSync(path.join(root, 'tests/fixtures/dameijia.html'), 'utf8');
         const kaowHtml = fs.readFileSync(path.join(root, 'tests/fixtures/kaow.html'), 'utf8');
         const txdatHtml = fs.readFileSync(path.join(root, 'tests/fixtures/txdat.html'), 'utf8');
+        const bolexueHtml = fs.readFileSync(path.join(root, 'tests/fixtures/bolexue.html'), 'utf8');
         const jiukexingHtml = fs.readFileSync(path.join(root, 'tests/fixtures/jiukexing.html'), 'utf8');
         const haofenshuHtml = fs.readFileSync(path.join(root, 'tests/fixtures/haofenshu.html'), 'utf8');
         const yuandingbangHtml = fs.readFileSync(path.join(root, 'tests/fixtures/yuandingbang.html'), 'utf8');
@@ -284,6 +285,11 @@ async function connect(url) {
                     body = kaowHtml; type = 'text/html; charset=utf-8'; status = 200;
                 } else if (url.origin === 'https://www.txdat.net' && url.pathname === '/read/read') {
                     body = txdatHtml; type = 'text/html; charset=utf-8'; status = 200;
+                } else if (url.origin === 'http://117.35.200.198:8090' && url.pathname === '/OMS/Checking/NewMarking.aspx') {
+                    body = bolexueHtml; type = 'text/html; charset=utf-8'; status = 200;
+                } else if (url.origin === 'http://117.35.200.198:8090' && /^\/OMS\/tempimage\/[a-d]\.png$/.test(url.pathname)) {
+                    body = '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480"><rect width="640" height="480" fill="white"/><text x="30" y="65">合成答卷 ' + url.pathname.at(-5) + '</text></svg>';
+                    type = 'image/svg+xml; charset=utf-8'; status = 200;
                 } else if (url.origin === 'https://tx-metacut.oss-cn-hangzhou.aliyuncs.com' && /^\/fixture\/[a-d]\.svg$/.test(url.pathname)) {
                     body = '<svg xmlns="http://www.w3.org/2000/svg" width="914" height="310"><rect width="914" height="310" fill="white"/><text x="30" y="65">合成答卷：岩浆活动、地壳抬升、雨水淋溶</text></svg>';
                     type = 'image/svg+xml; charset=utf-8'; status = 200;
@@ -365,6 +371,7 @@ async function connect(url) {
             const dameijia = fixture === 'dameijia';
             const kaow = fixture === 'kaow';
             const txdat = ['txdat', 'txdat-trial'].includes(fixture);
+            const bolexue = ['bolexue', 'bolexue-multi', 'bolexue-trial'].includes(fixture);
             const jiukexing = fixture.startsWith('jiukexing-');
             const haofenshu = fixture === 'haofenshu';
             const yuandingbang = fixture === 'yuandingbang';
@@ -392,7 +399,7 @@ async function connect(url) {
             const youfen = fixture.startsWith('youfen-');
             const xiaoleyouyue = fixture.startsWith('xiaoleyouyue-');
             let url = pathToFileURL(path.join(root, `tests/fixtures/${startup ? 'startup' : fixture}.html`)).href + '?run=' + runId + '&mode=' + mode;
-            if (deployment || ameqp || jzsmartedu || dongni || dameijia || kaow || txdat || jiukexing || zhixue || zhixueHomework || haofenshu || wzedu || xiaoxianai || huixue || youfen || xiaoleyouyue || xiangshangxue || yuandingbang || qitian || hanhan || xinjiaoyu || taowei || xinkao || markview || baishi || xkwCloud || eiduo || dcesa || markingOss || yunhen || willclass) {
+            if (deployment || ameqp || jzsmartedu || dongni || dameijia || kaow || txdat || bolexue || jiukexing || zhixue || zhixueHomework || haofenshu || wzedu || xiaoxianai || huixue || youfen || xiaoleyouyue || xiangshangxue || yuandingbang || qitian || hanhan || xinjiaoyu || taowei || xinkao || markview || baishi || xkwCloud || eiduo || dcesa || markingOss || yunhen || willclass) {
                 if (!interceptionEnabled) { await client.send('Fetch.enable', { patterns: [{ urlPattern: '*', requestStage: 'Request' }] }); interceptionEnabled = true; }
                 const origin = zhixue ? 'https://www.zhixue.com' : fixture.startsWith('qiguang-zhenxue-') ? 'https://crock.51zhenxue.com'
                     : fixture === 'qiguang-original-deployment' ? 'http://120.78.5.37:8091'
@@ -407,6 +414,8 @@ async function connect(url) {
                     + '?exam=1&grade=2&subject=3&exampaperNum=4&groupNum=5&f_questionNum=5&f_questionName=14&cross_page=F&run=' + runId;
                 if (kaow) url = 'https://www.kaow.cn/read/read-normal/demo/?divId=19&run=' + runId;
                 if (txdat) url = 'https://www.txdat.net/read/read?run=' + runId + '&trial=' + (fixture === 'txdat-trial' ? '1' : '0');
+                if (bolexue) url = 'http://117.35.200.198:8090/OMS/Checking/NewMarking.aspx?run=' + runId
+                    + '&multi=' + (fixture === 'bolexue-multi' ? '1' : '0') + '&trial=' + (fixture === 'bolexue-trial' ? '1' : '0');
                 if (jzsmartedu) {
                     const jzMode = fixture.slice(11);
                     const route = jzMode === 'spa' ? '/home' : jzMode === 'foreign-route' ? '/v2/read-paper/question-block' : '/v2/read-paper';
