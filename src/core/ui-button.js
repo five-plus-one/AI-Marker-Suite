@@ -605,7 +605,8 @@ function resumeGrading(btn) {
     window.aiGradingState.errorRetryCount = 0;
 
     const config = PresetManager.getCurrentConfig();
-    window.aiGradingState.gradingMode = config.gradingMode || 'normal';
+    window.aiGradingState.gradingMode = window.__AI_MARKER_ADAPTER__?.requiresGradingConfirmation?.()
+        ? 'trial' : config.gradingMode || 'normal';
     if (config.questionGuard?.enabled === true && !supportsQuestionGuard()) {
         showToast('当前平台暂不支持题号校验，请核对题目和评分方案');
     }

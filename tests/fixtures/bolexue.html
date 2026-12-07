@@ -3,7 +3,7 @@
 <title>博乐学云阅卷系统</title>
 <style>#upMain img { width: 240px; }</style>
 <form id="form1">
-    <header><a id="btnMarkingMode">阅卷</a></header>
+    <header id="upHeader"><a id="btnMarkingMode">阅卷</a></header>
     <div id="upMain"></div>
     <div id="overview"><img alt="QuestionRegion" src="/OMS/tempimage/d.png" width="60"></div>
     <div id="upFooter">
@@ -18,13 +18,14 @@
 <script>
 const params = new URLSearchParams(location.search);
 const multi = params.get('multi') === '1';
-const trial = params.get('trial') === '1';
+const review = params.get('review') === '1';
+const trial = review || params.get('trial') === '1';
 const endpoint = 'https://ai.fixture.invalid/v1/chat/completions';
 const store = { 'ai-grading-show-onboarding': false };
 if (trial) Object.assign(store, {
     'ai-grading-presets': JSON.stringify({ list: { Fixture: { question: '简述两项地质过程并解释成因。',
         answer: '岩浆活动和地壳抬升。', rubric: '按过程和解释分别给分。', workflowId: 'fixture',
-        gradingMode: 'trial', scoring: { maxScore: 16, roundStep: 0.5, roundMethod: 'round' },
+        gradingMode: review ? 'unattended' : 'trial', scoring: { maxScore: 16, roundStep: 0.5, roundMethod: 'round' },
         blankDetection: { enabled: false } } }, active: 'Fixture', bindings: {} }),
     'ai-grading-providers-v2': JSON.stringify({ providers: { '5plus1官方': { apiKey: 'fixture' },
         Fixture: { endpoint, apiKey: 'fixture', models: { fixture: {} } } },
@@ -53,6 +54,7 @@ const count = document.querySelector('#lblMarkingCount');
 const secret = document.querySelector('#lblSecretCode');
 const total = document.querySelector('#lblTotalScore');
 const button = document.querySelector('#btnSubmit');
+const header = document.querySelector('#upHeader');
 const submissions = [];
 const inputs = () => [...panel.querySelectorAll('input')];
 const minors = multi ? ['1', '2'] : ['0'];
@@ -76,6 +78,12 @@ for (const minor of minors) {
         '" scorestep="0.5" majorquestionid="15" minorquestionid="' + minor + '"></div>');
 }
 panel.addEventListener('input', () => total.textContent = String(inputs().reduce((sum, input) => sum + Number(input.value), 0)));
+const reviewControls = '<a id="btnExitRemarking">退出回评</a><a id="btnLast">上一份</a><a id="btnNext">下一份</a>';
+if (review) {
+    header.innerHTML = reviewControls;
+    inputs()[0].defaultValue = '4.5';
+    total.textContent = '4.5';
+}
 
 async function showImages(letters) {
     main.replaceChildren(...minors.map((minor, index) => {
@@ -103,7 +111,13 @@ form.addEventListener('submit', async event => {
     beginListeners.forEach(listener => listener(manager, { get_postBackElement: () => button, get_request: () => request }));
     if (outcome === 'unknown') return;
     await delay(45);
-    if (outcome === 'accepted') {
+    if (outcome === 'accepted' && review) {
+        for (const input of inputs()) {
+            const rendered = input.cloneNode();
+            rendered.defaultValue = rendered.value = input.value;
+            input.replaceWith(rendered);
+        }
+    } else if (outcome === 'accepted') {
         count.textContent = String(Number(count.textContent) + 1);
         secret.textContent = '0000000000000002';
         inputs().forEach(input => input.value = '');
@@ -138,6 +152,19 @@ async function waitFor(predicate) {
 
         if (trial) {
             const start = document.querySelector('.ai-grade-btn');
+            const original = inputs()[0];
+            if (review) {
+                assert(adapter.isRegradeMode() && !document.querySelector('#btnMarkingMode') && original.value === '4.5',
+                    '回评页面识别已评原分');
+                await adapter.gatherAnswerImages();
+                assert(adapter.fillScores([6.5]) && original.value === '4.5', '回评建议分等待用户确认');
+                original.value = '5';
+                original.dispatchEvent(new Event('input', { bubbles: true }));
+                assert(!await adapter.submitGrade({ confirmedByUser: true }) && original.value === '5' && !submissions.length,
+                    '回评确认前保留人工改动');
+                original.value = '4.5';
+                original.dispatchEvent(new Event('input', { bubbles: true }));
+            }
             if (window.aiGradingState.hasUnsavedChanges) {
                 start.click();
                 await waitFor(() => document.querySelector('#save-config-btn'));
@@ -147,14 +174,51 @@ async function waitFor(predicate) {
             start.click();
             const confirmButton = () => document.querySelector('#confirm-submit-btn');
             await waitFor(confirmButton);
-            assert(confirmButton() && inputs()[0].value === '6.5' && !submissions.length &&
+            assert(confirmButton() && inputs()[0].value === (review ? '4.5' : '6.5') && !submissions.length &&
                 gradingRequest?.messages.some(message => Array.isArray(message.content) && message.content.filter(part =>
                     part.type === 'image_url' && part.image_url.url.startsWith('data:image/png;base64,')).length === 1),
-                '试改读取原图并填入建议分，等待确认');
-            confirmButton().click();
-            await waitFor(() => adapter.getPaperIdentity() && adapter.getPaperIdentity() !== first);
-            assert(submissions.length === 1 && submissions[0][0] === '6.5' && adapter.getPaperIdentity() !== first,
-                '试改确认后保存一次并进入下一份');
+                '试改读取原图并展示建议分，等待确认');
+            if (review) {
+                assert(window.aiGradingState.gradingMode === 'trial' && !document.querySelector('#countdown-number'),
+                    '回评逐份确认');
+                await document.querySelector('#auto-submit-dialog').confirmSubmit();
+                assert(confirmButton() && !await adapter.submitGrade() && original.value === '4.5' && !submissions.length,
+                    '回评建议不能通过倒计时或程序回调提交');
+                document.querySelector('#cancel-submit-btn').click();
+                assert(original.value === '4.5' && !submissions.length, '取消回评保留原分');
+                await waitFor(() => !start.disabled);
+                start.click();
+                await waitFor(confirmButton);
+                assert(confirmButton(), '取消后可重新开始回评');
+                confirmButton().click();
+                await waitFor(() => submissions.length === 1 && !window.aiGradingState.isRunning);
+                assert(submissions.length === 1 && submissions[0][0] === '6.5' && inputs()[0] !== original
+                    && inputs()[0].defaultValue === '6.5' && count.textContent === '15'
+                    && adapter.getPaperIdentity() === first && adapter.getPostSubmitNotice().includes('已保存'),
+                    '回评确认后核对原站回显，评卷量保持不变');
+                const reviewTask = adapter.getGradingTaskIdentifier();
+                header.innerHTML = '<a id="btnMarkingMode">阅卷</a>';
+                assert(adapter.getTaskIdentifier() === taskId && adapter.getGradingTaskIdentifier() !== reviewTask
+                    && !!adapter.getPaperIdentity(), '初评和回评隔离，同题使用相同评分方案');
+                header.innerHTML = reviewControls;
+                secret.textContent = '0000000000000002';
+                assert(!adapter.getPaperIdentity(), '回评切卷不会读取仍显示的旧图');
+                await showImages(['c']);
+                window.aiGradingState.abortController = new AbortController();
+                assert((await adapter.gatherAnswerImages()).length === 1, '回评下一份答卷就绪');
+                outcome = 'rejected';
+                const cancellation = new AbortController();
+                setTimeout(() => cancellation.abort(), 250);
+                assert(adapter.fillScores([7]) && !await adapter.submitGrade({ confirmedByUser: true, signal: cancellation.signal })
+                    && !adapter.getPostSubmitNotice() && !await adapter.submitGrade()
+                    && submissions.length === 2 && !beginListeners.size && !endListeners.size,
+                    '回评只收到 HTTP 响应时不会宣告保存成功或重复提交');
+            } else {
+                confirmButton().click();
+                await waitFor(() => adapter.getPaperIdentity() && adapter.getPaperIdentity() !== first);
+                assert(submissions.length === 1 && submissions[0][0] === '6.5' && adapter.getPaperIdentity() !== first,
+                    '试改确认后保存一次并进入下一份');
+            }
         } else {
             const urls = await adapter.gatherAnswerImages();
             assert(urls.length === minors.length && urls.every(url => !url.endsWith('/d.png')), '读取主答卷，不采集缩略图');
@@ -171,7 +235,7 @@ async function waitFor(predicate) {
             document.AutoSubmitDelay = 0;
             const remark = document.querySelector('#upRemarkList');
             remark.innerHTML = '<div>回评列表</div>';
-            assert(adapter.isRegradeMode() && !await adapter.submitGrade(), '回评隔离');
+            assert(adapter.getGradingStartError().includes('打开要回评的答卷') && !await adapter.submitGrade(), '回评列表打开时暂停');
             remark.replaceChildren();
             assert(!await adapter.submitGrade({ isCurrent: () => false }) && !submissions.length, '旧卷守卫阻止提交');
             assert(await adapter.submitGrade(), '原站回执和评卷量同时确认保存');

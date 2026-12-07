@@ -243,7 +243,8 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
     const oldDialog = document.getElementById('auto-submit-dialog');
     if (oldDialog) destroySubmitDialog(oldDialog);
 
-    const mode = window.aiGradingState.gradingMode;
+    const needsConfirmation = runContext.adapter?.requiresGradingConfirmation?.() === true;
+    const mode = needsConfirmation ? 'trial' : window.aiGradingState.gradingMode;
     const scoringDetails = extraInfo?.scoringDetails || null;
     const dualEval = extraInfo?.dualEval || null;
     const rawScore = extraInfo?.rawScore || score;
@@ -942,7 +943,7 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
 
     // 确认提交主体（原 confirmSubmitFn；重入闩见下方包装）
     const diagnostic = typeof DiagnosticLog === 'undefined' ? undefined : DiagnosticLog;
-    const runConfirmSubmitOnce = async () => {
+    const runConfirmSubmitOnce = async (confirmedByUser) => {
         if (dialog.countdownTimer) clearInterval(dialog.countdownTimer);
         destroySubmitDialog(dialog);
 
@@ -974,6 +975,7 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
                 const attemptStarted = Date.now();
                 try {
                     accepted = await adapter.submitGrade({
+                        confirmedByUser,
                         signal: runContext.controller.signal,
                         isCurrent: () => {
                             try { requireGradingContextTarget(runContext); return true; } catch (_) { return false; }
@@ -1077,7 +1079,11 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
 
 
         if (submitted) {
-            if (adapter?.isGradingTaskComplete?.()) {
+            const postSubmitNotice = adapter?.getPostSubmitNotice?.();
+            if (postSubmitNotice) {
+                stopAutoGrading();
+                showToast(postSubmitNotice);
+            } else if (adapter?.isGradingTaskComplete?.()) {
                 stopAutoGrading();
                 showToast('当前题块阅卷已完成');
             } else if (window.aiGradingState.isRunning && !window.aiGradingState.isPaused) {
@@ -1177,12 +1183,13 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
     // submitGrade（双提交）。三入口统一经本闩：同一确认链只允许一次提交；
     // finally 释放覆盖全部早退/异常路径（#299 填分失败中止分支同样被闩住）。
     let confirmSubmitting = false;
-    const confirmSubmitFn = async () => {
+    const confirmSubmitFn = async (event) => {
+        if (needsConfirmation && event?.type !== 'click') return;
         if (confirmSubmitting || runContext.submissionStarted || dialog.gradingDisposed || !isGradingContextCurrent(runContext)) return;
         runContext.submissionStarted = true;
         confirmSubmitting = true;
         try {
-            return await runConfirmSubmitOnce();
+            return await runConfirmSubmitOnce(event?.type === 'click');
         } catch (error) {
             if (isGradingContextCurrent(runContext)) {
                 diagnostic?.grading('grading-paused', runContext, { reason: 'platform-submit-error' }, { error, persist: true });
