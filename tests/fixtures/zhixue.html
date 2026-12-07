@@ -94,6 +94,34 @@ document.getElementById('bnt_save').onclick=()=>effects.submits++;
   assert(continuation(taskId) && !continuation(taskId) && quotaClicks === 1 && otherClicks === 0, '命中已知弹窗时只点击一次继续多阅');
   popup.remove();
   a.saveQuotaContinuation(false);
+  const essayFrame = document.createElement('iframe');
+  document.body.append(essayFrame);
+  const submit = document.getElementById('bnt_save'), originalSubmit = submit.onclick;
+  const essay = popup.cloneNode(false);
+  essay.innerHTML = '<div class="el-message-box"><div class="el-message-box__title">提示框</div><div class="el-message-box__message"><p>该作文题得分:<span style="color:red">7</span>分,是否确认提交?</p></div><div class="el-message-box__btns"><button class="el-button">取消</button><button class="el-button el-button--primary">确认</button></div></div>';
+  const essayScore = essay.querySelector('p span'), essayConfirm = essay.querySelector('.el-button--primary');
+  let essayClicks = 0;
+  essayConfirm.onclick = () => { essayClicks++; essay.remove(); };
+  essay.querySelector('button').onclick = () => { otherClicks++; };
+  for (const [index, doc] of [document, essayFrame.contentDocument].entries()) {
+      essayScore.textContent = index === 0 ? '7' : '8.5';
+      submit.onclick = () => queueMicrotask(() => doc.body.append(essay));
+      assert(await a.submitGrade({isCurrent: () => true}) && essayClicks === index + 1 && !essay.isConnected,
+          '异步弹出的作文得分提示自动确认：' + (index === 0 ? '阅卷页' : '内嵌阅卷页'));
+  }
+  essayFrame.remove();
+  submit.onclick = () => queueMicrotask(() => document.body.append(essay));
+  essay.querySelector('p').textContent = '该答卷已被其他教师评阅，是否确认提交?';
+  assert(await a.submitGrade({isCurrent: () => true}) && essayClicks === 2 && essay.isConnected, '其他提交提示保留人工确认');
+  essay.querySelector('p').textContent = '该作文题得分:7分,是否确认提交?';
+  submit.onclick = () => {};
+  assert(await a.submitGrade({isCurrent: () => true}) && essayClicks === 2, '提交前已有的作文提示保留人工确认');
+  essay.remove();
+  const stopped = new AbortController();
+  submit.onclick = () => queueMicrotask(() => { document.body.append(essay); stopped.abort(); });
+  assert(!await a.submitGrade({signal: stopped.signal}) && essayClicks === 2 && otherClicks === 0, '暂停后保留作文提示供人工处理');
+  essay.remove();
+  submit.onclick = originalSubmit;
   const canvas=document.createElement('canvas');canvas.width=942;canvas.height=513;
   const ctx=canvas.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,942,513);
   ctx.fillStyle='black';ctx.fillText('30. answer A',20,30);const dataA=canvas.toDataURL('image/png');
