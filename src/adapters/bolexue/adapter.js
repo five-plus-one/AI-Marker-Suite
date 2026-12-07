@@ -1,0 +1,281 @@
+const BOLEXUE_ORIGIN = 'http://117.35.200.198:8090';
+const BOLEXUE_ROUTE = '/oms/checking/newmarking.aspx';
+const BOLEXUE_SCORE = '#upScore .scoreitem > input.score[type="text"]';
+const BOLEXUE_REGION = '#upMain [tagtype="QuestionRegion"]';
+
+const BolexueAdapter = {
+    id: 'bolexue',
+    name: '博乐学云阅卷系统',
+    urlPatterns: ['*://117.35.200.198/OMS/Checking/NewMarking.aspx*'],
+    useDetectedScoreStep: true,
+    prefillUnboundScoreInputs: true,
+    _attempted: new Set(),
+
+    shouldInitialize() {
+        return location.origin === BOLEXUE_ORIGIN && location.pathname.toLowerCase() === BOLEXUE_ROUTE;
+    },
+
+    isMarkingPage() {
+        return this.shouldInitialize() && !!document.querySelector('#form1 #btnMarkingMode')
+            && !!document.querySelector('#form1 #upMain') && !!document.querySelector('#form1 #upScore');
+    },
+
+    _page() { return typeof unsafeWindow === 'undefined' ? window : unsafeWindow; },
+
+    _requestManager() { return this._page().Sys?.WebForms?.PageRequestManager?.getInstance(); },
+
+    isRegradeMode() {
+        return [...document.querySelectorAll('#remarkPrompt, #upRemarkList > *')].some(MarkingPaper.visible);
+    },
+
+    getGradingStartError() {
+        if (!this.isMarkingPage()) return '';
+        if (this.isRegradeMode()) return '请返回博乐学的待阅答卷。';
+        if (this._page().document.AutoSubmitDelay > 0) {
+            return '请先关闭博乐学的自动阅卷，再开始批改。';
+        }
+        return '';
+    },
+
+    _questionKey(element) {
+        const major = element.getAttribute('majorquestionid');
+        const minor = element.getAttribute('minorquestionid');
+        return /^\d+$/.test(major ?? '') && /^\d+$/.test(minor ?? '') ? major + ':' + minor : '';
+    },
+
+    getScoreInputs() {
+        const elements = [...document.querySelectorAll(BOLEXUE_SCORE)].filter(MarkingPaper.visible);
+        const scores = elements.map((element, index) => {
+            const title = element.parentElement.querySelector('label')?.textContent.normalize('NFKC')
+                .match(/^\s*(\S+)\s*\(\s*(\d+(?:\.\d+)?)\s*分\s*\)\s*$/);
+            const label = title?.[1];
+            const maxScore = Number(element.getAttribute('standardscore'));
+            const roundStep = Number(element.getAttribute('scorestep'));
+            const key = this._questionKey(element);
+            if (!key || !label || maxScore !== Number(title[2]) || !(maxScore > 0)
+                || !(roundStep > 0 && roundStep <= maxScore) || element.disabled || element.readOnly) return null;
+            return { element, label, maxScore, roundStep, index, key };
+        });
+        if (scores.some(score => !score) || new Set(scores.map(score => score.key)).size !== scores.length
+            || new Set(scores.map(score => score.label)).size !== scores.length) return [];
+        return scores;
+    },
+
+    getTaskIdentifier() {
+        const scores = this.getScoreInputs();
+        if (!scores.length) return '';
+        // 以阅卷入口区分同题号的任务，评分方案绑定只储存摘要。
+        let digest = 14695981039346656037n;
+        for (const char of location.search) {
+            digest = BigInt.asUintN(64, (digest ^ BigInt(char.codePointAt(0))) * 1099511628211n);
+        }
+        return JSON.stringify(['bolexue', digest.toString(16), scores.map(({ key, label, maxScore, roundStep }) =>
+            [key, label, maxScore, roundStep])]);
+    },
+
+    getGradingTaskIdentifier() { return this.getTaskIdentifier(); },
+
+    getQuestionContext() {
+        const taskId = this.getTaskIdentifier();
+        return taskId ? nativeQuestionContext(this.getScoreInputs(), taskId) : null;
+    },
+
+    _count() {
+        const value = document.querySelector('#lblMarkingCount')?.textContent.trim() || '';
+        return /^\d+$/.test(value) && Number.isSafeInteger(Number(value)) ? Number(value) : null;
+    },
+
+    _secret() {
+        return document.querySelector('#lblSecretCode')?.textContent.trim().match(/^[0-9a-f]{8,}$/i)?.[0] || '';
+    },
+
+    _imageUrl(value) {
+        if (!value) return '';
+        try {
+            const url = new URL(value, location.href);
+            return url.origin === BOLEXUE_ORIGIN && !url.username && !url.password
+                && /^\/oms\/tempimage\/[^/]+\.(?:gif|png|jpe?g|webp)$/i.test(url.pathname) ? url.href : '';
+        } catch (_) { return ''; }
+    },
+
+    _paperSnapshot() {
+        if (!this.isMarkingPage() || this.getGradingStartError()
+            || this._requestManager()?.get_isInAsyncPostBack()) return { ready: false };
+        const scores = this.getScoreInputs();
+        const taskId = this.getTaskIdentifier();
+        const secret = this._secret();
+        const count = this._count();
+        if (!taskId || !secret || count === null) return { ready: false };
+
+        const regions = [...document.querySelectorAll(BOLEXUE_REGION)].filter(MarkingPaper.visible);
+        const images = [];
+        const keys = new Set(scores.map(score => score.key));
+        for (const region of regions) {
+            const key = this._questionKey(region);
+            const image = region.querySelector(':scope > img[alt="QuestionRegion"]');
+            const url = this._imageUrl(region.getAttribute('questionimageurl'));
+            if (!keys.has(key) || !url || !MarkingPaper.visible(image) || !image.complete || !image.naturalWidth
+                || !image.naturalHeight || this._imageUrl(image.currentSrc || image.src) !== url) return { ready: false };
+            images.push({ image, url, key });
+        }
+        if (!scores.every(score => images.some(image => image.key === score.key))) return { ready: false };
+
+        // 图片的刷新参数会变，图片文件与答卷的归属不能变。
+        const urls = images.map(image => image.url);
+        const imageKeys = MarkingPaper.imageKeys(urls);
+        if (imageKeys.length !== images.length) return { ready: false };
+        const identity = JSON.stringify([taskId, secret]);
+        this._imageOwners ??= new Map();
+        if (imageKeys.some(key => this._imageOwners.has(key) && this._imageOwners.get(key) !== identity)) {
+            return { ready: false };
+        }
+        imageKeys.forEach(key => this._imageOwners.set(key, identity));
+        return { ready: true, scores, taskId, secret, identity, count, images, urls, keys: imageKeys };
+    },
+
+    _samePaper(a, b) {
+        return a?.ready && b?.ready && a.identity === b.identity && a.count === b.count
+            && a.scores.length === b.scores.length && a.scores.every((score, index) => score.element === b.scores[index].element)
+            && a.images.length === b.images.length && a.images.every(({ image, url, key }, index) =>
+                image === b.images[index].image && url === b.images[index].url && key === b.images[index].key);
+    },
+
+    async detectMarkingPage() {
+        for (let check = 0; this.isMarkingPage() && check < 50; check++) {
+            if (this.getGradingStartError() || this._paperSnapshot().ready) return true;
+            await abortableGradingDelay(200);
+        }
+        return false;
+    },
+
+    getPaperIdentity() { return this._paperSnapshot().identity || ''; },
+    gatherAnswerImages() { return MarkingPaper.gather(this); },
+
+    async fetchImageAsBase64(url, signal) {
+        const paper = this._paperSnapshot();
+        const image = paper.images?.find(entry => entry.url === url)?.image;
+        if (signal?.aborted || !image || !this._samePaper(paper, this._gatheredPaperSnapshot)) {
+            throw new Error('请重新读取博乐学的当前答卷。');
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = image.naturalWidth;
+        canvas.height = image.naturalHeight;
+        canvas.getContext('2d').drawImage(image, 0, 0);
+        const encoded = canvas.toDataURL('image/png').split(',')[1];
+        if (!encoded) throw new Error('博乐学答卷图像未能读取，请重新加载。');
+        return encoded;
+    },
+
+    _shownTotal() {
+        return document.querySelector('#lblTotalScore')?.textContent.trim() ?? '';
+    },
+
+    _scoresMatch(paper, values) {
+        const total = this._shownTotal();
+        return total !== '' && Math.abs(Number(total) - values.reduce((sum, score) => sum + Number(score), 0)) < 1e-8
+            && paper.scores.every(({ element }, index) => element.value === values[index]);
+    },
+
+    fillScores(scores) {
+        const previous = this._filled;
+        const paper = this._paperSnapshot();
+        this.lastFillError = this.getGradingStartError() || '请核对博乐学当前答卷和可用分值。';
+        if (this._submitting || !this._samePaper(paper, this._gatheredPaperSnapshot)
+            || this._attempted.has(paper.identity) || !Array.isArray(scores) || scores.length !== paper.scores.length) return false;
+        if (paper.scores.some(({ element, maxScore, roundStep }, index) => {
+            const value = scores[index];
+            const units = value / roundStep;
+            return !Number.isFinite(value) || !/^\d{1,2}(?:\.\d{1,2})?$/.test(String(value))
+                || value < 0 || value > maxScore || Math.abs(units - Math.round(units)) > 1e-8
+                || (element.value !== '' && !(this._samePaper(paper, previous?.paper) && element.value === previous.values[index]));
+        }) || document.querySelector('#upMain [marktype="9"], #upMain [marktype="10"]')) return false;
+
+        const values = scores.map(String);
+        this._filled = null;
+        for (const { element, index } of paper.scores) {
+            element.value = values[index];
+            element.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+        if (!this._samePaper(paper, this._paperSnapshot()) || !this._scoresMatch(paper, values)) return false;
+        this._filled = { paper, values };
+        this.lastFillError = '';
+        return true;
+    },
+
+    async submitGrade(guard = {}) {
+        const filled = this._filled;
+        if (!filled || this._submitting) return false;
+        this._submitting = true;
+        this.lastSubmitError = '请在博乐学核对当前答卷的提交结果。';
+        const { paper, values } = filled;
+        const current = () => !guard.signal?.aborted && guard.isCurrent?.() !== false
+            && this._samePaper(paper, this._paperSnapshot()) && this._scoresMatch(paper, values);
+        let request = null;
+        let complete = false;
+        let successful = false;
+        const begin = (_sender, args) => {
+            if (args.get_postBackElement() === button) request = args.get_request();
+        };
+        const end = (_sender, args) => {
+            const response = args.get_response();
+            if (!request || request !== response?.get_webRequest()) return;
+            complete = true;
+            successful = !args.get_error() && response.get_responseAvailable()
+                && response.get_statusCode() >= 200 && response.get_statusCode() < 300;
+        };
+        let manager;
+        let button;
+        try {
+            await guard.verify?.();
+            manager = this._requestManager();
+            button = document.querySelector('#upSubmit input#btnSubmit[type="submit"]');
+            if (!manager || !current() || filled !== this._filled || this._attempted.has(paper.identity)
+                || !MarkingPaper.visible(button) || button.disabled || button.hasAttribute('autoClick')) return false;
+            manager.add_beginRequest(begin);
+            manager.add_endRequest(end);
+            this._attempted.add(paper.identity);
+            this._filled = this._saved = null;
+            button.click();
+            if (!request) return false;
+            for (let check = 0; check < 100 && !guard.signal?.aborted; check++) {
+                if (guard.isCurrentTask?.() === false || (complete && !successful)) return false;
+                if (complete && this._count() === paper.count + 1) {
+                    this._saved = paper;
+                    this.lastSubmitError = '';
+                    return true;
+                }
+                if (complete) return false;
+                await abortableGradingDelay(200, guard.signal);
+            }
+        } catch (_) {
+            return false;
+        } finally {
+            manager?.remove_beginRequest(begin);
+            manager?.remove_endRequest(end);
+            this._submitting = false;
+        }
+        return false;
+    },
+
+    async waitForNextPaper(_oldUrl, { paperId, taskId, signal } = {}) {
+        const saved = this._saved;
+        if (!saved || (paperId && saved.identity !== paperId) || (taskId && saved.taskId !== taskId)) return false;
+        let candidate = null;
+        try {
+            for (let check = 0; check < 125 && !signal?.aborted; check++) {
+                const activeTask = this.getTaskIdentifier();
+                if ((activeTask && activeTask !== saved.taskId) || this.getGradingStartError()) return false;
+                const paper = this._paperSnapshot();
+                const ready = paper.ready && paper.secret !== saved.secret && paper.count === saved.count + 1
+                    && paper.scores.every(({ element }) => element.value === '')
+                    && !paper.keys.some(key => saved.keys.includes(key));
+                if (ready && this._samePaper(paper, candidate)) return true;
+                candidate = ready ? paper : null;
+                await abortableGradingDelay(200, signal);
+            }
+        } catch (_) {}
+        return false;
+    }
+};
+
+if (BolexueAdapter.shouldInitialize()) window.__AI_MARKER_ADAPTER__ = BolexueAdapter;
