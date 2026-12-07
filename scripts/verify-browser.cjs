@@ -64,7 +64,7 @@ async function connect(url) {
             'ameqp-multi', 'ameqp-fill-palette', 'ameqp-fill-keyboard', 'ameqp-unknown', 'ameqp-prefixed', 'ameqp-query', 'ameqp-unknown-multi', 'ameqp-mixed', 'qiguang-zhenxue-deployment',
             'qiguang-zhenxue-late', 'qiguang-zhenxue-module-negative',
             'jzsmartedu-ready', 'jzsmartedu-scoreboard', 'jzsmartedu-late', 'jzsmartedu-spa', 'jzsmartedu-foreign-route',
-            'dongni-scoreboard', 'dongni-keyboard', 'dongni-spa', 'dongni-foreign-route', 'dameijia', 'kaow', 'txdat', 'txdat-trial', 'bolexue', 'bolexue-multi', 'bolexue-trial',
+            'dongni-scoreboard', 'dongni-keyboard', 'dongni-spa', 'dongni-foreign-route', 'dameijia', 'kaow', 'txdat', 'txdat-trial', 'bolexue', 'bolexue-multi', 'bolexue-trial', 'bolexue-review',
             'jiukexing-ready', 'jiukexing-multi', 'jiukexing-late', 'jiukexing-spa', 'zhixue', 'zhixue-homework',
             'zhixue-continuity-exam', 'zhixue-continuity-homework', 'zhixue-multi-paper', 'zhixue-multi-paper-container', 'haofenshu', 'yuandingbang',
             'hanhan', 'xinjiaoyu', 'wzedu-ready', 'wzedu-keyboard', 'wzedu-late', 'wzedu-spa', 'wzedu-bound', 'wzedu-review', 'youfen-ready', 'xiaoleyouyue-ready', 'xiaoleyouyue-multi', 'xiaoleyouyue-late', 'xiaoxianai-ready', 'xiaoxianai-late', 'xiaoxianai-spa', 'xiaoxianai-exam', 'huixue-ready', 'huixue-late', 'huixue-spa', 'huizhou-ready', 'huizhou-late', 'huizhou-spa', 'xiangshangxue-ready', 'xiangshangxue-multi', 'xiangshangxue-late']
@@ -371,7 +371,7 @@ async function connect(url) {
             const dameijia = fixture === 'dameijia';
             const kaow = fixture === 'kaow';
             const txdat = ['txdat', 'txdat-trial'].includes(fixture);
-            const bolexue = ['bolexue', 'bolexue-multi', 'bolexue-trial'].includes(fixture);
+            const bolexue = ['bolexue', 'bolexue-multi', 'bolexue-trial', 'bolexue-review'].includes(fixture);
             const jiukexing = fixture.startsWith('jiukexing-');
             const haofenshu = fixture === 'haofenshu';
             const yuandingbang = fixture === 'yuandingbang';
@@ -415,7 +415,8 @@ async function connect(url) {
                 if (kaow) url = 'https://www.kaow.cn/read/read-normal/demo/?divId=19&run=' + runId;
                 if (txdat) url = 'https://www.txdat.net/read/read?run=' + runId + '&trial=' + (fixture === 'txdat-trial' ? '1' : '0');
                 if (bolexue) url = 'http://117.35.200.198:8090/OMS/Checking/NewMarking.aspx?run=' + runId
-                    + '&multi=' + (fixture === 'bolexue-multi' ? '1' : '0') + '&trial=' + (fixture === 'bolexue-trial' ? '1' : '0');
+                    + '&multi=' + (fixture === 'bolexue-multi' ? '1' : '0') + '&trial=' + (fixture === 'bolexue-trial' ? '1' : '0')
+                    + '&review=' + (fixture === 'bolexue-review' ? '1' : '0');
                 if (jzsmartedu) {
                     const jzMode = fixture.slice(11);
                     const route = jzMode === 'spa' ? '/home' : jzMode === 'foreign-route' ? '/v2/read-paper/question-block' : '/v2/read-paper';
