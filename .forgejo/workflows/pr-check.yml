@@ -61,7 +61,7 @@ jobs:
   result:
     needs: check
     if: ${{ always() }}
-    runs-on: linux-amd64
+    runs-on: aimarker-delivery-linux-amd64
     container:
       image: aimarker-ci:20261115
     steps:

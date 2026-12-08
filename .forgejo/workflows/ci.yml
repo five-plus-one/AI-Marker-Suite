@@ -48,7 +48,7 @@ jobs:
   deploy:
     needs: build
     if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/preview' || github.ref == 'refs/heads/stable') }}
-    runs-on: linux-amd64
+    runs-on: aimarker-delivery-linux-amd64
     container:
       image: aimarker-ci:20261115
     steps:
