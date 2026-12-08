@@ -1,6 +1,6 @@
 # 内部构建与发布
 
-工作流使用 `linux-amd64` runner 和本地镜像 `aimarker-ci:20261115`，容器不挂载宿主 Docker socket。Actions 依赖固定到已验收的 Forgejo commit。
+全量构建使用 `linux-amd64` 的两个并发槽位。OTA 交付、Forgejo Release 发布、PR 状态回写和临时交付回收使用仓库专用的 `aimarker-delivery-linux-amd64` 单并发槽位。两个 runner 使用本地镜像 `aimarker-ci:20261115`，容器不挂载宿主 Docker socket。Actions 依赖固定到已验收的 Forgejo commit。
 
 | 入口 | 验证与产物 | 发布 |
 | --- | --- | --- |
