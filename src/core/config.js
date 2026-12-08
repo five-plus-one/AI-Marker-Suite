@@ -3,7 +3,7 @@
 
 const SCRIPT_CONFIG = {
     /** 当前脚本版本号，修改此处即可同步更新所有引用 */
-    VERSION: '1.21.43.25',
+    VERSION: '1.21.43.26',
 
     /** 轻量级更新检查 UL（优先使用，~1KB）—— stable 渠道默认值 */
     MANIFEST_URL: 'https://auto-update.aimarking.five-plus-one.com/ota/manifest.json',
@@ -46,6 +46,9 @@ const SCRIPT_CONFIG = {
      * 运行时从远端 manifest.json 加载，此处作为构建时的数据源
      */
     CHANGELOG: {
+        '1.21.43.26': [
+            '【修复】支持光大阅卷新入口，进入阅卷页后可打开批改助手。',
+        ],
         '1.21.43.25': [
             '【修复】智学网作文批改提交分数时，助手会自动确认原站的作文得分提示。',
         ],

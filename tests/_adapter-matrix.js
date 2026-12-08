@@ -201,6 +201,9 @@ function loadOne(sb, dir, opts = {}) {
     if (dir === 'dongni' || dir === 'jzsmartedu') {
         runFile(sb, 'src/adapters/dongni/read-paper.js', opts.mutations, errors);
     }
+    if (dir === 'guangda-2') {
+        runFile(sb, 'src/adapters/guangda/selectors.js', opts.mutations, errors);
+    }
     const selRel = 'src/adapters/' + dir + '/selectors.js';
     if (fs.existsSync(path.join(ROOT, selRel))) runFile(sb, selRel, opts.mutations, errors);
     runFile(sb, 'src/adapters/' + dir + '/adapter.js', opts.mutations, errors);
@@ -266,13 +269,15 @@ const ADAPTERS = [
     { dir: 'guangda', id: 'guangda', name: '光大阅卷',
       own: { host: 'pj.yixx.cn', path: '/' },
       near: [{ label: '近似域名 yixx.cn', form: { host: 'yixx.cn', path: '/' } },
+             { label: '近似域名 gdyj.yixx.cn.example.com', form: { host: 'gdyj.yixx.cn.example.com', path: '/njs_44605/', hash: '#/painter' } },
              { label: '串台对：gz2.yixx.cn 归 guangda-2', form: { host: 'gz2.yixx.cn', path: '/', dom: {} } }] },
     { dir: 'guangda-2', id: 'guangda-2', name: '光大阅卷',
       // X02 修（R4 ≥2 特征线）：LI.f-csp 须叠加答题卡 canvas（#0 tainted 排除）或 .dfBox .scores li 给分容器
       own: { host: 'gz2.yixx.cn', path: '/', hash: '#/painter', dom: { 'LI.f-csp': 1, 'canvas:not([id="0"])': 1 } },
       near: [{ label: '缺 LI.f-csp 特征不得注册（canvas 单特征）', form: { host: 'gz2.yixx.cn', path: '/', hash: '#/painter', dom: { 'canvas:not([id="0"])': 1 } } },
              { label: '单类名 LI.f-csp 不得注册（X02 修：≥2 特征线）', form: { host: 'gz2.yixx.cn', path: '/', hash: '#/painter', dom: { 'LI.f-csp': 1 } } },
-             { label: '串台对：pj.yixx.cn 归 guangda（显式排除，双特征齐备也不认）', form: { host: 'pj.yixx.cn', path: '/', dom: { 'LI.f-csp': 1, 'canvas:not([id="0"])': 1 } } }] },
+             { label: '串台对：pj.yixx.cn 归 guangda（显式排除，双特征齐备也不认）', form: { host: 'pj.yixx.cn', path: '/', dom: { 'LI.f-csp': 1, 'canvas:not([id="0"])': 1 } } },
+             { label: 'gdyj.yixx.cn 阅卷页由 guangda 接管', form: { host: 'gdyj.yixx.cn', path: '/njs_44605/', hash: '#/painter', dom: { 'LI.f-csp': 1, 'canvas:not([id="0"])': 1 } } }] },
     { dir: 'yunyuejuan', id: 'yunyuejuan', name: '云阅卷',
       // 附 A.4 修复后：/Marking/ 路径 + 独立提交按钮 + 小题表格三锚（裸 /Marking/ 判定已废除）
       own: { host: '10.1.1.8', path: '/Marking/NormalReadPaper', dom: { 'button.btn-standard-pri.phr15': 1, 'button.btn-standard-pri': 1, 'tbody.xtlist': 1 } },
