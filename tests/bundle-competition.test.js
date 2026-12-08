@@ -15,6 +15,7 @@ const NEAR_BUNDLE_OWNER = {
     '考网路径由海云智评部署接管': 'haiyun',
     '串台对：yj5.7net.cc 归 qitian-new': 'qitian-new',
     '串台对：pj.yixx.cn 归 guangda（显式排除，双特征齐备也不认）': 'guangda',
+    'gdyj.yixx.cn 阅卷页由 guangda 接管': 'guangda',
     '串台对：jxp.jkxjxw.com 归九科星(作业)': 'jiukexing-homework',
     '串台对：ruiya.onlyets.com 归睿芽（精确租户匹配）': 'ruiya',
     '串台对：yuejuan.com 归正确阅卷': 'yuejuan',
