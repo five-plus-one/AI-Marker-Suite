@@ -235,7 +235,7 @@ const Guangda2Adapter = {
 
     shouldInitialize() {
         // 排除 guangda 适配器已处理的域名
-        if (window.location.hostname.includes('pj.yixx.cn')) return false;
+        if (GUANGDA_HOSTS.includes(window.location.hostname)) return false;
 
         // V2 特征检测：LI.f-csp 分数选项
         if (_isGuangdaV2()) {
