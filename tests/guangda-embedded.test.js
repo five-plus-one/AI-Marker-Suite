@@ -2,9 +2,10 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { makeStub, loadOne } = require('./_adapter-matrix.js');
 
-function fixture() {
-    const sb = makeStub({ host: 'pj.yixx.cn', path: '/njs_3025/iframe' });
-    sb.location.origin = 'https://pj.yixx.cn';
+function fixture(host = 'pj.yixx.cn') {
+    const origin = `https://${host}`;
+    const sb = makeStub({ host, path: '/njs_3025/iframe' });
+    sb.location.origin = origin;
     sb.getComputedStyle = () => ({ display: 'block', visibility: 'visible' });
     sb.setTimeout = fn => setTimeout(fn, 0);
     sb.setInterval = fn => setInterval(fn, 1);
@@ -32,8 +33,8 @@ function fixture() {
         }
     })) };
     const doc = {
-        URL: 'https://pj.yixx.cn/njs_2002/pc',
-        location: new URL('https://pj.yixx.cn/njs_2002/pc#/painter'),
+        URL: `${origin}/njs_2002/pc`,
+        location: new URL(`${origin}/njs_2002/pc#/painter`),
         querySelector: () => ({ closest: () => ({ __vue__: board }) }),
         querySelectorAll(selector) {
             return { '.score-type.active-type': [activeMode], '.score.big-score': [group], '.jl label': [paperLabel] }[selector] || [];
@@ -75,6 +76,13 @@ function fixture() {
         writes: () => writes, saves: () => saves, clicks: () => clicks,
         withConfirm: value => { withConfirm = value; }, receipt: value => { receipt = value; } };
 }
+
+test('gdyj.yixx.cn 的内嵌阅卷入口使用同源页面', () => {
+    const { adapter, frame } = fixture('gdyj.yixx.cn');
+    assert.equal(adapter.isMarkingPage(), true);
+    frame.contentWindow.location = new URL('https://pj.yixx.cn/njs_2002/pc#/painter');
+    assert.equal(adapter.isMarkingPage(), false);
+});
 
 test('同源内嵌阅卷读取当前小题、最大分和全部图像，跳过留在页面的旧图', async () => {
     const f = fixture(), a = f.adapter;
