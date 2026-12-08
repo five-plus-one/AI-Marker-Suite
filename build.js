@@ -223,6 +223,7 @@ const BUILD_CONFIGS = [
                 '*://haoyuejuan.com/*',
                 '*://*.yunyuejuan.net/*',
                 '*://pj.yixx.cn/*',
+                '*://gdyj.yixx.cn/*',
                 '*://aisusheng.runjian.com/*',
                 '*://*/Marking/*',
                 'https://yunyuejuan.zhengrui-edu.com/MarkingOss/NormalReadOssPaper*',
