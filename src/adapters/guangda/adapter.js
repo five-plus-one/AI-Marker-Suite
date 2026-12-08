@@ -1,5 +1,4 @@
 // ========== 光大阅卷适配器 ==========
-// 支持多种部署地址：pj.yixx.cn、IP:端口 等
 
 // 图片池：密号(mh) → 图片URL 的映射
 // getDdb API 返回多份试卷，每份有 mh 和 imageData.vUrl
@@ -56,13 +55,11 @@ let _guangdaImagePool = {};
 const GuangdaAdapter = {
     name: '光大阅卷',
     id: 'guangda',
-    urlPatterns: ['*://pj.yixx.cn/*'],
+    urlPatterns: GUANGDA_URL_PATTERNS,
     iconUrl: 'https://pj.yixx.cn/njs_2006/images/yuejuan.ico',
 
     shouldInitialize() {
-        // 仅匹配 pj.yixx.cn 域名
-        // IP:端口 部署由 guangda-2 适配器处理
-        return window.location.hostname.includes('pj.yixx.cn');
+        return GUANGDA_HOSTS.includes(window.location.hostname);
     },
 
     // 快速页面检查（不等待 DOM），用于 URL 变化监听器
@@ -596,13 +593,13 @@ const GuangdaAdapter = {
 const GuangdaEmbeddedAdapter = {
     name: '光大阅卷',
     id: 'guangda',
-    urlPatterns: ['*://pj.yixx.cn/*'],
+    urlPatterns: GUANGDA_URL_PATTERNS,
     iconUrl: 'https://pj.yixx.cn/njs_2006/images/yuejuan.ico',
     useDetectedScoreStep: true,
     prefillUnboundScoreInputs: true,
 
     shouldInitialize() {
-        return window.location.hostname === 'pj.yixx.cn' && /^\/njs_\d+\/iframe\/?$/.test(window.location.pathname);
+        return GUANGDA_HOSTS.includes(window.location.hostname) && /^\/njs_\d+\/iframe\/?$/.test(window.location.pathname);
     },
 
     _view() {
