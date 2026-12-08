@@ -1,5 +1,8 @@
 // ========== 光大阅卷 DOM 选择器常量 ==========
-// pj.yixx.cn — Vue 2 + Canvas 渲染
+// Vue 2 + Canvas 渲染
+
+const GUANGDA_HOSTS = ['pj.yixx.cn', 'gdyj.yixx.cn'];
+const GUANGDA_URL_PATTERNS = GUANGDA_HOSTS.map(host => `*://${host}/*`);
 
 const GUANGDA_SELECTORS = {
     // 答题卡 Canvas（在 #painter 区域内）
