@@ -71,6 +71,13 @@ window.GM_xmlhttpRequest=options=>{
    nav('grading');
    const grading=id('quick-model-for-grading'), ai=id('quick-model-for-ai');
    await until(()=>get(grading,'mimo-v2.6-flash'),'在线模型未显示');
+   const toggle = grading.querySelector('.quick-model-toggle');
+   assert(toggle.getAttribute('aria-expanded')==='false' && toggle.textContent.includes('阅卷极速版 1x') &&
+       !get(grading,'aimarker-fast').offsetHeight,'批改页默认折叠，在标题显示已选模型和倍率');
+   assert(id('answer-preview').getBoundingClientRect().top < innerHeight &&
+       id('rubric-preview').getBoundingClientRect().top < innerHeight, '折叠时参考答案和评分标准保留在首屏');
+   await capture('grading-models-collapsed');
+   toggle.click();
    assert(get(grading,'aimarker-fast').textContent.includes('1x')&&get(grading,'aimarker-fast').textContent.includes('推荐'),'普通模式推荐极速版且显示 1x');
    id('mode-trial').click();
    assert(get(grading,'aimarker-pro').textContent.includes('推荐'),'切换试改模式后推荐进阶模型');
@@ -95,6 +102,12 @@ window.GM_xmlhttpRequest=options=>{
    assert(get(grading,'aimarker-pro').textContent.includes('推荐'),'仲裁角色有独立推荐');
    get(grading,'mimo-v2.6-pro').click();
    assert(PresetManager.getGradingWorkflow().dualEval.arbitration.model==='mimo-v2.6-pro'&&PresetManager.getGradingWorkflow().dualEval.secondary.model==='qwen3.8-max','仲裁模型可单独选择');
+   const selectedRole = grading.querySelector('.quick-model-role[aria-pressed="true"]');
+   assert(selectedRole?.textContent==='仲裁模型' && getComputedStyle(selectedRole).backgroundColor==='rgb(23, 32, 51)' &&
+       getComputedStyle(selectedRole).color==='rgb(255, 255, 255)' &&
+       !grading.querySelector('.quick-model-roles').contains(grading.querySelector('.quick-model-edit')),
+       '仲裁角色有清晰深色选中态，编辑按钮位于角色区外');
+   grading.querySelector('.quick-model-header').scrollIntoView({block:'start'});
    await capture('arbitration-models');
    grading.querySelector('[data-quick-model-focus=secondary]').click();
    directory={...directory,revision:2,models:directory.models.filter(m=>m.id!=='qwen3.8-max'),recommendations:{...directory.recommendations,dualSecondary:'deepseek-flash'}};
@@ -108,6 +121,9 @@ window.GM_xmlhttpRequest=options=>{
    balanceResponse.balance=0;id('marker-wallet').querySelector('[data-marker-wallet-refresh]').click();
    await until(()=>id('marker-wallet').querySelector('[data-marker-wallet-value]').textContent.includes('0.00'),'刷新未更新零余额');
    id('marker-wallet').scrollIntoView({block:'start'});
+   const walletBounds=id('marker-wallet').getBoundingClientRect();
+   assert(walletBounds.top>=0 && walletBounds.bottom<=innerHeight &&
+     id('marker-wallet').textContent.includes('5plus1API 余额'),'余额卡含服务名称，完整显示在可视区');
    await capture('ai-quick-models-and-wallet');
    walletStatus=502;id('marker-wallet').querySelector('[data-marker-wallet-refresh]').click();
    await until(()=>id('marker-wallet').querySelector('[data-marker-wallet-value]').textContent.includes('稍后刷新'),'异常未温和降级');

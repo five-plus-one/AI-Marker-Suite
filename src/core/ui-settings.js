@@ -323,23 +323,50 @@ function createSettingsPanel(options) {
                 color-scheme: light only; color: #172033; background: #fff; border: 1px solid #dce3ed;
                 border-radius: 12px; padding: 14px; display: grid; gap: 10px; min-width: 0;
             }
-            #ai-grading-settings .quick-model-panel h4, #ai-grading-settings .quick-model-panel p { margin: 0; }
-            #ai-grading-settings .quick-model-panel h4 { font-size: 15px; }
-            #ai-grading-settings .quick-model-options { display: grid; gap: 6px; }
-            #ai-grading-settings .quick-model-roles { display: flex; flex-wrap: wrap; gap: 8px; }
+            #ai-grading-settings .quick-model-panel p { margin: 0; }
+            #ai-grading-settings .quick-model-header { display: flex; align-items: center; gap: 4px 10px; min-width: 0; }
+            #ai-grading-settings .quick-model-toggle {
+                flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center;
+                gap: 2px 8px; min-width: 0; text-align: start; background: transparent; color: #172033;
+                border: 0; border-radius: 6px; padding: 2px 4px;
+            }
+            #ai-grading-settings .quick-model-toggle strong { font-size: 15px; }
+            #ai-grading-settings .quick-model-current {
+                grid-column: 1; grid-row: 2; font-size: 12px; color: #425670; overflow-wrap: anywhere;
+            }
+            #ai-grading-settings .quick-model-arrow {
+                grid-column: 2; grid-row: 1 / span 2; width: 7px; height: 7px; margin-inline-end: 3px;
+                border: solid #425670; border-width: 0 2px 2px 0; transform: rotate(45deg);
+            }
+            #ai-grading-settings .quick-model-toggle[aria-expanded="true"] .quick-model-arrow { transform: rotate(225deg); }
+            #ai-grading-settings .quick-model-body { display: grid; gap: 8px; }
+            #ai-grading-settings .quick-model-body[hidden] { display: none !important; }
+            #ai-grading-settings .quick-model-options { display: grid; gap: 4px; }
+            #ai-grading-settings .quick-model-roles {
+                display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; padding: 4px;
+                background: #f0f3f7; border: 1px solid #dce3ed; border-radius: 8px;
+            }
+            #ai-grading-settings .quick-model-panel .quick-model-role {
+                padding: 4px 3px; background: transparent; color: #425670; border: 0; border-radius: 6px; font-size: 13px;
+            }
+            #ai-grading-settings .quick-model-panel .quick-model-role[aria-pressed="true"] {
+                background: #172033 !important; color: #fff !important; font-weight: 700;
+            }
+            #ai-grading-settings .quick-model-panel .quick-model-edit {
+                flex: 0 0 auto; border: 0; padding: 0 4px; background: transparent; color: #2166ad !important; font-size: 12px;
+            }
             #ai-grading-settings .quick-model-panel button { min-height: 44px; font: inherit; cursor: pointer; }
             #ai-grading-settings .quick-model-panel button:focus-visible { outline: 2px solid #2166ad; outline-offset: 2px; }
             #ai-grading-settings .quick-model-option {
                 display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 8px; align-items: center;
                 width: 100%; text-align: start; border: 1px solid #dce3ed; border-radius: 9px;
-                padding: 8px 10px; color: #172033; background: #fff; overflow-wrap: anywhere;
+                padding: 5px 9px; color: #172033; background: #fff; overflow-wrap: anywhere;
             }
             #ai-grading-settings .quick-model-option:hover { background: #f3f6fa; }
             #ai-grading-settings .quick-model-option[aria-pressed="true"] { border-color: #2166ad; background: #edf5ff; }
             #ai-grading-settings .quick-model-tags { display: flex; flex-wrap: wrap; justify-content: end; gap: 3px; }
             #ai-grading-settings .quick-model-tags span { color: #234368; background: #e9f1fa; border-radius: 5px; font-size: 12px; padding: 2px 5px; }
             #ai-grading-settings .quick-model-option .marker-setting-note { grid-column: 1 / -1; }
-            #ai-grading-settings .quick-model-panel [aria-pressed="true"].preset-btn { background: #e9f1fa; color: #174a7b; }
             #ai-grading-settings .quick-model-fallback { color: #744c16; font-size: 12px; }
             #ai-grading-settings .answer-check-options { margin: 8px 0 0 12px; padding-inline-start: 12px; border-inline-start: 1px solid #dce3ed; }
             #ai-grading-settings .answer-check-options[hidden] { display: none !important; }
@@ -2993,7 +3020,7 @@ function renderWorkflowDropdown() {
 
 function markerWalletMarkup(location) {
     return '<div class="marker-wallet-line" id="marker-wallet' + (location === 'grading' ? '-grading' : '') + '" hidden>' +
-        '<span><strong>余额</strong> <output role="status" data-marker-wallet-value></output></span>' +
+        '<span><strong>5plus1API 余额</strong> <output role="status" data-marker-wallet-value></output></span>' +
         '<span class="marker-wallet-actions"><button type="button" class="preset-btn" data-marker-wallet-refresh>刷新</button>' +
         '<a class="preset-btn marker-balance-link" data-marker-wallet-recharge target="_blank" rel="noopener noreferrer">充值</a></span></div>';
 }
@@ -3060,7 +3087,8 @@ function bindMarkerWalletSettings(panel) {
 function bindQuickModelSettings(panel) {
     const views = [...panel.querySelectorAll('.quick-model-panel')];
     let role = 'primary', timer, observedRequest;
-    const heading = value => Object.assign(document.createElement('h4'), { textContent: value });
+    const opened = new Set(views.filter(view => view.id === 'quick-model-for-ai'));
+    const roles = { primary: '主模型', secondary: '副模型', arbitration: '仲裁模型' };
     const label = (value, className = 'marker-setting-note') =>
         Object.assign(document.createElement('p'), { textContent: value, className });
     const button = (value, action) => {
@@ -3081,33 +3109,68 @@ function bindQuickModelSettings(panel) {
         for (const view of views) {
             const oldFocus = document.activeElement;
             const focusKey = view.contains(oldFocus) ? oldFocus.dataset.quickModelFocus : null;
-            view.replaceChildren(heading('快捷切换模型'));
+            const header = document.createElement('div');
+            header.className = 'quick-model-header';
+            const toggle = button('', () => {
+                if (opened.has(view)) opened.delete(view);
+                else opened.add(view);
+                paint();
+            });
+            toggle.className = 'quick-model-toggle';
+            toggle.dataset.quickModelFocus = 'expand';
+            toggle.setAttribute('aria-expanded', String(opened.has(view)));
+            toggle.setAttribute('aria-controls', view.id + '-options');
+            const title = Object.assign(document.createElement('strong'), { textContent: '快捷切换模型' });
+            const arrow = document.createElement('span');
+            arrow.className = 'quick-model-arrow';
+            arrow.setAttribute('aria-hidden', 'true');
+            toggle.append(title, arrow);
+            if (choice?.model?.model && !draftPending) {
+                const currentModel = choice.models.find(model => model.id === choice.model.model);
+                const text = [reviewing ? '当前' + roles[activeRole] : '当前', currentModel?.name || choice.model.model,
+                    currentModel?.multiplierLabel].filter(Boolean).join(' ');
+                const current = Object.assign(document.createElement('span'), { className: 'quick-model-current', textContent: text });
+                toggle.append(current);
+            }
+            header.append(toggle);
+            if (workflow && (reviewing || !workflow.isBuiltin)) {
+                const edit = button('编辑工作流', handleEditWorkflow);
+                edit.className = 'quick-model-edit';
+                edit.dataset.quickModelFocus = 'edit';
+                header.append(edit);
+            }
+            const body = document.createElement('div');
+            body.id = view.id + '-options';
+            body.className = 'quick-model-body';
+            body.hidden = !opened.has(view);
+            view.replaceChildren(header, body);
+            if (focusKey === 'expand') toggle.focus({ preventScroll: true });
             if (!choice?.models.length || draftPending) {
-                view.append(label(draftPending ? '保存工作流后，可为当前方案选择模型。' : '请先在 AI 设置中选择工作流和模型。'));
+                body.append(label(draftPending ? '保存工作流后，可为当前方案选择模型。' : '请先在 AI 设置中选择工作流和模型。'));
                 continue;
             }
-            if (reviewing || !workflow.isBuiltin) {
-                const roles = document.createElement('div');
-                roles.className = 'quick-model-roles';
-                if (reviewing) {
-                    for (const [name, text] of [['primary', '主模型'], ['secondary', '副模型'], ['arbitration', '仲裁模型']]) {
-                        const tab = button(text, () => { role = name; paint(); });
-                        if (name === 'arbitration') tab.dataset.fpTooltip = '达到工作流的分差条件时使用';
-                        tab.dataset.quickModelFocus = name;
-                        tab.setAttribute('aria-pressed', String(activeRole === name));
-                        roles.append(tab);
-                    }
+            if (reviewing) {
+                const roleGroup = document.createElement('div');
+                roleGroup.className = 'quick-model-roles';
+                roleGroup.setAttribute('role', 'group');
+                roleGroup.setAttribute('aria-label', '模型角色');
+                for (const [name, text] of Object.entries(roles)) {
+                    const tab = button(text, () => { role = name; paint(); });
+                    tab.className = 'quick-model-role';
+                    if (name === 'arbitration') tab.dataset.fpTooltip = '达到工作流的分差条件时使用';
+                    tab.dataset.quickModelFocus = name;
+                    tab.setAttribute('aria-pressed', String(activeRole === name));
+                    roleGroup.append(tab);
                 }
-                roles.append(button('编辑工作流', handleEditWorkflow));
-                view.append(roles);
+                body.append(roleGroup);
             }
             if (choice.fallback) {
                 const notice = label(choice.catalog.revision ? '原选模型已下架，已自动切换为当前推荐模型。' :
                     '暂时无法读取原选模型，已使用离线应急模型。', 'quick-model-fallback');
                 notice.setAttribute('role', 'status');
-                view.append(notice);
+                body.append(notice);
             }
-            if (!choice.official) view.append(label(choice.original.provider));
+            if (!choice.official) body.append(label(choice.original.provider));
             const options = document.createElement('div');
             options.className = 'quick-model-options';
             for (const model of choice.models) {
@@ -3142,8 +3205,8 @@ function bindQuickModelSettings(panel) {
                 }));
                 options.append(item);
             }
-            view.append(options);
-            if (choice.catalog?.multiplierNote) view.append(label(choice.catalog.multiplierNote));
+            body.append(options);
+            if (choice.catalog?.multiplierNote) body.append(label(choice.catalog.multiplierNote));
             if (focusKey) [...view.querySelectorAll('[data-quick-model-focus]')]
                 .find(node => node.dataset.quickModelFocus === focusKey)?.focus({ preventScroll: true });
         }
