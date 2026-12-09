@@ -305,8 +305,8 @@ if (spa) {
         }
         await until(() => document.querySelector('.ai-grade-btn') && grid.querySelector('img')?.naturalWidth, '批改入口未显示');
         assert(window.__AI_MARKER_ADAPTER__.id === 'dongni' && grid.children.length === 15, '识别同屏十五张答卷');
-        document.querySelector('.ai-settings-btn').click();
-        await until(() => document.querySelector('#btn-detect-inputs'), '分数设置未显示');
+        const settings = document.getElementById('ai-grading-settings');
+        await until(() => settings?.classList.contains('open') && action('btn-detect-inputs'), '分数设置未显示');
         document.querySelector('.settings-nav-item[data-page="grading"]').click();
         assert(!JSON.parse(storage['ai-grading-presets']).list['默写验收'].scoring.maxScore, '从空白评分方案开始');
         assert(document.querySelector('#scoring-units-list .su-max-score').value === '1', '未绑定方案自动预填题块满分');
@@ -315,7 +315,7 @@ if (spa) {
         assert(document.querySelector('#scoring-units-list .su-max-score').value === '1', '读取当前题满分 1');
         assert(document.querySelector('#btn-detect-inputs').textContent === '读取当前题分值', '给分设置使用平台文案');
         document.getElementById('save-config-btn').click();
-        await until(() => !window.aiGradingState.hasUnsavedChanges, '评分方案未保存');
+        await until(() => !window.aiGradingState.hasUnsavedChanges && !settings.classList.contains('open'), '评分方案未保存或设置未关闭');
         if (retry) {
             window.aiGradingState.autoRefreshOn403 = true;
             sessionStorage.setItem('ai-multi-paper-pending:' + window.__AI_MARKER_ADAPTER__.getTaskIdentifier(), '1');

@@ -6,6 +6,11 @@ on:
     branches: [dev, preview, stable]
     types: [opened, synchronize, reopened, edited]
   workflow_dispatch:
+    inputs:
+      full_browser:
+        description: Run the full browser acceptance matrix
+        type: boolean
+        default: true
 concurrency:
   group: marker-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -18,18 +23,28 @@ jobs:
     container:
       image: aimarker-ci:20261115
     steps:
-      - name: Checkout trusted CI tools
+      - name: Checkout trusted source
+        if: ${{ github.event_name != 'pull_request' }}
         uses: https://data.forgejo.org/actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
-          ref: ${{ github.event.pull_request.base.sha || github.sha }}
-          path: tools
+          ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
+      - name: Checkout trusted PR tools
+        if: ${{ github.event_name == 'pull_request' }}
+        uses: https://data.forgejo.org/actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: tools
+          fetch-depth: 1
+          persist-credentials: false
       - name: Preserve trusted CI tools
-        run: node tools/scripts/ci/bootstrap.cjs prepare tools
+        run: node "$CI_CHECKOUT_PATH/scripts/ci/bootstrap.cjs" prepare "$CI_CHECKOUT_PATH"
         env:
+          CI_CHECKOUT_PATH: ${{ github.event_name == 'pull_request' && 'tools' || '.' }}
           FORGEJO_TOKEN: ${{ github.event_name == 'push' && github.token || '' }}
       - name: Checkout source revision
+        if: ${{ github.event_name == 'pull_request' }}
         uses: https://data.forgejo.org/actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           repository: ${{ env.CI_SOURCE_REPOSITORY }}
@@ -40,6 +55,8 @@ jobs:
         run: node "$CI_TOOLS/scripts/ci/bootstrap.cjs" hydrate
       - name: Build and verify
         run: node "$CI_TOOLS/scripts/ci/build.cjs"
+        env:
+          CI_FULL_BROWSER: ${{ github.event_name == 'workflow_dispatch' && inputs.full_browser }}
       - name: Store verified delivery
         uses: https://data.forgejo.org/actions/upload-artifact@ff15f0306b3f739f7b6fd43fb5d26cd321bd4de5
         with:
