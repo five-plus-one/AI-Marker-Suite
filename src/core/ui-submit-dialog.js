@@ -126,27 +126,28 @@ async function findPaperAfterUnconfirmedSubmission(context, ordinaryChecks = 0) 
 }
 
 // 批改节奏：按「每 N 份」计数，到点则随机休息（均在「下一份已出现」之后调用）
-async function pacingRestIfNeeded() {
+async function pacingRestIfNeeded(paperCount = 1, keepWaiting) {
     const hpCfg = (typeof PresetManager !== 'undefined' && PresetManager.getCurrentConfig)
         ? PresetManager.getCurrentConfig().humanPacing : null;
     if (!hpCfg || !hpCfg.enabled || !hpCfg.rest || !hpCfg.rest.enabled) return;
 
     const hpState = window.aiGradingState.humanPacing = window.aiGradingState.humanPacing || {};
-    hpState.paperCount = (hpState.paperCount || 0) + 1;
+    hpState.paperCount = (hpState.paperCount || 0) + paperCount;
     const every = Math.max(1, Math.floor(hpCfg.rest.everyCount) || 20);
     if (hpState.paperCount < every) return;
 
-    hpState.paperCount = 0;
+    hpState.paperCount %= every;
     const rMin = Math.max(1, Math.floor(hpCfg.rest.restMin) || 30);
     const rMax = Math.max(rMin, Math.floor(hpCfg.rest.restMax) || 180);
     const restSec = rMin + Math.floor(Math.random() * (rMax - rMin + 1));
     console.log(`☕ [批改节奏] 拟人休息 ${restSec}s`);
-    await showPacingRestBanner(restSec);
+    await showPacingRestBanner(restSec, keepWaiting);
 }
 
 // 拟人休息横幅（批改节奏 · 实验性）：固定顶栏显示剩余时间，可点「立即继续」跳过
 // 停止/暂停批改时自动收起。休息放在下一份已出现之后，平台会把休息时间计入下一份用时
-function showPacingRestBanner(seconds) {
+function showPacingRestBanner(seconds, keepWaiting = () =>
+    window.aiGradingState.isRunning && !window.aiGradingState.isPaused) {
     return new Promise((resolve) => {
         const old = document.getElementById('human-pacing-rest-banner');
         if (old) old.remove();
@@ -182,7 +183,7 @@ function showPacingRestBanner(seconds) {
         });
         timer = setInterval(() => {
             // 停止/暂停批改时收起横幅（调用方会检查状态决定是否继续）
-            if (!window.aiGradingState.isRunning || window.aiGradingState.isPaused) {
+            if (!keepWaiting()) {
                 finish();
                 return;
             }
@@ -302,7 +303,7 @@ function bindSubmitDialogWindow(dialog, { onCancel, onMinimize, onRestore }) {
 
         dragHandle.style.touchAction = 'none';
         dragHandle.addEventListener('pointerdown', (e) => {
-            if (!e.isPrimary || e.button !== 0 || e.target.closest('button')) return;
+            if (!e.isPrimary || e.button !== 0 || e.target.closest('button, input, select, textarea, a')) return;
             isDragging = true;
             const rect = dialog.getBoundingClientRect();
             dragOffsetX = e.clientX - rect.left;
@@ -338,6 +339,41 @@ function bindSubmitDialogWindow(dialog, { onCancel, onMinimize, onRestore }) {
         };
     }
 
+}
+
+function mountNextGradingMode(dialog, mode, scope, getPending, setPending) {
+    const control = document.createElement('div');
+    control.className = 'asd-next-mode';
+    const select = document.createElement('select');
+    const clear = document.createElement('option');
+    clear.value = '';
+    const where = scope === 'batch' ? '从下一屏开始' : '从下一份开始';
+    clear.textContent = where + '切换模式';
+    select.append(clear);
+    select.setAttribute('aria-label', where + '切换模式');
+    for (const [value, label] of Object.entries(GRADING_MODE_LABELS)) {
+        if (value === mode) continue;
+        const option = document.createElement('option');
+        option.value = value;
+        option.textContent = label;
+        select.append(option);
+    }
+    const hint = document.createElement('span');
+    hint.setAttribute('role', 'status');
+    const update = () => {
+        select.value = getPending() || '';
+        hint.textContent = select.value
+            ? (scope === 'batch' ? '下一屏' : '下一份') + '将切换为' + GRADING_MODE_LABELS[select.value]
+            : '';
+        clear.textContent = select.value ? '沿用' + GRADING_MODE_LABELS[mode] : where + '切换模式';
+    };
+    select.addEventListener('change', () => {
+        setPending(select.value || null);
+        update();
+    });
+    control.append(select, hint);
+    dialog.querySelector('.asd-window-controls').before(control);
+    update();
 }
 
 function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
@@ -435,8 +471,7 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
     const showCorrectionBtn = !isUnattended;
 
     const headerLabel = batchView ? escAi(batchView.label) : isTrial ? '试改确认' : '批改完成';
-    const modeTag = isUnattended ? '<span style="color:#888;font-weight:normal;font-size:12px;margin-left:8px;">[自动模式]</span>'
-                   : isTrial ? '<span style="color:#7c3aed;font-weight:normal;font-size:12px;margin-left:8px;">[试改模式]</span>' : '';
+    const modeTag = '<small class="asd-current-mode">' + (GRADING_MODE_LABELS[mode] || GRADING_MODE_LABELS.normal) + '</small>';
     const pacingTag = pacingActive
         ? `<span style="color:#0f7b6c;font-weight:normal;font-size:12px;margin-left:8px;">[拟人节奏 · 延迟 ${pacingDelaySeconds}s]</span>`
         : '';
@@ -544,6 +579,20 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
                 color: #172033;
                 font-size: 18px;
                 font-weight: 750;
+            }
+            #auto-submit-dialog #asd-heading:focus { outline: none; }
+            #auto-submit-dialog .asd-header { flex-wrap: wrap; column-gap: 10px; }
+            #auto-submit-dialog .asd-current-mode { color: #425670; font-size: 12px; margin-inline-start: 8px; }
+            #auto-submit-dialog .asd-next-mode { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-width: 0; }
+            #auto-submit-dialog .asd-next-mode select {
+                color: #172033; background: #fff; border: 1px solid #cdd7e5;
+                border-radius: 8px; padding: 4px 8px; max-width: 100%; min-height: 44px; font: inherit; font-size: 13px;
+            }
+            #auto-submit-dialog .asd-next-mode select:focus-visible { outline: 2px solid #2563a7; outline-offset: 2px; }
+            #auto-submit-dialog .asd-next-mode span { color: #425670; font-size: 12px; }
+            #auto-submit-dialog .asd-next-mode span:empty { display: none; }
+            @media (max-width: 460px) {
+                #auto-submit-dialog .asd-next-mode { width: 100%; order: 2; }
             }
             #auto-submit-dialog .asd-grid {
                 grid-template-columns: minmax(360px, 1.05fr) minmax(340px, 0.95fr);
@@ -841,6 +890,12 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
         return dialog;
     }
 
+    if (!needsConfirmation) {
+        mountNextGradingMode(dialog, mode, 'single', () => runContext.nextGradingMode, value => {
+            if (isGradingContextCurrent(runContext)) runContext.nextGradingMode = value;
+        });
+    }
+
     // "分数有误" 按钮
     if (showCorrectionBtn) {
         dialog.querySelector('#correction-btn').addEventListener('click', () => {
@@ -1029,6 +1084,9 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
                 updateBatchProgress();
             }
 
+            if (runContext.nextGradingMode) {
+                applyNextGradingMode(runContext.nextGradingMode, runContext.presetName, adapter, runContext.taskId);
+            }
             let historySaved = false;
             try {
                 // 批改节奏：记录本卷用时（开始处理 → 提交，含随机延迟）与延迟时长

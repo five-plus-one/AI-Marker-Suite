@@ -35,15 +35,22 @@ window.getChannelName=window.getBuildChannel=window.getBuildChannelLabel=()=> 'd
   const answerCard=byId('answer-status-check').closest('.form-section');
   assert(retryCard!==answerCard && retryCard.contains(byId('unattended-retries')) && answerCard.contains(byId('answer-review-enabled')), '自动重试与作答核对分卡展示');
   assert(byId('retry-on-timeout').closest('.checkbox-group').nextElementSibling.id==='retry-timeout-charge-note', '超时计费说明紧跟勾选项');
-  const controls=[['answer-status-check','unattended-answer-recovery'],['scoped-question-evidence','scoped-question-points'],['answer-review-enabled','unattended-review-limit']];
+  const controls=[['answer-check-unreadable','unattended-answer-recovery'],['scoped-question-evidence','scoped-question-points'],['answer-review-enabled','unattended-review-limit']];
   const hidden=(toggle,field)=>byId(field).disabled && getComputedStyle(byId(byId(toggle).getAttribute('aria-controls'))).display==='none';
   assert(controls.every(([toggle,field])=>hidden(toggle,field)), '未开启核对时收起并禁用子项');
+  const groups = [...document.querySelectorAll('.settings-page[data-page="automation"] .form-section > .section-header :is(h4,.section-title)')].map(node => node.firstChild.textContent);
+  assert(JSON.stringify(groups) === JSON.stringify(['自动重试','作答防错核对','专项增强核对','批改节奏与防串卷安全锁']), '自动化页按用途分成四组');
+  answerCard.scrollIntoView({block:'start'});
   if(window.__captureBrowserFixture) await window.__captureBrowserFixture('answer-options-closed');
+  assert(byId('special-answer-checks').classList.contains('collapsed'), '专项核对默认折叠');
+  byId('special-answer-checks').querySelector('button.section-header').click();
   for(const [toggle,field] of controls) {
     byId(toggle).click();
     assert(!byId(field).disabled && byId(field).getClientRects().length>0, '开启 '+toggle+' 后显示子项');
   }
   byId('unattended-answer-recovery').value='retry';
+  assert(byId('answer-status-check').checked && !byId('answer-check-blank-positive').checked && !byId('answer-check-conflict').checked, '仅开启选中的核对规则');
+  answerCard.scrollIntoView({block:'start'});
   if(window.__captureBrowserFixture) await window.__captureBrowserFixture('answer-options-open');
   for(const [toggle] of controls) byId(toggle).click();
   assert(controls.every(([toggle,field])=>hidden(toggle,field)) && byId('unattended-answer-recovery').value==='retry', '收起时保留已选策略');

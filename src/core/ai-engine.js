@@ -1185,17 +1185,6 @@ function recordOutputLimitOutcome(config) {
 // ========== 瞬态错误退避重试（#211） ==========
 // 超时 / 模型返回空内容 / 流式未完整结束，此前是零重试直接抛错 -> 主流程暂停，
 // 请求重试设置（默认退避 5s/10s/15s）。
-function getRetryPolicy(config) {
-    const p = (config && config.retryPolicy) || {};
-    const mr = Number(p.maxRetries);
-    return {
-        retryOnEmpty: p.retryOnEmpty !== false,
-        retryOnTimeout: p.retryOnTimeout !== false,
-        maxRetries: Number.isInteger(mr) ? Math.min(Math.max(mr, 0), 5) : 3,
-        backoffBaseMs: Number(p.backoffBaseMs) > 0 ? Number(p.backoffBaseMs) : 5000
-    };
-}
-
 function classifyTransientError(error, policy) {
     const msg = (error && error.message) || '';
     if (msg.indexOf('用户主动暂停') !== -1) return null;              // 用户操作，不重试
@@ -1479,7 +1468,7 @@ async function callDualEvaluation(base64DataArray, config, onStreamUpdate) {
     }
 
     // 先检查原始两侧，再合并分数；不得用主模型的复述覆盖另一侧的空白或弃权结论。
-    if (isAnswerStatusCheckEnabled(config) || evidence) requireCompatibleGradingEvidence(detailA, detailB);
+    if (isAnswerStatusCheckEnabled(config) || evidence) requireCompatibleGradingEvidence(detailA, detailB, evidence ? undefined : config);
 
     const diff = Math.abs(scoreA - scoreB);
     const questionDiff = evidence?.questions ? Math.max(...detailA.subScores.map((unit, index) =>
@@ -1629,7 +1618,7 @@ async function callDualEvaluation(base64DataArray, config, onStreamUpdate) {
 
     if (!scoped) arbParsed = applyStudentGradingEvidence(arbParsed, evidence, arbResult, arbFinalScore);
     if (isAnswerStatusCheckEnabled(config) || evidence) {
-        requireGradingEvidence(arbParsed, [arbFinalScore, ...(arbSubScores || []).map(unit => unit.score)]);
+        requireGradingEvidence(arbParsed, [arbFinalScore, ...(arbSubScores || []).map(unit => unit.score)], evidence ? undefined : config);
     }
     return {
         ...arbParsed,
