@@ -95,11 +95,13 @@ function browserJobs({cpus, memoryLimit, availableMemory, jobHeadroom, requested
   const limit = memoryLimit || Infinity;
   const available = availableMemory ?? Infinity;
   const headroom = jobHeadroom ?? Infinity;
-  let memorySlots = 4;
+  let memorySlots = 5;
+  if (limit < 1536 * mib || available < 1500 * mib || headroom < 415 * mib) memorySlots = 4;
   if (limit < 1408 * mib || available < 950 * mib || headroom < 250 * mib) memorySlots = 3;
   if (limit < 1152 * mib || available < 600 * mib || headroom < 140 * mib) memorySlots = 2;
   if (limit < 768 * mib) memorySlots = 1;
-  return Math.max(1, Math.min(cpus, memorySlots, requested));
+  const cpuSlots = cpus >= 4 ? cpus + 1 : cpus;
+  return Math.max(1, Math.min(cpuSlots, memorySlots, requested));
 }
 function readLinuxFile(file) {
   try { return fs.readFileSync(file, 'utf8').trim(); }
@@ -108,7 +110,7 @@ function readLinuxFile(file) {
     return '';
   }
 }
-function detectBrowserJobs(requested = 4) {
+function detectBrowserJobs(requested = 5) {
   let cpus = os.availableParallelism();
   let availableMemory = os.freemem();
   const memoryLimit = process.constrainedMemory();

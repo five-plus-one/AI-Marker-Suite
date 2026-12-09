@@ -88,7 +88,7 @@ async function runGroups(groups, useWorker, exact, initialCapacity) {
   const results = [];
   const timings = {};
   const maximum = initialCapacity.maximum;
-  const workers = useWorker ? Array.from({length: Math.min(maximum, 2)},
+  const workers = useWorker ? Array.from({length: exact ? 1 : maximum},
     () => startBrowserWorker(exact)) : [];
   const active = new Map();
   let next = 0, failure, peakJobs = 0, capacity = initialCapacity;
@@ -158,10 +158,10 @@ async function main() {
   if (prefixes) selected = fixtures.filter(name => selected.some(parent => belongsTo(name, parent)));
   const groups = prefixes ? selected.filter(name => !selected.some(parent => name !== parent && belongsTo(name, parent))) : selected;
   const scope = paths === undefined ? 'full' : 'targeted';
-  const requested = Number(process.env.CI_BROWSER_JOBS ?? 4);
-  assert.ok(Number.isSafeInteger(requested) && requested >= 1 && requested <= 4, 'CI_BROWSER_JOBS must be 1 through 4');
+  const requested = Number(process.env.CI_BROWSER_JOBS ?? 5);
+  assert.ok(Number.isSafeInteger(requested) && requested >= 1 && requested <= 5, 'CI_BROWSER_JOBS must be 1 through 5');
   assert.ok(groups.length > 0, 'Browser acceptance must schedule cases');
-  const capacity = detectBrowserJobs(Math.min(requested, groups.length, exact ? 4 : 2));
+  const capacity = detectBrowserJobs(Math.min(requested, groups.length, exact ? 5 : 2));
   console.log('Browser acceptance scope: ' + (scope === 'full' ? 'full matrix' : 'targeted') + ' (' +
     selected.length + '/' + fixtures.length + ' fixtures; ' + capacity.jobs + ' initial contexts, up to ' +
     capacity.maximum + '; ' +
