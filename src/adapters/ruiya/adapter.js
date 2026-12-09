@@ -1,4 +1,4 @@
-// ========== OnlyETS 考试服务云平台阅卷适配器（睿芽、恒佳、悦卷通、百分智） ==========
+// ========== OnlyETS 考试服务云平台阅卷适配器 ==========
 // ASP.NET WebForms + jQuery + Bootstrap + iCheck
 // 阅卷页: /mark/v6/view/<32位GUID>
 //
@@ -27,17 +27,25 @@ const RUIYA_TIMING = {
     ALLOW_RESOURCE_FALLBACK: false,
 };
 
+const MXLM_MARKVIEW_HOST = 'mxlm.onlyets.com';
+const MXLM_MARKVIEW_PATH = /^\/mark\/v6\/view\/[^/]+\/?$/;
+
 const RUIYA_TENANTS = [
     ['ruiya.onlyets.com', '睿芽阅卷'],
     ['yuejuan51.com', '恒佳阅卷'],
     ['yuejuantong.com', '悦卷通阅卷'],
     ['bfzks.com', '百分智考试服务'],
+    [MXLM_MARKVIEW_HOST, '辽宁名校联盟阅卷服务平台'],
 ];
 
 function getRuiyaTenant() {
     const hostname = (window.location.hostname || '').toLowerCase();
-    return RUIYA_TENANTS.find(([domain]) => hostname === domain || (domain === 'bfzks.com'
-        ? hostname === 'www.bfzks.com' : hostname.endsWith(`.${domain}`)));
+    return RUIYA_TENANTS.find(([domain]) => {
+        if (hostname === domain) return true;
+        if (domain === MXLM_MARKVIEW_HOST) return false;
+        if (domain === 'bfzks.com') return hostname === 'www.bfzks.com';
+        return hostname.endsWith(`.${domain}`);
+    });
 }
 
 const RuiyaAdapter = {
@@ -45,16 +53,23 @@ const RuiyaAdapter = {
     id: 'ruiya',
     urlPatterns: ['*://ruiya.onlyets.com/*', '*://*.yuejuan51.com/*', '*://yuejuan51.com/*',
         '*://*.yuejuantong.com/*', '*://yuejuantong.com/*',
-        'https://www.bfzks.com/*', 'https://bfzks.com/*'],
+        'https://www.bfzks.com/*', 'https://bfzks.com/*', '*://mxlm.onlyets.com/mark/v6/view/*'],
     iconUrl: '',
 
     // ---------- 宿主判定 ----------
     shouldInitialize() {
-        return Boolean(getRuiyaTenant());
+        const tenant = getRuiyaTenant();
+        if (tenant?.[0] === MXLM_MARKVIEW_HOST) {
+            return window.location.protocol === 'https:' && this.isMarkingPage();
+        }
+        return Boolean(tenant);
     },
 
     // 快速页面检查（不等待 DOM），供 URL 变化监听器使用
     isMarkingPage() {
+        if (window.location.hostname === MXLM_MARKVIEW_HOST) {
+            return MXLM_MARKVIEW_PATH.test(window.location.pathname);
+        }
         return /\/mark\/v\d+\/view\//i.test(window.location.pathname);
     },
 
@@ -608,12 +623,39 @@ const RuiyaAdapter = {
 
 const OnlyEtsMarkviewAdapter = Object.assign(Object.create(RuiyaAdapter), {
     questionContextOptional: false,
+    useDetectedScoreStep: window.location.hostname === MXLM_MARKVIEW_HOST,
     getGradingTaskIdentifier() { return this.isMarkingPage() ? this.getTaskIdentifier() : ''; },
+    _currentQuestion() {
+        const label = document.querySelector(RUIYA_SELECTORS.QUESTION_LABEL)?.textContent.trim();
+        return label?.replace(/^题号\s*[:：]?\s*/, '').trim()
+            || document.querySelector(RUIYA_SELECTORS.QUESTION_SELECTION)?.textContent.trim()
+            || document.querySelector('#td-rpe-title')?.textContent.match(/第\s*[\d.、,，\-–—]+\s*题/)?.[0]
+            || '';
+    },
     getQuestionContext() {
-        const question = document.querySelector(RUIYA_SELECTORS.QUESTION_LABEL)?.textContent.trim()
-            || document.querySelector('#td-rpe-title')?.textContent.match(/第\s*[\d、,，\-–—]+\s*题/)?.[0];
-        const units = this.getScoreInputs().map(({ label, maxScore }) => ({ label, maxScore }));
-        return question && units.length && units.every(unit => unit.maxScore > 0) ? { question, units } : null;
+        return nativeQuestionContext(this.getScoreInputs(true), this._currentQuestion());
+    },
+    getScoreInputs(quiet = false) {
+        const inputs = RuiyaAdapter.getScoreInputs.call(this, quiet);
+        if (!this.useDetectedScoreStep) return inputs;
+        const question = this._currentQuestion();
+        return inputs.map(input => {
+            const { element, maxScore } = input;
+            const label = inputs.length === 1 && question ? question : input.label;
+            const scoreList = element.id.startsWith('txt') ? document.getElementById(`ul${element.id.slice(3)}`) : null;
+            if (!scoreList?.matches('#tabMouse .ul_score')) return { ...input, label };
+            const values = [...scoreList.querySelectorAll('li[data-value]')]
+                .map(choice => choice.getAttribute('data-value').trim());
+            if (values.some(value => !/^\d+(?:\.\d+)?$/.test(value))) return { ...input, label };
+            const allowedScores = [...new Set(values.map(Number))].sort((a, b) => a - b);
+            if (allowedScores.length < 2 || allowedScores[0] !== 0 || allowedScores.at(-1) !== maxScore) {
+                return { ...input, label };
+            }
+            const step = allowedScores[1];
+            const roundStep = allowedScores.every((score, index) => Math.abs(score - index * step) < 1e-8)
+                ? step : undefined;
+            return { ...input, label, allowedScores, roundStep };
+        });
     },
     _paper() {
         const task = this.getGradingTaskIdentifier(), number = this._paperNo(), student = this._stuId();
@@ -666,9 +708,10 @@ const OnlyEtsMarkviewAdapter = Object.assign(Object.create(RuiyaAdapter), {
         const nativeInputs = [...document.querySelectorAll('#panelKey input:not([type]), #panelKey input[type="text"]')];
         if (!this._readyToWrite() || this.getPaperIdentity() !== paper.identity || !inputs.length
             || !Array.isArray(scores) || scores.length !== inputs.length || nativeInputs.length !== inputs.length
-            || inputs.some(({ element, maxScore }, index) => element !== nativeInputs[index] || !element.id
+            || inputs.some(({ element, maxScore, allowedScores }, index) => element !== nativeInputs[index] || !element.id
                 || element.readOnly || !(maxScore > 0) || !Number.isFinite(scores[index])
-                || scores[index] < 0 || scores[index] > maxScore)) return false;
+                || scores[index] < 0 || scores[index] > maxScore
+                || (allowedScores && !allowedScores.includes(scores[index])))) return false;
         const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
         for (const [index, { element }] of inputs.entries()) {
             if (!this._readyToWrite() || this.getPaperIdentity() !== paper.identity
@@ -683,9 +726,10 @@ const OnlyEtsMarkviewAdapter = Object.assign(Object.create(RuiyaAdapter), {
     _matches(filled) {
         const inputs = this.getScoreInputs();
         return this.getPaperIdentity() === filled.paper.identity && this._readyToWrite() && inputs.length === filled.inputs.length
-            && inputs.every(({ element, maxScore }, index) => element === filled.inputs[index].element
+            && inputs.every(({ element, maxScore, allowedScores }, index) => element === filled.inputs[index].element
                 && maxScore === filled.inputs[index].maxScore && !element.readOnly && element.value !== ''
-                && Number(element.value) === filled.scores[index]);
+                && Number(element.value) === filled.scores[index]
+                && (!allowedScores || allowedScores.includes(filled.scores[index])));
     },
     async submitGrade(guard = {}) {
         const filled = this._filled;
@@ -813,7 +857,8 @@ const OnlyEtsMarkviewAdapter = Object.assign(Object.create(RuiyaAdapter), {
 if (RuiyaAdapter.shouldInitialize()) {
     const [domain, tenantName] = getRuiyaTenant();
     RuiyaAdapter.name = tenantName;
-    window.__AI_MARKER_ADAPTER__ = ['yuejuantong.com', 'bfzks.com'].includes(domain) ? OnlyEtsMarkviewAdapter : RuiyaAdapter;
+    window.__AI_MARKER_ADAPTER__ = ['yuejuantong.com', 'bfzks.com', MXLM_MARKVIEW_HOST].includes(domain)
+        ? OnlyEtsMarkviewAdapter : RuiyaAdapter;
     try {
         RuiyaAdapter._installZIndexStyle();
     } catch (e) {
