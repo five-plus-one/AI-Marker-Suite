@@ -69,18 +69,24 @@ function refreshOfficialApiRoutes() {
         if (!officialApiRoutes.revision) applyOfficialApiRoutes(GM_getValue('ai-marker-official-api-routes-v2'), true);
         if (!officialApiRoutes.revision) applyOfficialApiRoutes(GM_getValue('ai-marker-official-api-routes'), true);
     } catch (_) { /* 内置线路可用。 */ }
-    officialApiRoutingRequest = new Promise(resolve => {
+    officialApiRoutingRequest = requestPublicConfiguration(url, 8192).then(value => {
+        if (applyOfficialApiRoutes(value)) {
+            const { revision, ...official } = officialApiRoutes;
+            try { GM_setValue(officialApiRoutesStorageKey, { revision, official }); }
+            catch (_) { /* 本页仍可使用当前线路。 */ }
+        }
+    }).finally(() => { officialApiRoutingRequest = null; });
+    return officialApiRoutingRequest;
+}
+
+function requestPublicConfiguration(url, maxSize) {
+    return new Promise(resolve => {
         let request, settled = false;
         const finish = value => {
             if (settled) return;
             settled = true;
             clearTimeout(timer);
-            if (applyOfficialApiRoutes(value)) {
-                const { revision, ...official } = officialApiRoutes;
-                try { GM_setValue(officialApiRoutesStorageKey, { revision, official }); }
-                catch (_) { /* 本页仍可使用当前线路。 */ }
-            }
-            resolve();
+            resolve(value);
         };
         const timer = setTimeout(() => { finish(); request?.abort(); }, 3000);
         try {
@@ -88,16 +94,111 @@ function refreshOfficialApiRoutes() {
                 method: 'GET', url, anonymous: true, redirect: 'error', nocache: true,
                 onload(response) {
                     if (response.status !== 200 || (response.finalUrl && response.finalUrl !== url)
-                        || response.responseText?.length > 8192) { finish(); return; }
+                        || typeof response.responseText !== 'string' || response.responseText.length > maxSize) {
+                        finish();
+                        return;
+                    }
                     let value;
-                    try { value = JSON.parse(response.responseText); } catch (_) { /* 响应必须是线路配置。 */ }
+                    try { value = JSON.parse(response.responseText); } catch (_) { /* 保留本地配置。 */ }
                     finish(value);
                 },
                 onerror: () => finish(), ontimeout: () => finish(), onabort: () => finish(),
             });
         } catch (_) { finish(); }
-    }).finally(() => { officialApiRoutingRequest = null; });
-    return officialApiRoutingRequest;
+    });
+}
+
+const MODEL_RECOMMENDATION_KEYS = ['normal', 'trial', 'unattended', 'dualPrimary', 'dualSecondary', 'dualArbitration'];
+const OFFICIAL_MODEL_CACHE = 'ai-marker-official-model-catalog-v1';
+let officialModelCatalog = {
+    revision: 0, defaultModelId: 'aimarker-fast', recommendations: {},
+    models: [{ id: 'aimarker-fast', name: 'aimarker-fast', vision: true, enabled: true, multiplier: 1, multiplierLabel: '1x' }]
+};
+let officialModelRequest = null;
+let officialModelCheckedAt = null;
+
+function validModelCatalogLabel(value, limit, optional = false) {
+    return (optional && value === undefined) || (typeof value === 'string' && value.trim().length > 0 &&
+        value === value.trim() && Array.from(value).length <= limit && !/[\u0000-\u001f\u007f-\u009f]/.test(value));
+}
+
+function applyOfficialModelCatalog(catalog) {
+    const { revision, defaultModelId, multiplierNote, recommendations, models } = catalog || {};
+    if (!Number.isSafeInteger(revision) || revision <= officialModelCatalog.revision ||
+        !validModelCatalogLabel(multiplierNote, 180) || !Array.isArray(models) || !models.length || models.length > 40) return false;
+    const validated = new Map();
+    for (const model of models) {
+        const { id, name, family, summary, vision, enabled, multiplier, multiplierLabel, priceHint, defaultReasoning } = model || {};
+        if (typeof id !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9._/\-]{0,95}$/.test(id) || validated.has(id) ||
+            !validModelCatalogLabel(name, 60) || !validModelCatalogLabel(family, 60) || !validModelCatalogLabel(summary, 150) ||
+            !validModelCatalogLabel(multiplierLabel, 30) || !validModelCatalogLabel(priceHint, 40, true) ||
+            typeof vision !== 'boolean' || typeof enabled !== 'boolean' ||
+            !Number.isFinite(multiplier) || multiplier <= 0 || multiplier > 1000 ||
+            (id === 'aimarker-fast' && multiplier !== 1) ||
+            (defaultReasoning !== undefined && !['minimal', 'low', 'medium', 'high'].includes(defaultReasoning))) return false;
+        validated.set(id, { id, name, family, summary, vision, enabled, multiplier, multiplierLabel, priceHint, defaultReasoning });
+    }
+    const supported = id => validated.get(id)?.enabled && validated.get(id)?.vision;
+    if (!supported(defaultModelId) || !recommendations || Object.keys(recommendations).length !== MODEL_RECOMMENDATION_KEYS.length ||
+        MODEL_RECOMMENDATION_KEYS.some(role => !supported(recommendations[role]))) return false;
+    officialModelCatalog = {
+        revision, defaultModelId, multiplierNote, recommendations: Object.fromEntries(MODEL_RECOMMENDATION_KEYS.map(role => [role, recommendations[role]])),
+        models: [...validated.values()]
+    };
+    return true;
+}
+
+function readOfficialModelCache() {
+    try { applyOfficialModelCatalog(GM_getValue(OFFICIAL_MODEL_CACHE)); }
+    catch (_) { /* 继续使用当前目录。 */ }
+    return officialModelCatalog;
+}
+
+function refreshOfficialModelCatalog() {
+    const url = SCRIPT_CONFIG.API_MODELS_URL;
+    if (officialModelRequest) return officialModelRequest;
+    if (!url || (officialModelCheckedAt !== null && Date.now() - officialModelCheckedAt < 300000)) return null;
+    officialModelCheckedAt = Date.now();
+    readOfficialModelCache();
+    officialModelRequest = requestPublicConfiguration(url, 16384).then(value => {
+        readOfficialModelCache();
+        if (applyOfficialModelCatalog(value)) {
+            try { GM_setValue(OFFICIAL_MODEL_CACHE, officialModelCatalog); }
+            catch (_) { /* 本页仍可使用当前目录。 */ }
+        }
+    }).finally(() => { officialModelRequest = null; });
+    return officialModelRequest;
+}
+
+function quickModelChoices(providerName) {
+    const provider = ProviderManager.getProvider(providerName);
+    const official = providerName === '5plus1官方' && isOfficialModelProvider(provider);
+    if (official) {
+        const catalog = readOfficialModelCache();
+        void refreshOfficialModelCatalog();
+        return { official, catalog, models: catalog.models.filter(model => model.enabled && model.vision) };
+    }
+    return { official: false, models: Object.entries(provider?.models || {}).map(([id, info]) => ({ id, name: info?.label || id })) };
+}
+
+function getGradingModelChoice(workflow, preferences, mode, role) {
+    const original = role === 'primary' ? workflow?.model : workflow?.dualEval?.[role];
+    if (!original?.provider) return null;
+    const choices = quickModelChoices(original.provider);
+    const { catalog, models } = choices;
+    const recommendationKey = workflow.dualEval?.enabled ? {
+        primary: 'dualPrimary', secondary: 'dualSecondary', arbitration: 'dualArbitration'
+    }[role] : mode;
+    const recommended = catalog?.recommendations[recommendationKey] || catalog?.defaultModelId;
+    const selected = preferences?.workflowId === workflow.id && preferences[role]?.provider === original.provider
+        ? preferences[role].model : null;
+    const preferred = selected ? models.find(model => model.id === selected) : null;
+    const originalCatalogModel = catalog?.models.find(model => model.id === original.model);
+    const fallback = !!(choices.official && ((selected && !preferred) || (originalCatalogModel && !originalCatalogModel.enabled)));
+    const effective = fallback ? models.find(model => model.id === recommended) : preferred;
+    const model = !effective ? original : { ...original, model: effective.id,
+        reasoningEffort: effective.id === original.model ? original.reasoningEffort || effective.defaultReasoning : effective.defaultReasoning };
+    return { ...choices, original, model, recommended, fallback };
 }
 
 function getOfficialApiLine(provider) {
@@ -455,8 +556,10 @@ const ProviderManager = {
     // 获取完整调用配置
     getCallConfig(providerName, modelId) {
         const provider = this.getProvider(providerName);
-        if (!provider || !modelId || !Object.prototype.hasOwnProperty.call(provider.models || {}, modelId)) return null;
+        if (!provider || !modelId) return null;
         const officialApiLine = providerName === '5plus1官方' ? getOfficialApiLine(provider) : '';
+        const catalogModel = officialApiLine && readOfficialModelCache().models.find(model => model.id === modelId);
+        if (catalogModel ? !catalogModel.enabled : !Object.hasOwn(provider.models || {}, modelId)) return null;
         return {
             endpoint: officialApiLine ? getOfficialApiEndpoint(officialApiLine) : provider.endpoint,
             ...(officialApiLine ? { officialApiLine } : {}),
@@ -711,8 +814,7 @@ const WorkflowManager = {
     getActiveWorkflow() {
         return this.getWorkflow(this.data.activeWorkflow) || this.getWorkflow('fast');
     },
-    getWorkflowModelConfig(workflowId) {
-        const wf = this.getWorkflow(workflowId);
+    getWorkflowModelConfig(workflowId, wf = this.getWorkflow(workflowId)) {
         if (!wf || !wf.model) return null;
         const callConfig = ProviderManager.getCallConfig(wf.model.provider, wf.model.model);
         if (callConfig && wf.model.reasoningEffort) {

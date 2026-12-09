@@ -3,7 +3,7 @@
 
 const SCRIPT_CONFIG = {
     /** 当前脚本版本号，修改此处即可同步更新所有引用 */
-    VERSION: '1.21.43.32',
+    VERSION: '1.21.43.33',
 
     /** 轻量级更新检查 UL（优先使用，~1KB）—— stable 渠道默认值 */
     MANIFEST_URL: 'https://auto-update.aimarking.five-plus-one.com/ota/manifest.json',
@@ -36,6 +36,7 @@ const SCRIPT_CONFIG = {
     /** 默认 AI 端点 */
     DEFAULT_ENDPOINT: 'https://api.ai.five-plus-one.com/v1/chat/completions',
     SHANGHAI_ENDPOINT: 'https://api-sh.ai.five-plus-one.com/v1/chat/completions',
+    API_MODELS_URL: 'https://api.aimarking.five-plus-one.com/v1/api-models.json',
     API_ROUTING_URL: 'https://api.aimarking.five-plus-one.com/v1/api-endpoints.json',
 
     /** 默认模型 */
@@ -46,6 +47,11 @@ const SCRIPT_CONFIG = {
      * 运行时从远端 manifest.json 加载，此处作为构建时的数据源
      */
     CHANGELOG: {
+        '1.21.43.33': [
+            '【优化】在评分弹窗顶部直接选择普通、试改或无人模式，从下一份答卷或下一屏开始生效。',
+            '【新功能】在批改设置中快捷切换主模型、副模型与仲裁模型，可查看按批改模式推荐的模型和相对费用。',
+            '【新功能】在 AI 设置查看五加一批改余额，并可刷新余额或打开充值页面。'
+        ],
         '1.21.43.32': [
             '【优化】懂你和智学网的同屏答卷可在评分弹窗查看整批进度、单卷依据和提交结果。',
             '【新功能】懂你单份阅卷支持逐个给分点读取、纠错和保存。',

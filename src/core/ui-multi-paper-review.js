@@ -301,7 +301,7 @@ async function openMultiPaperReview(adapter) {
     }
     const workflow = () => JSON.stringify(preset.workflowId ? WorkflowManager.getWorkflow(preset.workflowId) : null);
     const sourceWorkflow = workflow();
-    config.workflowSnapshot = JSON.parse(sourceWorkflow);
+    config.workflowSnapshot = PresetManager.getGradingWorkflow?.(preset) ?? JSON.parse(sourceWorkflow);
     config.scoring = { ...config.scoring, maxScore: ready.maxScore,
         units: configured.map((unit, index) => ({ ...unit, label: units.length > 1 ? units[index].label : unit.label })) };
     const presetName = PresetManager.data.active;
@@ -400,7 +400,12 @@ async function openMultiPaperReview(adapter) {
         }
     }
 
-    let grade = createMultiPaperGrader(adapter, config, mode);
+    function grade(paper, signal, options) {
+        const workflow = PresetManager.getGradingWorkflow?.({ ...preset, gradingMode: mode }) ?? config.workflowSnapshot;
+        const callConfig = workflow && WorkflowManager.getWorkflowModelConfig?.(preset.workflowId, workflow);
+        const settings = { ...config, ...callConfig, workflowSnapshot: workflow };
+        return createMultiPaperGrader(adapter, settings, mode)(paper, signal, options);
+    }
     const reviewRetryPolicy = nextMode => ({
         unattended: nextMode === 'unattended',
         retryLimit: nextMode === 'unattended' ? getUnattendedRetryLimit(config) : retryPolicy.maxRetries
@@ -431,12 +436,11 @@ async function openMultiPaperReview(adapter) {
         if (!committedMode) return true;
         mode = committedMode;
         committedMode = null;
-        grade = createMultiPaperGrader(adapter, config, mode);
         review.setRetryPolicy(reviewRetryPolicy(mode));
         closeDialog();
     }
     const review = createMultiPaperReview({
-        readSnapshot: read, grade: (...args) => grade(...args), receipts,
+        readSnapshot: read, grade, receipts,
         onSaved: saveHistory, onReview: preservePendingReview, startPaused: !!startError,
         ...reviewRetryPolicy(mode),
         retryDelay: Math.min(1000, retryPolicy.backoffBaseMs),
@@ -649,13 +653,16 @@ async function openMultiPaperReview(adapter) {
         node.setAttribute('aria-labelledby', 'asd-heading');
         const heading = node.querySelector('#asd-heading');
         heading.tabIndex = -1;
-        const modeBadge = document.createElement('small');
-        modeBadge.textContent = MULTI_PAPER_MODES[mode];
-        heading.append(modeBadge);
+        let nextModeControl;
         if (!forcedTrial && !review.view().rows.every(paper => paper.status === 'saved')) {
-            mountNextGradingMode(node, mode, 'batch', () => pendingMode, nextMode => {
+            nextModeControl = mountNextGradingMode(node, mode, 'batch', () => pendingMode, nextMode => {
                 if (!submitting && !review.view().submitting) pendingMode = nextMode;
             });
+        } else {
+            const modeBadge = document.createElement('small');
+            modeBadge.className = 'asd-current-mode';
+            modeBadge.textContent = MULTI_PAPER_MODES[mode];
+            heading.append(modeBadge);
         }
         const windowControls = node.querySelector('.asd-window-controls');
         const settings = multiPaperButton('asd-batch-settings', '', () => {
@@ -782,6 +789,9 @@ async function openMultiPaperReview(adapter) {
             if (groups) confirm.setAttribute('aria-label', confirm.textContent + '，' + groups);
             else confirm.removeAttribute('aria-label');
             confirm.disabled = state.submitting || submitting || !selected.size || receipts.legacy() || !read()?.submissionReady;
+            if (nextModeControl) {
+                for (const button of nextModeControl.children) button.disabled = state.submitting || submitting;
+            }
             const canResume = state.paused && !finished && quota() !== 0;
             for (const button of controls) button.disabled = state.submitting || submitting;
             const relevantActions = [trialResume && canResume ? trialResume : null,

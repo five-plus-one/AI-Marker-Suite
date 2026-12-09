@@ -323,20 +323,30 @@ if (spa) {
         document.querySelector('.ai-grade-btn').click();
         await until(() => action('confirm-submit-btn'), '标准评分弹窗未显示');
         if (switching) {
-            const picker = dialog().querySelector('.asd-next-mode select');
-            assert(picker && ![...picker.options].some(option => option.value === gradingMode) &&
-                [...picker.options].filter(option => option.value && option.value !== gradingMode).length === 2,
-                '可选择当前模式以外的两个模式');
-            const choose = value => { picker.value = value; picker.dispatchEvent(new Event('change')); };
+            const group = dialog().querySelector('.asd-next-mode [role="group"]');
+            const buttons = [...group.querySelectorAll('button')];
+            const choose = value => group.querySelector('[data-mode="' + value + '"]').click();
+            const hint = () => dialog().querySelector('.asd-next-mode-hint').textContent;
+            assert(buttons.map(button => button.textContent).join() === '普通,试改,无人' &&
+                group.querySelector('[aria-current="true"]').dataset.mode === gradingMode &&
+                !group.querySelector('[aria-pressed="true"]') && !dialog().querySelector('.asd-next-mode select'),
+                '三个模式直接可选，默认只标记当前模式');
+            assert(buttons.every(button => button.dataset.fpTooltip && !button.hasAttribute('title')), '使用共享即时提示');
+            assert(getComputedStyle(group).backgroundColor === 'rgb(241, 245, 249)' &&
+                getComputedStyle(group.querySelector('[aria-current]')).backgroundColor === 'rgb(17, 24, 39)', '当前模式使用浅色轨道上的深色胶囊');
+            if (matchMedia('(pointer:coarse)').matches) {
+                assert(buttons.every(button => button.offsetHeight >= 44 && button.offsetWidth >= 44), '触屏模式按钮至少 44 × 44 像素');
+            }
+            await capture('next-batch-mode-default');
             choose(nextMode);
-            assert(dialog().textContent.includes('下一屏将切换为' + modeLabels[nextMode]), '显示预计切换的模式');
-            choose('');
-            assert(!dialog().textContent.includes('下一屏将切换为'), '提交前可取消切换');
+            const queued = group.querySelector('[aria-pressed="true"]');
+            assert(queued.dataset.mode === nextMode && getComputedStyle(queued).backgroundColor === 'rgb(239, 246, 255)' &&
+                hint() === '下一屏切至' + modeLabels[nextMode].replace(/模式$/, ''), '一键预约显示蓝色胶囊和生效范围');
+            choose(gradingMode);
+            assert(!hint() && !group.querySelector('[aria-pressed="true"]'), '点击当前模式取消预约');
             choose(nextMode);
             assert(currentMode() === gradingMode && window.aiGradingState.gradingMode === gradingMode && !writes.length,
                 '选择新模式不会更改本屏模式，也不会提交本屏');
-            assert(getComputedStyle(picker).backgroundColor === 'rgb(255, 255, 255)', '模式选择保持浅色');
-            if (matchMedia('(pointer:coarse)').matches) assert(picker.offsetHeight >= 44, '触屏模式选择至少 44px');
             await capture('next-batch-mode');
         }
         if (selectConflict) {
@@ -511,7 +521,7 @@ if (spa) {
             if (switching) {
                 assert(currentMode() === nextMode && window.aiGradingState.gradingMode === nextMode,
                     '本屏确认提交后，运行和设置才应用下一屏模式');
-                assert(dialog().querySelector('#asd-heading').textContent.includes(modeLabels[nextMode]), '下一屏展示新模式');
+                assert(dialog().querySelector('.asd-next-mode [aria-current="true"]').dataset.mode === nextMode, '下一屏展示新模式');
                 await capture('next-batch-started');
             }
             if ((switching ? nextMode : gradingMode) === 'trial') {
