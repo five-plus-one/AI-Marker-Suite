@@ -301,7 +301,10 @@ if (spa) {
         assert(!writes.length && entry.score === '' && !parent.batchListChecked.length, '评分阶段不改原站选卡和分数');
         assert(new Set(modelRequests).size === 15, '本屏评分请求与原卷一一对应');
         assert(dialog().getBoundingClientRect().width <= innerWidth - 15, '评分弹窗随视口缩放');
-        assert(getComputedStyle(dialog()).colorScheme.includes('dark') === matchMedia('(prefers-color-scheme:dark)').matches, '标准评分弹窗按系统主题显示');
+        const panelStyle = getComputedStyle(dialog());
+        assert(panelStyle.colorScheme.includes('light') && !panelStyle.colorScheme.includes('dark') &&
+            panelStyle.backgroundColor === 'rgb(255, 255, 255)' && panelStyle.color === 'rgb(23, 32, 51)', '深浅系统均使用浅色评分弹窗');
+        assert(getComputedStyle(dialog().querySelector('.asd-batch-paper')).backgroundColor === 'rgb(247, 248, 250)', '同屏卡片保持浅色');
         if (matchMedia('(pointer:coarse)').matches) {
             assert(dialog().querySelector('.asd-batch-choice').getBoundingClientRect().height >= 44, '触屏选卡区域至少 44 像素');
         }
@@ -331,6 +334,7 @@ if (spa) {
             dialog().querySelector('.asd-batch-detail').click();
             await until(() => action('correction-btn'), '未复用标准单卷详情');
             assert(dialog().querySelector('.asd-score-ring') && dialog().innerText.includes('评分依据') && dialog().innerText.includes('识别答案'), '单卷详情复用得分环、切图与证据区');
+            assert(getComputedStyle(dialog().querySelector('.asd-result')).backgroundColor === 'rgb(255, 255, 255)', '单卷详情沿用浅色');
             assert(grid.querySelectorAll('[data-ai-current-paper]').length === 1 && !parent.batchListChecked.length, '单卷详情高亮对应答题卡');
             assert(action('asd-batch-back').closest('.asd-header') && !dialog().querySelector('.asd-footer #asd-batch-settings'), '翻卷和设置在标题栏，底部只保留主要操作');
             clickAction('asd-batch-next');
@@ -349,7 +353,8 @@ if (spa) {
             await until(() => dialog()?.querySelector('.asd-batch-detail'), '关闭设置后未恢复总览');
             dialog().querySelector('.asd-batch-detail').click();
             clickAction('minimize-btn');
-            assert(action('asd-minimized-bar').getClientRects().length && !dialog().querySelector('.asd-grid').getClientRects().length, '最小化显示底部胶囊');
+            assert(action('asd-minimized-bar').getClientRects().length && !dialog().querySelector('.asd-grid').getClientRects().length &&
+                getComputedStyle(action('asd-minimized-bar')).backgroundColor === 'rgb(255, 255, 255)', '最小化显示浅色底部胶囊');
             await capture('minimized');
             clickAction('restore-btn');
             clickAction('correction-btn');

@@ -102,6 +102,7 @@ function ensureUIIsolation() {
     style.textContent = `
         ${AI_UI_ROOT_SELECTOR} {
             box-sizing: border-box !important;
+            color-scheme: light only !important;
         }
         ${AI_UI_BUTTON_SELECTOR} {
             min-width: max-content;

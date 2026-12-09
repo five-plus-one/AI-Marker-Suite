@@ -1439,7 +1439,7 @@ function showHistoryPanel() {
                 }
             }
             dialog = document.createElement('dialog');
-            dialog.style.cssText = 'box-sizing:border-box;width:min(360px,calc(100% - 32px));padding:22px;border:1px solid GrayText;border-radius:12px;color:CanvasText;background:Canvas;color-scheme:light dark;font:inherit;';
+            dialog.style.cssText = 'box-sizing:border-box;width:min(360px,calc(100% - 32px));padding:22px;border:1px solid #dce3ed;border-radius:12px;color:#172033;background:#fff;color-scheme:light only;font:inherit;';
             dialog.setAttribute('aria-labelledby', 'hist-export-progress-title');
             dialog.innerHTML = `
                 <h2 id="hist-export-progress-title" style="margin:0 0 12px;font-size:17px;">正在导出评阅历史</h2>
