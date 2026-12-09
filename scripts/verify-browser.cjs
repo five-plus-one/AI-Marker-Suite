@@ -427,7 +427,7 @@ async function verifyGroup(browserClient, selected, bundle) {
                 interceptionError = new Error(`${error.message} (${event.params.request.url}; request ${event.params.networkId}; navigation ${requestNavigation}/${navigation})`);
             });
         });
-        for (const fixture of fixtures) for (const width of widths) for (const theme of themes) for (const touch of ['embedded-ui', 'diagnostic-export', 'api-endpoints', 'model-catalog', 'zhixue-multi-paper', 'zhixue-multi-paper-container', 'dongni-multi-paper', 'dongni-multi-paper-keyboard', 'dongni-multi-paper-switch-normal', 'qiwang', 'marking-oss-xinkao', 'txdat-trial'].includes(fixture) ? [false, true] : [false]) {
+        for (const fixture of fixtures) for (const width of widths) for (const theme of themes) for (const touch of ['embedded-ui', 'diagnostic-export', 'api-endpoints', 'model-catalog', 'zhixue-multi-paper', 'zhixue-multi-paper-container', 'dongni-multi-paper', 'dongni-multi-paper-keyboard', 'dongni-multi-paper-switch-normal', 'dongni-point-scores-1', 'qiwang', 'marking-oss-xinkao', 'txdat-trial'].includes(fixture) ? [false, true] : [false]) {
             consoleMessages = [];
             await client.send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
             await client.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }] });

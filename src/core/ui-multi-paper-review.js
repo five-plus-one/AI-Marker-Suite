@@ -653,13 +653,16 @@ async function openMultiPaperReview(adapter) {
         node.setAttribute('aria-labelledby', 'asd-heading');
         const heading = node.querySelector('#asd-heading');
         heading.tabIndex = -1;
-        const modeBadge = document.createElement('small');
-        modeBadge.textContent = MULTI_PAPER_MODES[mode];
-        heading.append(modeBadge);
+        let nextModeControl;
         if (!forcedTrial && !review.view().rows.every(paper => paper.status === 'saved')) {
-            mountNextGradingMode(node, mode, 'batch', () => pendingMode, nextMode => {
+            nextModeControl = mountNextGradingMode(node, mode, 'batch', () => pendingMode, nextMode => {
                 if (!submitting && !review.view().submitting) pendingMode = nextMode;
             });
+        } else {
+            const modeBadge = document.createElement('small');
+            modeBadge.className = 'asd-current-mode';
+            modeBadge.textContent = MULTI_PAPER_MODES[mode];
+            heading.append(modeBadge);
         }
         const windowControls = node.querySelector('.asd-window-controls');
         const settings = multiPaperButton('asd-batch-settings', '', () => {
@@ -786,6 +789,9 @@ async function openMultiPaperReview(adapter) {
             if (groups) confirm.setAttribute('aria-label', confirm.textContent + '，' + groups);
             else confirm.removeAttribute('aria-label');
             confirm.disabled = state.submitting || submitting || !selected.size || receipts.legacy() || !read()?.submissionReady;
+            if (nextModeControl) {
+                for (const button of nextModeControl.children) button.disabled = state.submitting || submitting;
+            }
             const canResume = state.paused && !finished && quota() !== 0;
             for (const button of controls) button.disabled = state.submitting || submitting;
             const relevantActions = [trialResume && canResume ? trialResume : null,
