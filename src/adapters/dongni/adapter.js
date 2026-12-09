@@ -21,7 +21,7 @@ const DongniScoreBoard = {
 const DongniAdapter = {
     name: '懂你系统',
     id: 'dongni',
-    urlPatterns: ['*://www.dongni100.com/*', '*://nicezhuanye.dongni100.com/v2/read-paper*'],
+    urlPatterns: ['*://www.dongni100.com/*', 'https://nicezhuanye.dongni100.com/*'],
     iconUrl: '',
 
     shouldInitialize() {
@@ -36,30 +36,36 @@ const DongniAdapter = {
         return roots.length === 1 ? roots[0] : null;
     },
 
-    isMultiPaperMode() {
-        return !!this._multiPaperRoot();
+    _batchState() {
+        return readDongniBatch(DongniScoreBoard, this._multiPaperRoot());
     },
 
-    readMultiPaperSnapshot() {
-        const state = readDongniBatch(DongniScoreBoard, this._multiPaperRoot());
-        if (!state) return null;
-        const { unit, task, papers } = state;
-        return {
-            taskKey: task, question: unit.label, maxScore: unit.maxScore,
-            step: unit.step || 0.01, allowedScores: unit.options.length ? unit.options : null,
-            allowMaxScore: true, submissionReady: dongniBatchReady(state),
-            papers: papers.map(({ key, label, revision, imageUrls }) => ({ key, label, revision, imageUrls }))
-        };
+    get useDetectedScoreStep() { return !!this._multiPaperRoot(); },
+
+    _batchReceiptKey(task) { return 'ai-grading-dongni-submit:' + task; },
+
+    _batchReceiptPending(state) {
+        const previous = window.sessionStorage.getItem(this._batchReceiptKey(state.task));
+        return !!previous && state.papers.some(paper => paper.key === previous);
     },
 
-    submitMultiPaperGroup(group) {
-        return submitDongniBatchGroup(DongniScoreBoard,
-            () => readDongniBatch(DongniScoreBoard, this._multiPaperRoot()), group);
+    _batchStartError(state) {
+        if (!state) return '';
+        if (this._batchReceiptPending(state) || window.sessionStorage.getItem('ai-multi-paper-pending:' + state.task)) {
+            return '上次提交结果待确认，请先查看阅卷记录';
+        }
+        const max = typeof PresetManager === 'undefined' ? 0 : PresetManager.getMaxScore();
+        if (max > 0 && max !== state.unit.maxScore) return `请在批改设置中读取当前题满分 ${state.unit.maxScore} 分`;
+        return dongniBatchStartError(state);
+    },
+
+    getGradingStartError() {
+        return this._batchStartError(this._batchState());
     },
 
     // 快速页面检查（不等待 DOM），供 URL 变化监听器使用
     isMarkingPage() {
-        if (DongniScoreBoard.shouldInitialize()) return this.isMultiPaperMode() || DongniScoreBoard.isMarkingPage();
+        if (DongniScoreBoard.shouldInitialize()) return !!this._multiPaperRoot() || DongniScoreBoard.isMarkingPage();
         return this.shouldInitialize() && !!document.querySelector(DONGNI_SELECTORS.ANSWER_IMAGE);
     },
 
@@ -95,10 +101,10 @@ const DongniAdapter = {
     questionContextOptional: true,
 
     getQuestionContext() {
-        if (this.isMultiPaperMode()) {
-            const snapshot = this.readMultiPaperSnapshot();
-            return snapshot ? nativeQuestionContext([{ label: snapshot.question, maxScore: snapshot.maxScore }],
-                snapshot.taskKey) : null;
+        const root = this._multiPaperRoot();
+        if (root) {
+            const state = readDongniBatchBoard(DongniScoreBoard, root);
+            return state ? nativeQuestionContext([state.unit], state.task) : null;
         }
         if (DongniScoreBoard.shouldInitialize()) return DongniScoreBoard.getQuestionContext();
         const params = new URLSearchParams(window.location.search);
@@ -127,6 +133,11 @@ const DongniAdapter = {
     // ---------- 稳定试卷/学生标识（#281 强信号，供答卷一致性校验） ----------
     // 答题图 URL 的 {stuId}_{考号} 段：同卷不变、换卷必变
     getPaperIdentity() {
+        const root = this._multiPaperRoot();
+        if (root) {
+            const state = readDongniBatch(DongniScoreBoard, root);
+            return state?.paper?.imageUrls.length && !this._batchReceiptPending(state) ? state.paper.identity : null;
+        }
         if (DongniScoreBoard.shouldInitialize()) return DongniScoreBoard.getPaperIdentity();
         try {
             const img = document.querySelector(DONGNI_SELECTORS.ANSWER_IMAGE);
@@ -140,6 +151,8 @@ const DongniAdapter = {
 
     // ---------- 图片获取 ----------
     async gatherAnswerImages() {
+        const root = this._multiPaperRoot();
+        if (root) return readDongniBatch(DongniScoreBoard, root)?.paper?.imageUrls || [];
         if (DongniScoreBoard.shouldInitialize()) return DongniScoreBoard.gatherAnswerImages();
         console.log('[懂你] 开始获取答题卡图片...');
         // 等题块图渲染（URL 先于位图就绪）
@@ -162,6 +175,9 @@ const DongniAdapter = {
     },
 
     async fetchImageAsBase64(url, signal, options) {
+        if (this._multiPaperRoot()) {
+            return DongniScoreBoard.fetchImageAsBase64(url, signal, { ...options, autoRefreshOn403: false });
+        }
         if (DongniScoreBoard.shouldInitialize()) return DongniScoreBoard.fetchImageAsBase64(url, signal, options);
         // cdn.dongni100.com 跨域，走 GM_xmlhttpRequest（#297 形态：2xx/空数据/超时显式拒绝）
         return new Promise((resolve, reject) => {
@@ -199,6 +215,11 @@ const DongniAdapter = {
 
     // ---------- 评分单元（题块制：一块一单元） ----------
     getScoreInputs() {
+        const root = this._multiPaperRoot();
+        if (root) {
+            const { unit } = readDongniBatchBoard(DongniScoreBoard, root) || {};
+            return unit ? [{ ...unit, roundStep: unit.step || 0.01 }] : [];
+        }
         if (DongniScoreBoard.shouldInitialize()) return DongniScoreBoard.getScoreInputs();
         // 考试管理页的档位单选以最大档位为满分。
         const radios = Array.from(document.querySelectorAll(DONGNI_SELECTORS.SCORE_RADIO))
@@ -228,6 +249,26 @@ const DongniAdapter = {
     // ---------- 填分（全或无，模板=guangda #275 两遍式，#296） ----------
     fillScores(scores) {
         this.lastFillError = '';
+        this._batchPending = null;
+        const root = this._multiPaperRoot();
+        if (root) {
+            const state = readDongniBatch(DongniScoreBoard, root);
+            const error = this._batchStartError(state);
+            const run = window.aiGradingState?.activeRun;
+            const paper = state?.paper;
+            const changed = run?.imageUrls.length && (!paper || paper.identity !== run.paperId
+                || paper.imageUrls.length !== run.imageUrls.length
+                || paper.imageUrls.some((url, index) => url !== run.imageUrls[index]));
+            if (error || this._batchSubmitting || !state?.writable || !state.paper?.imageUrls.length
+                || changed || !Array.isArray(scores) || scores.length !== 1 || !DongniScoreBoard._valid(scores[0], state.unit)) {
+                this.lastFillError = error || '请核对当前答卷和给分档位后继续';
+                return false;
+            }
+            // 原生评分板提交时才选中答卷并给分，批改弹窗可以先暂停、纠错或取消。
+            this._batchPending = { task: state.task, key: state.paper.key, identity: state.paper.identity, revision: state.paper.revision,
+                signature: state.unit.signature, score: scores[0] };
+            return true;
+        }
         if (DongniScoreBoard.shouldInitialize()) {
             const filled = DongniScoreBoard.fillScores(scores);
             this.lastFillError = DongniScoreBoard.lastFillError;
@@ -294,6 +335,8 @@ const DongniAdapter = {
 
     // ---------- 提交（失败必须显式失败，#296；精确匹配+生效验证，#298-②） ----------
     submitGrade(guard) {
+        this.lastSubmitError = '';
+        if (this._batchPending || this._multiPaperRoot()) return this._submitBatchPaper(guard);
         if (DongniScoreBoard.shouldInitialize()) return DongniScoreBoard.submitGrade(guard);
         if (!this.shouldInitialize()) return false;
         const btns = Array.from(document.querySelectorAll(DONGNI_SELECTORS.SUBMIT_BUTTON));
@@ -333,8 +376,61 @@ const DongniAdapter = {
         });
     },
 
+    async _submitBatchPaper(guard) {
+        if (this._batchSubmitting) return false;
+        const pending = this._batchPending;
+        this._batchPending = null;
+        if (!pending) {
+            guard?.onNotDispatched?.();
+            return false;
+        }
+
+        this._batchSubmitting = true;
+        try {
+            await guard?.verify();
+            const error = this._batchStartError(this._batchState());
+            if (error) {
+                this.lastSubmitError = error;
+                return false;
+            }
+            const receipt = this._batchReceiptKey(pending.task);
+            const status = await submitDongniBatchPaper(DongniScoreBoard, () => this._batchState(), pending, guard,
+                () => window.sessionStorage.setItem(receipt, pending.key));
+            if (status === 'saved') {
+                window.sessionStorage.removeItem(receipt);
+                return true;
+            }
+            if (status === 'blocked') {
+                this.lastSubmitError = '当前答卷或给分栏已变化，请核对后继续';
+                guard?.onNotDispatched?.();
+            } else {
+                this.lastSubmitError = '上次提交结果待确认，请先查看阅卷记录';
+            }
+            return false;
+        } finally {
+            this._batchSubmitting = false;
+        }
+    },
+
+    isGradingTaskComplete() {
+        const root = this._multiPaperRoot();
+        const parent = root && readDongniBatchBoard(DongniScoreBoard, root)?.parent;
+        return parent?.isReadComplete === true || parent?.taskFinishDialog === true;
+    },
+
     // ---------- 等待下一份（强信号优先；弱信号不做触发，铁律） ----------
     async waitForNextPaper(oldImageUrl, options = {}) {
+        if (this._multiPaperRoot()) {
+            const task = options.taskId || this.getTaskIdentifier();
+            for (let count = 0; count < 125; count++) {
+                if (options.signal?.aborted || this.getTaskIdentifier() !== task || this.isGradingTaskComplete()) return false;
+                const paper = this._batchState()?.paper;
+                if (paper?.imageUrls.length && (options.paperId ? paper.identity !== options.paperId
+                    : oldImageUrl && !paper.imageUrls.includes(oldImageUrl))) return true;
+                await new Promise(resolve => setTimeout(resolve, 100));
+            }
+            return false;
+        }
         if (DongniScoreBoard.shouldInitialize()) return DongniScoreBoard.waitForNextPaper(oldImageUrl, options);
         console.log('[懂你] 等待下一份答卷...');
         const oldId = this.getPaperIdentity();
