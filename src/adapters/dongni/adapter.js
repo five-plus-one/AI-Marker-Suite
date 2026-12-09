@@ -1,4 +1,7 @@
-const DONGNI_READ_HOSTS = ['www.dongni100.com', 'nicezhuanye.dongni100.com'];
+function isDongniHost() {
+    const { hostname, protocol } = window.location;
+    return hostname === 'www.dongni100.com' || (hostname === 'nicezhuanye.dongni100.com' && protocol === 'https:');
+}
 
 const DongniScoreBoard = {
     ...DongniReadPaper,
@@ -7,9 +10,7 @@ const DongniScoreBoard = {
         return new URLSearchParams(window.location.search);
     },
     shouldInitialize() {
-        return DONGNI_READ_HOSTS.includes(window.location.hostname)
-            && (window.location.hostname === 'www.dongni100.com' || window.location.protocol === 'https:')
-            && /^\/v2\/read-paper\/?$/.test(window.location.pathname);
+        return isDongniHost() && /^\/v2\/read-paper\/?$/.test(window.location.pathname);
     },
     getTaskIdentifier() {
         const query = this._query();
@@ -21,7 +22,7 @@ const DongniScoreBoard = {
 const DongniAdapter = {
     name: '懂你系统',
     id: 'dongni',
-    urlPatterns: ['*://www.dongni100.com/*', 'https://nicezhuanye.dongni100.com/*'],
+    urlPatterns: ['*://www.dongni100.com/*', '*://nicezhuanye.dongni100.com/*'],
     iconUrl: '',
 
     shouldInitialize() {
@@ -552,7 +553,7 @@ const DongniAdapter = {
 };
 
 (function registerDongniAdapter() {
-    if (!DONGNI_READ_HOSTS.includes(window.location.hostname)) return;
+    if (!isDongniHost()) return;
     let observer;
     function register() {
         if (!DongniAdapter.shouldInitialize()) return false;
