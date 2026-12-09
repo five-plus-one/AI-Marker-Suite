@@ -192,7 +192,9 @@ showPapers(['A', 'B', 'C'].map(newPaper));
     requests.find(item => item.key === 'D').response(2);
     await until(() => byId('asd-minimized-bar') && !confirm().disabled);
     assert(pane().getBoundingClientRect().width <= innerWidth - 15, '标准弹窗随可用宽度缩放');
-    assert(getComputedStyle(pane()).colorScheme.includes('dark') === matchMedia('(prefers-color-scheme:dark)').matches, '标准弹窗适配系统主题');
+    const panelStyle = getComputedStyle(pane());
+    assert(panelStyle.colorScheme.includes('light') && !panelStyle.colorScheme.includes('dark') &&
+        panelStyle.backgroundColor === 'rgb(255, 255, 255)' && panelStyle.color === 'rgb(23, 32, 51)', '深浅系统均使用浅色评分弹窗');
     byId('minimize-btn').click();
     assert(!pane().querySelector('.asd-grid').getClientRects().length && document.activeElement.id === 'restore-btn', '最小化后焦点进入底部胶囊');
     byId('minimized-cancel-btn').click();
