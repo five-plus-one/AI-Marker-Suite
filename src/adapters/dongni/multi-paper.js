@@ -1,4 +1,4 @@
-function readDongniBatch(scoreBoard, root) {
+function readDongniBatchBoard(scoreBoard, root) {
     if (!root) return null;
     const doc = root.ownerDocument;
     const board = doc.querySelector('#read-paper-score-board');
@@ -15,10 +15,17 @@ function readDongniBatch(scoreBoard, root) {
     const task = scoreBoard.getTaskIdentifier();
     const state = { doc, root, board, vm, parent, task };
     const unit = scoreBoard._unit(state);
+    if (!unit || doc.querySelector('.question-block')?.textContent.trim().replace(/^题块[：:]\s*/, '') !== unit.label) return null;
+    return { ...state, unit };
+}
+
+function readDongniBatch(scoreBoard, root) {
+    const state = readDongniBatchBoard(scoreBoard, root);
+    if (!state) return null;
+    const { parent, vm, doc, unit, task } = state;
     const items = parent.itemBatchList;
     const cards = Array.from(root.querySelectorAll(':scope > li.img-li'));
-    if (!unit || !Array.isArray(items) || items.length !== cards.length || !Array.isArray(parent.batchListChecked)) return null;
-    if (doc.querySelector('.question-block')?.textContent.trim().replace(/^题块[：:]\s*/, '') !== unit.label) return null;
+    if (!Array.isArray(items) || items.length !== cards.length || !Array.isArray(parent.batchListChecked)) return null;
 
     const keys = new Set();
     const papers = [];
@@ -37,90 +44,83 @@ function readDongniBatch(scoreBoard, root) {
         keys.add(key);
         const selected = item.active === true;
         if (element.classList.contains('active') !== selected || parent.batchListChecked.includes(item) !== selected) return null;
-        const urls = scoreBoard._imageUrls(element, item);
-        const imageUrls = urls.every(url => url.startsWith('https://cdn.dongni100.com/upload/answerCard/')) ? urls : [];
-        papers.push({ key, label: '第 ' + (index + 1) + ' 张', revision: JSON.stringify([index, item.saveFileUrl]),
-            imageUrls, element, selected });
+        papers.push({ key, item, element, selected });
     }
     const blocked = Array.from(doc.querySelectorAll('.el-dialog__wrapper, .el-message-box__wrapper, .v-modal'))
         .some(element => scoreBoard._visible(element));
     const writable = vm.autoSubmit === false && !blocked && typeof vm.pointScoreChange === 'function'
         && typeof vm.$nextTick === 'function' && scoreBoard._markedCount(state) !== null;
-    return { ...state, unit, papers, writable, score: unit.entry.score };
+    const selected = papers.filter(paper => paper.selected);
+    if (selected.length !== parent.batchListChecked.length) return null;
+    const paper = selected.length > 1 ? null : selected[0] || papers[0];
+    if (paper) {
+        const urls = scoreBoard._imageUrls(paper.element, paper.item);
+        paper.imageUrls = urls.every(url => url.startsWith('https://cdn.dongni100.com/upload/answerCard/')) ? urls : [];
+        paper.identity = JSON.stringify([task, paper.key]);
+        paper.revision = JSON.stringify([paper.item.saveFileUrl, paper.imageUrls]);
+    }
+    return { ...state, paper, papers, selected, writable, score: unit.entry.score };
 }
 
-function dongniBatchReady(state) {
-    const { papers, parent } = state;
-    if (!state.writable || !papers.length || papers.some(paper => !paper.imageUrls.length)) return false;
-    return !papers.some(paper => paper.selected) ||
-        (parent.itemBatchList.length === 1 && papers[0].selected && state.score === '');
+function dongniBatchStartError(state) {
+    if (state.vm.autoSubmit !== false) return '请关闭阅卷平台的“自动提交”后继续';
+    if (state.selected.length > 1) return '请取消答卷多选后继续';
+    if (state.selected.length && state.score !== '') return '当前答卷已有待提交的分数，请在阅卷平台处理后继续';
+    return '';
 }
 
-async function submitDongniBatchGroup(scoreBoard, readBatch, group) {
+async function submitDongniBatchPaper(scoreBoard, readBatch, pending, guard, onDispatch) {
     const initial = readBatch();
-    if (!initial || !dongniBatchReady(initial) || initial.task !== group.taskKey ||
-        !scoreBoard._valid(group.score, initial.unit) || group.signal.aborted || !group.isCurrent()) return 'blocked';
-
-    const targets = new Map(group.papers.map(paper => [paper.key, paper.revision]));
-    const original = new Map(initial.papers.map(paper => [paper.key, paper.revision]));
-    if (!targets.size || targets.size !== group.papers.length ||
-        group.papers.some(paper => original.get(paper.key) !== paper.revision)) return 'blocked';
-
-    const sameBatch = state => state?.task === initial.task && state.vm === initial.vm &&
-        state.root === initial.root && state.unit.signature === initial.unit.signature &&
-        state.papers.length === original.size && state.papers.every(paper => original.get(paper.key) === paper.revision);
+    const matchesPending = state => state?.paper?.identity === pending.identity && state.paper.revision === pending.revision
+        && state.unit.signature === pending.signature;
+    if (!matchesPending(initial) || dongniBatchStartError(initial) || !scoreBoard._valid(pending.score, initial.unit)) return 'blocked';
+    const { paper } = initial;
+    const sameTarget = state => matchesPending(state) && state.vm === initial.vm && state.root === initial.root
+        && state.paper.element === paper.element;
     let userAction = false;
     let dispatched = false;
     let scoreStaged = false;
-    const canPrepare = state => sameBatch(state) && state.writable && !userAction && !group.signal.aborted
-        && group.isCurrent() && state.papers.every(paper => paper.imageUrls.length);
-    const matchesSelection = state => state.papers.every(paper => paper.selected === targets.has(paper.key));
+    const canPrepare = state => sameTarget(state) && state.writable && state.paper.imageUrls.length
+        && state.parent.isAllImgLoadOver?.() !== false && !userAction && !guard?.signal?.aborted && (!guard || guard.isCurrent());
     const tick = () => new Promise(resolve => initial.vm.$nextTick(resolve));
     const stopOnInput = event => {
-        if (event.isTrusted && !event.target.closest?.('#ai-multi-paper-review, .ai-grade-btn')) userAction = true;
+        if (event.isTrusted) userAction = true;
     };
+    if (!canPrepare(initial)) return 'blocked';
     const events = ['pointerdown', 'keydown', 'change'];
     for (const type of events) initial.doc.addEventListener(type, stopOnInput, true);
     try {
-        for (const [key] of targets) {
-            const state = readBatch();
-            if (!canPrepare(state)) return 'blocked';
-            const paper = state.papers.find(paper => paper.key === key);
-            if (paper.selected) continue;
+        if (!paper.selected) {
             paper.element.click();
             await tick();
         }
 
         let state = readBatch();
-        if (!canPrepare(state) || !matchesSelection(state)) return 'blocked';
-        scoreStaged = scoreBoard._setNativeScore(state, state.unit, group.score);
+        if (!canPrepare(state) || !state.paper.selected) return 'blocked';
+        scoreStaged = scoreBoard._setNativeScore(state, state.unit, pending.score);
         if (!scoreStaged) return 'blocked';
         await tick();
 
         state = readBatch();
-        if (!canPrepare(state) || !matchesSelection(state) || !scoreBoard._scoreMatches(state, state.unit, group.score)) return 'blocked';
+        if (!canPrepare(state) || !state.paper.selected || !scoreBoard._scoreMatches(state, state.unit, pending.score)) return 'blocked';
         const button = scoreBoard._submitButton(state);
         if (!button) return 'blocked';
 
+        onDispatch();
         dispatched = true;
-        const retired = () => state.parent.itemBatchList.every(item => item.hide === true || !targets.has(String(item.examResultItemId)));
-        const saved = await scoreBoard._confirmNativeSubmit(state, button, group.score, group.signal, targets.size, retired);
+        const retired = () => state.parent.itemBatchList.every(item => item.hide === true || String(item.examResultItemId) !== paper.key);
+        const saved = await scoreBoard._confirmNativeSubmit(state, button, pending.score, guard?.signal, 1, retired);
         return saved ? 'saved' : 'unknown';
     } catch (error) {
-        console.warn('[懂你] 批量给分异常', error);
+        console.warn('[懂你] 提交答卷异常', error);
         return dispatched ? 'unknown' : 'blocked';
     } finally {
         for (const type of events) initial.doc.removeEventListener(type, stopOnInput, true);
         if (!dispatched && !userAction) {
             const state = readBatch();
-            if (sameBatch(state) && state.writable) {
-                const selected = state.papers.filter(paper => paper.selected);
-                if (selected.every(paper => targets.has(paper.key))) {
-                    if (scoreStaged) scoreBoard._setNativeScore(state, state.unit, initial.score ?? '');
-                    for (const paper of selected) {
-                        if (!initial.papers.find(original => original.key === paper.key).selected) paper.element.click();
-                    }
-                }
+            if (sameTarget(state) && state.writable && state.paper.selected) {
+                if (scoreStaged) scoreBoard._setNativeScore(state, state.unit, initial.score ?? '');
+                if (!paper.selected) state.paper.element.click();
             }
         }
     }

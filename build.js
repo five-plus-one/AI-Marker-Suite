@@ -296,7 +296,7 @@ const BUILD_CONFIGS = [
                 '*://yuejuan.wzedu.cn/*',
                 '*://*.lcedu.net.cn/*',
                 '*://www.dongni100.com/*',
-                '*://nicezhuanye.dongni100.com/v2/read-paper*',
+                '*://nicezhuanye.dongni100.com/*',
                 '*://dongni100.com/*',
                 '*://ejt.xkw.com/*',
                 '*://yy.eduer.co/pages/exam/review/review.aspx*',
