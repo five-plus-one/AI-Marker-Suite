@@ -387,13 +387,25 @@ const PresetManager = {
         }
         return window.location.pathname + window.location.hash;
     },
+    getGradingWorkflow(config = this.getCurrentConfig()) {
+        const workflow = config.workflowId ? WorkflowManager.getWorkflow(config.workflowId) : null;
+        if (!workflow?.model?.provider) return workflow;
+        const primary = getGradingModelChoice(workflow, config.quickModels, config.gradingMode, 'primary');
+        if (!workflow.dualEval?.enabled) return { ...workflow, model: primary.model };
+        const dualEval = { ...workflow.dualEval };
+        for (const role of ['secondary', 'arbitration']) {
+            const choice = getGradingModelChoice(workflow, config.quickModels, config.gradingMode, role);
+            if (choice) dualEval[role] = choice.model;
+        }
+        return { ...workflow, model: primary.model, dualEval };
+    },
     // 获取当前生效的 AI 调用配置（优先使用工作流，回退到直接配置）
     getActiveCallConfig() {
         const config = this.getCurrentConfig();
 
         // 优先使用工作流
         if (config.workflowId) {
-            const wfConfig = WorkflowManager.getWorkflowModelConfig(config.workflowId);
+            const wfConfig = WorkflowManager.getWorkflowModelConfig(config.workflowId, this.getGradingWorkflow(config));
             if (wfConfig) {
                 return {
                     ...config,
