@@ -23,6 +23,10 @@ window.getUIRoot = () => document.body;
 window.showToast = () => {};
 window.GM_xmlhttpRequest = request => {
     if (request.method === 'GET') {
+        if (request.url.endsWith('/v1/account/wallet')) {
+            queueMicrotask(() => request.onload({ status: 200, responseText: '{"balance":0,"unit":"CNY"}' }));
+            return { abort() {} };
+        }
         cloudRequests.push({ url: request.url, headers: request.headers, anonymous: request.anonymous });
         queueMicrotask(() => cloudPolicy ? request.onload({ status: 200, finalUrl: request.url, responseText: JSON.stringify(cloudPolicy) }) : request.onerror());
         return { abort() {} };
@@ -351,8 +355,11 @@ window.GM_xmlhttpRequest = request => {
         handleProviderChange();
         check(get('official-endpoint-field').hidden && !custom.hidden && get('api-endpoint').value.includes('api.openai.com'), '自定义服务保持网关配置');
         check(get('manual-api-field').open && get('official-account-field').hidden, '自定义服务直接展示手填设置');
-        check(cloudRequests.length === 1 && cloudRequests[0].url === SCRIPT_CONFIG.API_ROUTING_URL
-            && cloudRequests[0].anonymous && !cloudRequests[0].headers, '云控读取独立于密钥与答卷');
+        const routingRequests = cloudRequests.filter(request => request.url === SCRIPT_CONFIG.API_ROUTING_URL);
+        const modelRequests = cloudRequests.filter(request => request.url === SCRIPT_CONFIG.API_MODELS_URL);
+        check(routingRequests.length === 1 && modelRequests.length === 1 &&
+            [...routingRequests, ...modelRequests].every(request => request.anonymous && !request.headers),
+            '线路和模型目录的读取独立于密钥与答卷');
         const cloudMain = 'https://regional-fixture.ai.five-plus-one.com/v1/chat/completions';
         cloudPolicy = { revision: 2, official: { endpoint: cloudMain, backupEndpoint: shanghai } };
         officialApiRoutingChecked = 0;

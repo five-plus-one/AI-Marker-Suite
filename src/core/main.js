@@ -368,7 +368,7 @@ async function startAutoGrading() {
 
         // 获取工作流信息（用于双评判断）
         const workflowId = presetConfig.workflowId;
-        const sourceWorkflow = workflowId ? WorkflowManager.getWorkflow(workflowId) : null;
+        const sourceWorkflow = workflowId ? (PresetManager.getGradingWorkflow?.(presetConfig) ?? WorkflowManager.getWorkflow(workflowId)) : null;
         const workflow = sourceWorkflow ? JSON.parse(JSON.stringify(sourceWorkflow)) : null;
         const isDualEval = workflow && workflow.dualEval && workflow.dualEval.enabled;
         const diagnosticGradingId = typeof DiagnosticLog === 'undefined' ? undefined : DiagnosticLog.traceId();

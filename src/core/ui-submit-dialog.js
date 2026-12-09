@@ -342,38 +342,49 @@ function bindSubmitDialogWindow(dialog, { onCancel, onMinimize, onRestore }) {
 }
 
 function mountNextGradingMode(dialog, mode, scope, getPending, setPending) {
+    const current = Object.hasOwn(GRADING_MODE_LABELS, mode) ? mode : 'normal';
+    const next = scope === 'batch' ? '下一屏' : '下一份';
+    const thisItem = scope === 'batch' ? '本屏' : '本份';
     const control = document.createElement('div');
     control.className = 'asd-next-mode';
-    const select = document.createElement('select');
-    const clear = document.createElement('option');
-    clear.value = '';
-    const where = scope === 'batch' ? '从下一屏开始' : '从下一份开始';
-    clear.textContent = where + '切换模式';
-    select.append(clear);
-    select.setAttribute('aria-label', where + '切换模式');
-    for (const [value, label] of Object.entries(GRADING_MODE_LABELS)) {
-        if (value === mode) continue;
-        const option = document.createElement('option');
-        option.value = value;
-        option.textContent = label;
-        select.append(option);
-    }
+    const group = document.createElement('div');
+    group.className = 'fp-embedded-segmented';
+    group.setAttribute('role', 'group');
+    group.setAttribute('aria-label', '从' + next + '起切换模式');
     const hint = document.createElement('span');
+    hint.className = 'asd-next-mode-hint';
     hint.setAttribute('role', 'status');
-    const update = () => {
-        select.value = getPending() || '';
-        hint.textContent = select.value
-            ? (scope === 'batch' ? '下一屏' : '下一份') + '将切换为' + GRADING_MODE_LABELS[select.value]
-            : '';
-        clear.textContent = select.value ? '沿用' + GRADING_MODE_LABELS[mode] : where + '切换模式';
-    };
-    select.addEventListener('change', () => {
-        setPending(select.value || null);
-        update();
-    });
-    control.append(select, hint);
+    for (const [value, label] of Object.entries(GRADING_MODE_LABELS)) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.dataset.mode = value;
+        button.textContent = label.replace(/模式$/, '');
+        button.setAttribute('aria-label', label);
+        if (value === current) button.setAttribute('aria-current', 'true');
+        button.addEventListener('click', () => {
+            setPending(value === current ? null : value);
+            update();
+        });
+        group.append(button);
+    }
+    function update() {
+        const pending = getPending();
+        for (const button of group.children) {
+            const value = button.dataset.mode;
+            const label = GRADING_MODE_LABELS[value];
+            if (value === current) {
+                button.dataset.fpTooltip = pending ? '取消切换，' + next + '继续使用' + label : '当前使用' + label;
+            } else {
+                button.setAttribute('aria-pressed', String(value === pending));
+                button.dataset.fpTooltip = '从' + next + '起切换为' + label + '（不中断' + thisItem + '）';
+            }
+        }
+        hint.textContent = pending ? next + '切至' + GRADING_MODE_LABELS[pending].replace(/模式$/, '') : '';
+    }
+    control.append(group, hint);
     dialog.querySelector('.asd-window-controls').before(control);
     update();
+    return group;
 }
 
 function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
@@ -471,7 +482,7 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
     const showCorrectionBtn = !isUnattended;
 
     const headerLabel = batchView ? escAi(batchView.label) : isTrial ? '试改确认' : '批改完成';
-    const modeTag = '<small class="asd-current-mode">' + (GRADING_MODE_LABELS[mode] || GRADING_MODE_LABELS.normal) + '</small>';
+    const modeTag = needsConfirmation ? '<small class="asd-current-mode">' + GRADING_MODE_LABELS.trial + '</small>' : '';
     const pacingTag = pacingActive
         ? `<span style="color:#0f7b6c;font-weight:normal;font-size:12px;margin-left:8px;">[拟人节奏 · 延迟 ${pacingDelaySeconds}s]</span>`
         : '';
@@ -583,14 +594,12 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
             #auto-submit-dialog #asd-heading:focus { outline: none; }
             #auto-submit-dialog .asd-header { flex-wrap: wrap; column-gap: 10px; }
             #auto-submit-dialog .asd-current-mode { color: #425670; font-size: 12px; margin-inline-start: 8px; }
-            #auto-submit-dialog .asd-next-mode { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-width: 0; }
-            #auto-submit-dialog .asd-next-mode select {
-                color: #172033; background: #fff; border: 1px solid #cdd7e5;
-                border-radius: 8px; padding: 4px 8px; max-width: 100%; min-height: 44px; font: inherit; font-size: 13px;
+            #auto-submit-dialog .asd-next-mode {
+                display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-width: 0;
+                cursor: default; color-scheme: light only;
             }
-            #auto-submit-dialog .asd-next-mode select:focus-visible { outline: 2px solid #2563a7; outline-offset: 2px; }
-            #auto-submit-dialog .asd-next-mode span { color: #425670; font-size: 12px; }
-            #auto-submit-dialog .asd-next-mode span:empty { display: none; }
+            #auto-submit-dialog .asd-next-mode-hint { color: #1d4ed8; font-size: 12px; white-space: nowrap; }
+            #auto-submit-dialog .asd-next-mode-hint:empty { display: none; }
             @media (max-width: 460px) {
                 #auto-submit-dialog .asd-next-mode { width: 100%; order: 2; }
             }

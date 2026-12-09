@@ -1,0 +1,137 @@
+<!doctype html><meta charset="utf-8"><title>Model catalog acceptance</title>
+<script>
+const vmStore={}, walletCalls=[];
+const syntheticKey = 'sk-fixture-account-wallet-123456';
+let balanceResponse = { balance: 12.34, unit: "CNY", username: "private-fixture-username" }, walletStatus = 200;
+const row = (id,name,multiplier,summary)=>({id,name,multiplier,multiplierLabel:multiplier+'x',family:name,summary,enabled:true,vision:true});
+let directory = {
+  revision:1,defaultModelId:'aimarker-fast',multiplierNote:'以等量输入与输出的标准费率估算，实际费用由用量和缓存决定。',
+  recommendations:{normal:'aimarker-fast',trial:'aimarker-pro',unattended:'qwen3.8-flash',dualPrimary:'aimarker-fast',dualSecondary:'deepseek-flash',dualArbitration:'aimarker-pro'},
+  models:[
+    row('aimarker-fast','阅卷极速版',1,'适合大多数日常阅卷题型。'),
+    row('aimarker-pro','阅卷进阶版',5.73,'适合评分标准较复杂的题目。'),
+    row('deepseek-flash','DeepSeek Flash',1.33,'适合需要结合图表与文字判断的题目。'),
+    row('mimo-v2.6-flash','小米 MiMo Flash',0.4,'适合默写、填空等批量阅卷。'),
+    row('mimo-v2.6-pro','小米 MiMo Pro',1.2,'适合需要综合文字和图形的复杂题。'),
+    row('qwen3.8-flash','通义千问 Flash',0.47,'适合中文作答和含图的主观题。'),
+    row('qwen3.8-max','通义千问 Max',6.4,'适合信息量较大的中文图文综合题。')
+  ]
+};
+window.GM_getValue=(key,fallback)=>vmStore[key]??fallback;
+window.GM_setValue=(key,value)=>{vmStore[key]=value;};
+window.getUIRoot=()=>document.body;
+window.showToast=()=>{};
+window.getChannelName=()=> 'dev';window.getBuildChannel=()=> 'dev';window.getBuildChannelLabel=()=> 'dev';
+window.clearUnsavedChanges=()=>{};window.markUnsavedChanges=()=>{};
+window.GM_xmlhttpRequest=options=>{
+  let cancelled=false;
+  queueMicrotask(()=>{
+    if(cancelled) return;
+    if(options.url.endsWith('/v1/api-models.json')) return options.onload({status:200,responseText:JSON.stringify(directory)});
+    if(options.url.endsWith('/v1/account/wallet')) {
+      walletCalls.push({url:options.url,auth:options.headers.Authorization,method:options.method,data:options.data});
+      return options.onload({status:walletStatus,responseText:JSON.stringify(balanceResponse)});
+    }
+    options.onerror?.();
+  });
+  return {abort(){cancelled=true;}};
+};
+</script>
+<script src="../../node_modules/@fiveplusone/embedded-ui/index.cjs"></script>
+<script src="../../src/core/config.js"></script>
+<script src="../../src/core/state.js"></script>
+<script src="../../src/core/blank-detector.js"></script>
+<script src="../../src/core/runtime.js"></script>
+<script src="../../src/core/score.js"></script>
+<script src="../../src/core/marker-account.js"></script>
+<script src="../../src/core/ai-engine.js"></script>
+<script src="../../src/core/preset.js"></script>
+<script src="../../src/core/ui-modal.js"></script>
+<script src="../../src/core/ui-settings.js"></script>
+<script src="../../src/core/correction.js"></script>
+
+<body style="margin:0;background:#eef0f3"><pre id="result" hidden></pre><script>
+(async()=>{
+ const runId = new URLSearchParams(location.search).get('run');
+ const result = payload => document.getElementById('result').textContent = btoa(unescape(encodeURIComponent(JSON.stringify({runId,width:innerWidth,...payload}))));
+ const checks=[];
+ const assert=(ok,message)=>{if(!ok)throw Error(message);checks.push(message);};
+ const wait=()=>new Promise(resolve=>setTimeout(resolve,15));
+ async function until(fn,message) { for(let i=0;i<160;i++){if(fn())return;await wait();} throw Error(message); }
+ const capture=async name=>{if(window.__captureBrowserFixture)await window.__captureBrowserFixture(name);};
+ const id=value=>document.getElementById(value);
+ const get=(root,model)=>root.querySelector('.quick-model-option[data-quick-model-focus="'+model+'"]');
+ const nav=page=>document.querySelector('.settings-nav-item[data-page='+page+']').click();
+ try {
+   window.dockFloatingButtons=()=>{};window.undockFloatingButtons=()=>{};
+   ProviderManager.getProvider('5plus1官方').apiKey=syntheticKey;
+   renderChangelog=()=>{};
+   createSettingsPanel({deferOpen:true});
+   openSettingsPanel();
+   nav('grading');
+   const grading=id('quick-model-for-grading'), ai=id('quick-model-for-ai');
+   await until(()=>get(grading,'mimo-v2.6-flash'),'在线模型未显示');
+   const toggle = grading.querySelector('.quick-model-toggle');
+   assert(toggle.getAttribute('aria-expanded')==='false' && toggle.textContent.includes('阅卷极速版 1x') &&
+       !get(grading,'aimarker-fast').offsetHeight,'批改页默认折叠，在标题显示已选模型和倍率');
+   assert(id('answer-preview').getBoundingClientRect().top < innerHeight &&
+       id('rubric-preview').getBoundingClientRect().top < innerHeight, '折叠时参考答案和评分标准保留在首屏');
+   await capture('grading-models-collapsed');
+   toggle.click();
+   assert(get(grading,'aimarker-fast').textContent.includes('1x')&&get(grading,'aimarker-fast').textContent.includes('推荐'),'普通模式推荐极速版且显示 1x');
+   id('mode-trial').click();
+   assert(get(grading,'aimarker-pro').textContent.includes('推荐'),'切换试改模式后推荐进阶模型');
+   id('mode-unattended').click();
+   assert(get(grading,'qwen3.8-flash').textContent.includes('推荐'),'无人模式使用独立推荐');
+   assert(getComputedStyle(grading).backgroundColor==='rgb(255, 255, 255)'&&getComputedStyle(grading).colorScheme.includes('light'),'系统深色时保持浅色');
+   assert(get(grading,'mimo-v2.6-flash').offsetHeight>=44 && !get(grading,'mimo-v2.6-flash').hasAttribute('title'),'模式操作支持触屏与共享提示');
+   get(grading,'mimo-v2.6-flash').click();
+   assert(PresetManager.getGradingWorkflow().model.model==='mimo-v2.6-flash' && get(ai,'mimo-v2.6-flash').getAttribute('aria-pressed')==='true','直接保存主模型并同步两个入口');
+   await capture('grading-quick-models');
+   const dual = WorkflowManager.getWorkflow('dual-eval') || Object.values(WorkflowManager.data.workflows).find(w=>w.dualEval?.enabled);
+   const cfg=PresetManager.getCurrentConfig();
+   cfg.workflowId=dual.id;WorkflowManager.setActive(dual.id);fillFormFromActivePreset();
+   await until(()=>grading.querySelector('[data-quick-model-focus=secondary]'),'双评副模型入口未显示');
+   get(grading,'mimo-v2.6-flash').click();
+   grading.querySelector('[data-quick-model-focus=secondary]').click();
+   assert(get(grading,'deepseek-flash').textContent.includes('推荐'),'双评副模型展示独立推荐');
+   get(grading,'qwen3.8-max').click();
+   assert(PresetManager.getGradingWorkflow().dualEval.secondary.model==='qwen3.8-max'&&PresetManager.getGradingWorkflow().model.model==='mimo-v2.6-flash','主副模型分别选择');
+   assert(JSON.stringify(PresetManager.getGradingWorkflow().dualEval.arbitration)===JSON.stringify(dual.dualEval.arbitration),'更改主副模型时保留原仲裁模型');
+   grading.querySelector('[data-quick-model-focus=arbitration]').click();
+   assert(get(grading,'aimarker-pro').textContent.includes('推荐'),'仲裁角色有独立推荐');
+   get(grading,'mimo-v2.6-pro').click();
+   assert(PresetManager.getGradingWorkflow().dualEval.arbitration.model==='mimo-v2.6-pro'&&PresetManager.getGradingWorkflow().dualEval.secondary.model==='qwen3.8-max','仲裁模型可单独选择');
+   const selectedRole = grading.querySelector('.quick-model-role[aria-pressed="true"]');
+   assert(selectedRole?.textContent==='仲裁模型' && getComputedStyle(selectedRole).backgroundColor==='rgb(23, 32, 51)' &&
+       getComputedStyle(selectedRole).color==='rgb(255, 255, 255)' &&
+       !grading.querySelector('.quick-model-roles').contains(grading.querySelector('.quick-model-edit')),
+       '仲裁角色有清晰深色选中态，编辑按钮位于角色区外');
+   grading.querySelector('.quick-model-header').scrollIntoView({block:'start'});
+   await capture('arbitration-models');
+   grading.querySelector('[data-quick-model-focus=secondary]').click();
+   directory={...directory,revision:2,models:directory.models.filter(m=>m.id!=='qwen3.8-max'),recommendations:{...directory.recommendations,dualSecondary:'deepseek-flash'}};
+   officialModelCheckedAt=null;await refreshOfficialModelCatalog();renderWorkflowInfo();
+   assert(!get(grading,'qwen3.8-max')&&get(grading,'deepseek-flash').getAttribute('aria-pressed')==='true'&&grading.textContent.includes('已自动切换'),'下架副模型时同步回退并提示');
+   assert(PresetManager.getGradingWorkflow().dualEval.secondary.model==='deepseek-flash','下架后运行配置使用当前推荐');
+   nav('ai');
+   await until(()=>id('marker-wallet').querySelector('[data-marker-wallet-value]').textContent.includes('12.34'),'未显示官方余额');
+   assert(walletCalls[0]?.method==='GET'&&walletCalls[0].auth==='Bearer '+syntheticKey&&!walletCalls[0].url.includes(syntheticKey)&&walletCalls[0].data===undefined,'凭证只在官方请求授权头');
+   assert(!id('marker-wallet').textContent.includes(syntheticKey)&&!id('marker-wallet').textContent.includes('private-fixture-username'),'仅显示余额，不展示账号名或密钥');
+   balanceResponse.balance=0;id('marker-wallet').querySelector('[data-marker-wallet-refresh]').click();
+   await until(()=>id('marker-wallet').querySelector('[data-marker-wallet-value]').textContent.includes('0.00'),'刷新未更新零余额');
+   id('marker-wallet').scrollIntoView({block:'start'});
+   const walletBounds=id('marker-wallet').getBoundingClientRect();
+   assert(walletBounds.top>=0 && walletBounds.bottom<=innerHeight &&
+     id('marker-wallet').textContent.includes('5plus1API 余额'),'余额卡含服务名称，完整显示在可视区');
+   await capture('ai-quick-models-and-wallet');
+   walletStatus=502;id('marker-wallet').querySelector('[data-marker-wallet-refresh]').click();
+   await until(()=>id('marker-wallet').querySelector('[data-marker-wallet-value]').textContent.includes('稍后刷新'),'异常未温和降级');
+   const officialCount=walletCalls.length;
+   id('ai-provider').value='OpenAI兼容';id('ai-provider').dispatchEvent(new Event('change'));
+   await wait();
+   assert(id('marker-wallet').hidden&&walletCalls.length===officialCount,'第三方不展示也不查询官方余额');
+   result({passed:true,checks});
+ }catch(error){result({passed:false,checks,error:error.message,stack:error.stack});}
+})();
+</script>
