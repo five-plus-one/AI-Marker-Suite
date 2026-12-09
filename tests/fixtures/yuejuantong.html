@@ -33,10 +33,25 @@
     window.GM_registerMenuCommand = () => {};
     window.GM_xmlhttpRequest = options => { queueMicrotask(() => options.onerror?.()); return { abort() {} }; };
     window.unsafeWindow = window;
-    const bfzksLegacyMap = function () {};
-    bfzksLegacyMap.prototype.get = () => undefined;
-    bfzksLegacyMap.prototype.put = () => {};
-    if (location.hostname === 'www.bfzks.com') window.Map = bfzksLegacyMap;
+    const bfzks = location.hostname === 'www.bfzks.com';
+    const mxlm = location.hostname === 'mxlm.onlyets.com';
+    const markviewLegacyMap = function () {};
+    markviewLegacyMap.prototype.get = () => undefined;
+    markviewLegacyMap.prototype.put = () => {};
+    if (bfzks || mxlm) window.Map = markviewLegacyMap;
+
+    function scoreChoices(maxScore) {
+        return Array.from({ length: maxScore * 2 + 1 }, (_, index) => '<li data-value="' + index / 2 + '"></li>').join('');
+    }
+    if (mxlm) {
+        document.querySelector('#td-rpe-title').insertAdjacentHTML('afterend',
+            '<label id="lblTSub">题号：</label><div class="btn-group"><button class="dropdown-toggle">19.1（一评）</button></div>');
+        document.querySelector('#score1').id = 'txtfixtureA';
+        document.querySelector('#score2').id = 'txtfixtureB';
+        document.querySelector('#panelKey').insertAdjacentHTML('afterend',
+            '<div id="tabMouse" hidden><ul id="ulfixtureA" class="ul_score">' + scoreChoices(6) +
+            '</ul><ul id="ulfixtureB" class="ul_score">' + scoreChoices(7) + '</ul></div>');
+    }
 </script>
 <script src="/__fixture/ai_marker.user.js"></script>
 <script>
@@ -48,12 +63,16 @@
         };
         try {
             const adapter = window.__AI_MARKER_ADAPTER__;
-            const bfzks = location.hostname === 'www.bfzks.com';
-            const platformName = bfzks ? '百分智考试服务' : '悦卷通阅卷';
+            const platformName = mxlm ? '辽宁名校联盟阅卷服务平台' : bfzks ? '百分智考试服务' : '悦卷通阅卷';
             check(adapter?.id === 'ruiya' && adapter.name === platformName, '阅卷入口与平台名称');
             if (bfzks) {
                 check(adapter.getQuestionContext()?.question === '第56-65题', '识别百分智原生题块名称');
-                check(window.Map === bfzksLegacyMap, '保留百分智页面的原生脚本行为');
+            }
+            if (mxlm) {
+                check(adapter.getQuestionContext()?.question === '19.1（一评）', '读取辽宁名校联盟的当前题号');
+            }
+            if (bfzks || mxlm) {
+                check(window.Map === markviewLegacyMap, '保留阅卷页面的原生脚本行为');
                 if (document.readyState === 'loading') {
                     await new Promise(resolve => document.addEventListener('DOMContentLoaded', resolve, { once: true }));
                 }
@@ -67,6 +86,15 @@
             check(inputs.map(input => input.maxScore).join(',') === '6,7', '提取两问各自满分');
             check(inputs.map(input => input.label).join(',') === '第（1）问,第（2）问', '按页面顺序识别小题');
             check(!adapter.fillScores([1]) && !adapter.fillScores([6.5, 7]) && !adapter.fillScores([0, null]), '缺项和越界分数拒绝写入');
+            if (mxlm) {
+                check(adapter.useDetectedScoreStep && inputs.every(input => input.roundStep === 0.5), '读取原站半分档位');
+                check(!adapter.fillScores([1.25, 7]), '拒绝录入原站评分档位之外的分数');
+                const hiddenPaper = document.querySelector('#hdMarkPic');
+                const student = hiddenPaper.value;
+                hiddenPaper.value = 'fixture-stale';
+                check(!adapter.getPaperIdentity() && !adapter.fillScores([0, 7]), '原站换卷期间暂停填分');
+                hiddenPaper.value = student;
+            }
             check(adapter.fillScores([0, 7]), '按小题录入零分和满分');
             check(inputs.map(input => input.element.value).join(',') === '0,7', '页面分值正确');
             check(document.querySelector('#rdKeyboard').checked, '填分时切换键盘打分');
@@ -126,7 +154,7 @@
             response = '0';
             check(adapter.fillScores([0, 0]) && await adapter.submitGrade(), '核对全零分确认和成功回执');
             check(await adapter.waitForNextPaper(image, { paperId, taskId }) && sent === 2 && confirmed === 1, '保存成功后识别同题新答卷');
-            if (bfzks) {
+            if (bfzks || mxlm) {
                 const imageB = document.querySelector('#imageFullScreen');
                 const dataUrl = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jMC8AAAAASUVORK5CYII=';
                 imageB.src = dataUrl;
@@ -134,11 +162,22 @@
                 const input = inputs[0].element;
                 input.id = 'txtfixture';
                 inputs[1].element.closest('.panel-item-input').remove();
-                document.querySelector('font span').textContent = '15';
+                const maxScore = mxlm ? 10 : 15;
+                const score = mxlm ? 8.5 : 13.5;
+                document.querySelector('font span').textContent = String(maxScore);
+                if (mxlm) {
+                    document.querySelector('#lblTSub + .btn-group button').textContent = '17（一评）';
+                    const palette = document.querySelector('#ulfixtureA');
+                    palette.id = 'ulfixture';
+                    palette.innerHTML = scoreChoices(maxScore);
+                    const question = adapter.getQuestionContext();
+                    check(question?.question === '17（一评）' && question.units[0]?.label === question.question
+                        && question.units[0]?.maxScore === 10, '单题评分项与页面题号、满分一致');
+                }
                 check((await adapter.gatherAnswerImages())[0] === dataUrl
-                    && await adapter.fetchImageAsBase64(dataUrl) === dataUrl.split(',')[1], '百分智可读取内嵌答卷图');
+                    && await adapter.fetchImageAsBase64(dataUrl) === dataUrl.split(',')[1], '读取内嵌答卷图');
                 const lastId = adapter.getPaperIdentity();
-                check(adapter.fillScores([13.5]) && input.value === '13.5', '百分智单框兼容半分且只填分');
+                check(adapter.fillScores([score]) && input.value === String(score) && sent === 2, '单题填入半分，等候提交');
                 completed = true;
                 button.onclick = () => {
                     const xhr = new XMLHttpRequest();
@@ -149,7 +188,7 @@
                     }));
                 };
                 check(await adapter.submitGrade() && sent === 3 && adapter.isGradingTaskComplete(),
-                    '百分智核对单题保存回执后识别任务完成');
+                    '核对单题保存回执后识别任务完成');
                 check(!await adapter.waitForNextPaper(dataUrl, { paperId: lastId, taskId }), '任务结束后不翻到其他卷');
             }
             document.querySelector('#reviewPanel').hidden = false;

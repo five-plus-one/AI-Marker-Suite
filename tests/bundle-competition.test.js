@@ -126,6 +126,25 @@ test('百分智考试服务只在已支持的阅卷入口注册', () => {
     }
 });
 
+test('辽宁名校联盟阅卷适配限定在 HTTPS 阅卷页', () => {
+    const host = 'mxlm.onlyets.com', path = '/mark/v6/view/fixture';
+    const result = run({ host, path });
+    assert.deepStrictEqual(result.errors, []);
+    assert.strictEqual(result.writes.length, 1);
+    assert.strictEqual(result.winner.name, '辽宁名校联盟阅卷服务平台');
+    for (const form of [
+        { host, path, protocol: 'http:' },
+        { host, path: '/mark' },
+        { host, path: '/mark/v6/view/' },
+        { host: 'school.mxlm.onlyets.com', path },
+        { host: 'mxlm.onlyets.com.example.org', path },
+    ]) {
+        const result = run(form);
+        assert.deepStrictEqual(result.errors, []);
+        assert.strictEqual(result.writes.length, 0);
+    }
+});
+
 // ---------- 2. 空槽矩阵：无命中 = 注册槽为空 / 串台对正确分派 ----------
 const allLabels = new Set(M.ADAPTERS.flatMap(a => a.near.map(n => n.label)));
 for (const [label, owner] of Object.entries(NEAR_BUNDLE_OWNER)) {
