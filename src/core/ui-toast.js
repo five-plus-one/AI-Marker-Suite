@@ -26,7 +26,8 @@ function ensureToastStyles() {
             transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1) !important;
             pointer-events: none !important; opacity: 0 !important;
             display: flex !important;
-            align-items: center !important; gap: 8px !important; max-width: 400px !important;
+            align-items: center !important; gap: 8px !important;
+            box-sizing: border-box !important; width: max-content !important; max-width: min(400px, calc(100vw - 24px)) !important;
             line-height: 1.4 !important;
         }
         .toast-notification.show {
