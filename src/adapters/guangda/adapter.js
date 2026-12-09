@@ -589,6 +589,125 @@ const GuangdaAdapter = {
 
 };
 
+
+function guangdaResourceKey(value, page) {
+    if (typeof value !== 'string' || !URL.canParse(value, page.document.baseURI)) return null;
+    const url = new URL(value, page.document.baseURI);
+    const paths = url.searchParams.getAll('path');
+    if (url.protocol !== 'https:' || url.origin !== page.location.origin || url.username || url.password
+        || !url.pathname.endsWith('/res.do') || paths.length !== 1 || !paths[0].trim()) return null;
+    url.searchParams.delete('t1');
+    return MarkingPaper.imageKey(url.href);
+}
+
+// 光大新入口的原站阅卷器使用 res.do 绘制答卷。
+const GuangdaResourceAdapter = {
+    ...GuangdaAdapter,
+
+    shouldInitialize() { return window.location.hostname === 'gdyj.yixx.cn'; },
+
+    _board() {
+        if (!this.isMarkingPage()) return null;
+        const page = typeof unsafeWindow === 'undefined' ? window : unsafeWindow;
+        const painter = page.document.querySelector(GUANGDA_SELECTORS.PAINTER);
+        const vm = painter?.closest('.page')?.__vue__;
+        return vm?.$options?.name === 'painter' ? { page, vm } : null;
+    },
+
+    _resourcePaper() {
+        const board = this._board();
+        const vm = board?.vm;
+        if (!vm || vm.ishp || Number(vm.isplyj) !== 0 || vm.vks?.length !== 1) return null;
+        const paper = vm.vks[0];
+        const task = vm.tz;
+        if (!paper?.isSubmit || Number(paper.tjstatus) !== 0
+            || !task?.testh || !task.kmh || !task.dth || !task.dtmc
+            || ['testh', 'kmh', 'dth'].some(field => paper[field] !== task[field])) return null;
+
+        const source = paper.imageData?.imageUrlPath_all || paper.imageUrlPath_all;
+        const key = guangdaResourceKey(source, board.page);
+        if (!key) return null;
+
+        const current = JSON.stringify([task.testh, task.kmh, task.dth, task.dtmc, key]);
+        if (this._resourceKey !== current) {
+            this._resourceKey = current;
+            this._resourceSerial = (this._resourceSerial || 0) + 1;
+        }
+        return { page: board.page, key, identity: 'guangda-resource-' + this._resourceSerial };
+    },
+
+    _paperSnapshot() {
+        const current = this._resourcePaper();
+        if (!current) return { ready: false };
+        // 按当前答卷绑定原站图片请求，保留图片地址的签名参数。
+        const entry = current.page.performance.getEntriesByType('resource').findLast(resource =>
+            resource.initiatorType === 'img' && guangdaResourceKey(resource.name, current.page) === current.key);
+        const status = entry?.responseStatus;
+        if (!entry || (status && (status < 200 || status >= 300) && status !== 304)) return { ready: false };
+        return { ready: true, identity: current.identity, urls: [entry.name] };
+    },
+
+    _legacyPaper() {
+        const vm = this._board()?.vm;
+        const paper = vm?.vks?.length === 1 ? vm.vks[0] : null;
+        const code = this._getCurrentMh();
+        return !!(paper && code && String(paper.mh) === code && paper.imageData?.vUrl?.length
+            && !paper.imageData.imageUrlPath_all && !paper.imageUrlPath_all);
+    },
+
+    async gatherAnswerImages() {
+        if (this._legacyPaper()) {
+            this._readResourceIdentity = null;
+            return GuangdaAdapter.gatherAnswerImages.call(this);
+        }
+        return MarkingPaper.gather(this);
+    },
+
+    getPaperIdentity() { return this._resourcePaper()?.identity || ''; },
+
+    getPaperWaitKeys() {
+        if (this._legacyPaper()) return GuangdaAdapter.getPaperWaitKeys.call(this);
+        const snapshot = this._paperSnapshot();
+        return snapshot.ready ? [snapshot.identity] : [];
+    },
+
+    async fetchImageAsBase64(url, signal) {
+        if (this._legacyPaper() && this._getImageUrlsFromPool().includes(url)) {
+            return GuangdaAdapter.fetchImageAsBase64.call(this, url);
+        }
+        const snapshot = this._gatheredPaperSnapshot;
+        const matchesCurrent = () =>
+            !!snapshot && !signal?.aborted && snapshot.identity === this.getPaperIdentity() && snapshot.urls.includes(url);
+        if (!matchesCurrent()) throw new Error('请重新读取光大阅卷的当前答卷。');
+        const result = await fetchImageAsBase64(url, signal, { autoRefreshOn403: false });
+        if (!matchesCurrent()) throw new Error('答卷已切换，请重新读取。');
+        this._readResourceIdentity = snapshot.identity;
+        return result;
+    },
+
+    _canApplyScore() {
+        return this._readResourceIdentity
+            ? this._readResourceIdentity === this.getPaperIdentity()
+            : this._legacyPaper();
+    },
+
+    fillScores(scores) {
+        if (!this._canApplyScore()) {
+            this.lastFillError = '请重新读取光大阅卷的当前答卷。';
+            return false;
+        }
+        return GuangdaAdapter.fillScores.call(this, scores);
+    },
+
+    submitGrade(guard) {
+        if (!this._canApplyScore()) {
+            this.lastSubmitError = '请重新读取光大阅卷的当前答卷。';
+            return false;
+        }
+        return GuangdaAdapter.submitGrade.call(this, guard);
+    }
+};
+
 // 光大阅卷考试入口中的同源内嵌阅卷页。
 const GuangdaEmbeddedAdapter = {
     name: '光大阅卷',
@@ -877,4 +996,5 @@ const GuangdaEmbeddedAdapter = {
 };
 
 if (GuangdaEmbeddedAdapter.shouldInitialize()) window.__AI_MARKER_ADAPTER__ = GuangdaEmbeddedAdapter;
+else if (GuangdaResourceAdapter.shouldInitialize()) window.__AI_MARKER_ADAPTER__ = GuangdaResourceAdapter;
 else if (GuangdaAdapter.shouldInitialize()) window.__AI_MARKER_ADAPTER__ = GuangdaAdapter;
