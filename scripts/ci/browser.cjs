@@ -118,7 +118,7 @@ async function runGroups(groups, useWorker, exact, initialCapacity) {
       const resample = new Promise(resolve => { timer = setTimeout(resolve, 5000); });
       try { await Promise.race([...active.values(), resample]); }
       finally { clearTimeout(timer); }
-      const updated = detectBrowserJobs(maximum);
+      const updated = detectBrowserJobs(maximum, capacity.jobs);
       if (updated.jobs !== capacity.jobs) {
         console.log('Browser concurrency adjusted: ' + capacity.jobs + ' → ' + updated.jobs +
           ' (' + Math.round(updated.availableMemory / 1024 ** 2) + ' MiB available on the runner)');

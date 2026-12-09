@@ -98,12 +98,15 @@ function orderFixtures(fixtures) {
 }
 
 const mib = 1024 ** 2;
-function browserJobs({cpus, memoryLimit, availableMemory, jobHeadroom, requested}) {
+function browserJobs({cpus, memoryLimit, availableMemory, jobHeadroom, requested, previousJobs}) {
   const limit = memoryLimit || Infinity;
   const available = availableMemory ?? Infinity;
   const headroom = jobHeadroom ?? Infinity;
+  // A running fifth context already consumes memory. Keep a separate reserve for starting it.
+  const fifthHostReserve = (previousJobs === 5 ? 1200 : 1500) * mib;
+  const fifthJobReserve = (previousJobs === 5 ? 320 : 415) * mib;
   let memorySlots = 5;
-  if (limit < 1536 * mib || available < 1500 * mib || headroom < 415 * mib) memorySlots = 4;
+  if (limit < 1536 * mib || available < fifthHostReserve || headroom < fifthJobReserve) memorySlots = 4;
   if (limit < 1408 * mib || available < 950 * mib || headroom < 250 * mib) memorySlots = 3;
   if (limit < 1152 * mib || available < 600 * mib || headroom < 140 * mib) memorySlots = 2;
   if (limit < 768 * mib) memorySlots = 1;
@@ -117,7 +120,7 @@ function readLinuxFile(file) {
     return '';
   }
 }
-function detectBrowserJobs(requested = 5) {
+function detectBrowserJobs(requested = 5, previousJobs) {
   let cpus = os.availableParallelism();
   let availableMemory = os.freemem();
   const memoryLimit = process.constrainedMemory();
@@ -136,7 +139,7 @@ function detectBrowserJobs(requested = 5) {
     const inactiveFiles = Number(/^(?:total_)?inactive_file (\d+)$/m.exec(memoryStats)?.[1] || 0);
     if (memoryLimit && current) jobHeadroom = Math.max(0, memoryLimit - Math.max(0, current - inactiveFiles));
   }
-  const jobs = browserJobs({cpus, memoryLimit, availableMemory, jobHeadroom, requested});
+  const jobs = browserJobs({cpus, memoryLimit, availableMemory, jobHeadroom, requested, previousJobs});
   const maximum = browserJobs({cpus, memoryLimit, requested});
   return {jobs, maximum, cpus, memoryLimit, availableMemory, jobHeadroom};
 }

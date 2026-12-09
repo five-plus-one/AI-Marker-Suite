@@ -90,6 +90,10 @@ test('browser scheduling prioritizes slow fixtures and stays inside CPU and memo
   assert.equal(browserJobs({...full, jobHeadroom: 100 * 1024 ** 2}), 2);
   assert.equal(browserJobs({...full, cpus: 4, requested: 5}), 5);
   assert.equal(browserJobs({...full, cpus: 4, requested: 5, jobHeadroom: 350 * 1024 ** 2}), 4);
+  const reducedReserve = {...full, cpus: 4, requested: 5, jobHeadroom: 350 * 1024 ** 2, availableMemory: 1300 * 1024 ** 2};
+  assert.equal(browserJobs({...reducedReserve, previousJobs: 4}), 4);
+  assert.equal(browserJobs({...reducedReserve, previousJobs: 5}), 5);
+  assert.equal(browserJobs({...reducedReserve, previousJobs: 5, availableMemory: 1100 * 1024 ** 2}), 4);
   assert.equal(browserJobs({...full, memoryLimit: 512 * 1024 ** 2}), 1);
   assert.equal(browserJobs({...full, cpus: 2}), 2);
   assert.equal(browserJobs({...full, requested: 1}), 1);
