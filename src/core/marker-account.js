@@ -26,7 +26,7 @@ function markerUploadCredential() {
     return typeof account?.uploadToken === 'string' && account.expiresAt * 1000 > Date.now() ? account : null;
 }
 
-function markerServiceRequest(path, body, token, signal) {
+function markerServiceRequest(path, body, token, signal, method = 'POST') {
     const url = MARKER_SERVICE_ORIGIN + path;
     return new Promise((resolve, reject) => {
         let request;
@@ -42,10 +42,10 @@ function markerServiceRequest(path, body, token, signal) {
         signal?.addEventListener('abort', cancel, { once: true });
         try {
             request = GM_xmlhttpRequest({
-                method: 'POST', url, anonymous: true, redirect: 'error', timeout: path === '/v1/diagnostics' ? 45000 : 15000,
+                method, url, anonymous: true, redirect: 'error', timeout: method === 'GET' ? 3000 : path === '/v1/diagnostics' ? 45000 : 15000,
                 headers: { Accept: 'application/json', 'Content-Type': 'application/json',
                     ...(token ? { Authorization: 'Bearer ' + token } : {}) },
-                data: JSON.stringify(body),
+                ...(method === 'POST' ? { data: JSON.stringify(body) } : {}),
                 onload(response) {
                     signal?.removeEventListener('abort', cancel);
                     try {
@@ -63,6 +63,28 @@ function markerServiceRequest(path, body, token, signal) {
             });
         } catch (error) { fail(error); }
     });
+}
+
+function markerWalletCredential(providerName) {
+    if (providerName !== '5plus1官方') return null;
+    const provider = ProviderManager.getProvider(providerName);
+    if (!isOfficialModelProvider(provider)) return null;
+    const managed = markerManagedAccount();
+    if (managed) return { credential: markerUploadCredential()?.uploadToken || '', managed: true };
+    const key = provider?.apiKey?.trim();
+    return markerServiceKey.test(key || '') ? { credential: key, managed: false } : null;
+}
+
+async function readMarkerWallet(credential, signal) {
+    const answer = await markerServiceRequest('/v1/account/wallet', null, credential, signal, 'GET');
+    if (!Number.isFinite(answer?.balance) || !['CNY', 'USD', 'quota', 'custom'].includes(answer.unit)) throw Error('wallet_unavailable');
+    if (answer.unit === 'CNY' || answer.unit === 'USD') {
+        return new Intl.NumberFormat('zh-CN', { style: 'currency', currency: answer.unit }).format(answer.balance);
+    }
+    const value = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: answer.unit === 'quota' ? 0 : 2 }).format(answer.balance);
+    const symbol = answer.symbol;
+    if (answer.unit === 'custom' && typeof symbol === 'string' && /^[^\d\w\s<>]{1,8}$/u.test(symbol)) return symbol + value;
+    return value + (answer.unit === 'quota' ? ' 额度' : '');
 }
 
 function markerConnectionMessage(code) {
