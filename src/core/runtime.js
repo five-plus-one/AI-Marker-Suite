@@ -267,7 +267,7 @@ async function fillGradingScoreValues(context, total, units, label) {
         let filled;
         try {
             filled = adapter?.fillScores
-                ? adapter.fillScores(scores)
+                ? await adapter.fillScores(scores)
                 : adapter?.fillScore?.({ total, subScores: units });
         } catch (error) {
             throw gradingStepRetry(error.message || '暂时未能填入分数，请核对后继续');

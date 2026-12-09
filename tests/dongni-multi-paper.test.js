@@ -15,6 +15,7 @@ function fixture({ startsAtCenter = false } = {}) {
     const parent = {
         type: 5, readPaperType: '1', examPaperId: 'paper', readBlockId: 'block',
         itemBatchList: items, scoreList: [{ score: '' }], readProgressInfo: { myselfReadCount: 0 }, $refs: {},
+        isAllImgLoadOver: () => true,
         get batchListChecked() { return items.filter(item => item.active && !item.hide); }
     };
     const vmBoard = {
@@ -45,6 +46,7 @@ function fixture({ startsAtCenter = false } = {}) {
         if (receipt !== 'accepted') return;
         parent.readProgressInfo.myselfReadCount += keys.length;
         for (const item of parent.batchListChecked) { item.hide = true; item.active = false; }
+        parent.scoreList[0].score = entry.score = '';
     } };
     const board = { ...visible, __vue__: vmBoard, querySelectorAll: () => [button] };
     const root = { ...visible, querySelectorAll: () => cards };
@@ -76,9 +78,9 @@ function fixture({ startsAtCenter = false } = {}) {
     }
     if (!startsAtCenter) document.body = {};
     vm.runInNewContext(source, { window, document, URLSearchParams, URL, getComputedStyle: () => ({}),
-        setTimeout: queueMicrotask, MutationObserver: Observer });
+        setTimeout: queueMicrotask, MutationObserver: Observer, console: { warn() {} }, showToast() {} });
     const adapter = window.__AI_MARKER_ADAPTER__;
-    return { adapter, read, cards, entry, block, parent, vmBoard, saves, window,
+    return { adapter, read, cards, entry, block, parent, vmBoard, saves, window, root,
         enterReading: () => {
             window.location = new URL(readPage);
             document.body = {};
@@ -96,7 +98,7 @@ test('懂你在页面根元素建立前等待页内导航并注册阅卷台', as
     assert.equal(await reading.detectMarkingPage(), true);
 });
 
-test('懂你在答卷图片加载前读取题号和分数，同屏答卷逐张读取', async () => {
+test('懂你评分板先读取题号满分，再按每份答卷核对绑定原图', async () => {
     const { adapter, cards, block, parent } = fixture();
     cards[0].image.complete = false;
     assert.equal(await adapter.detectMarkingPage(), true);
@@ -104,92 +106,86 @@ test('懂你在答卷图片加载前读取题号和分数，同屏答卷逐张�
     assert.equal(score.label, '1(1)①');
     assert.equal(score.maxScore, 1);
     assert.equal(score.roundStep, 0.01);
-    assert.equal(adapter.isMultiPaperMode, undefined);
+    assert.equal(adapter.isMultiPaperMode(), true);
     assert.equal(adapter.getPaperIdentity(), null);
+    assert.equal(adapter.readMultiPaperSnapshot().papers[0].imageUrls.length, 0);
     cards[0].image.complete = true;
-    assert.deepEqual(Array.from(await adapter.gatherAnswerImages()), [cards[0].image.src]);
-    const identity = adapter.getPaperIdentity();
+    assert.deepEqual(Array.from(adapter.readMultiPaperSnapshot().papers[0].imageUrls), [cards[0].image.src]);
     parent.itemBatchList[1].active = true;
-    assert.notEqual(adapter.getPaperIdentity(), identity);
-    assert.deepEqual(Array.from(await adapter.gatherAnswerImages()), [cards[1].image.src]);
+    assert.equal(adapter.readMultiPaperSnapshot().submissionReady, false);
     cards[0].imgVm.readItem = {};
-    assert.equal(adapter.getPaperIdentity(), null);
+    assert.equal(adapter.readMultiPaperSnapshot(), null);
     assert.equal(adapter.getScoreInputs().length, 1);
     cards[0].imgVm.readItem = parent.itemBatchList[0];
     block.readBlockId = 'another-block';
-    assert.equal(adapter.getPaperIdentity(), null);
+    assert.equal(adapter.readMultiPaperSnapshot(), null);
     assert.equal(adapter.getScoreInputs().length, 0);
 });
 
-test('懂你在原有提交操作时逐张给分，提交不明时保留答卷待核对', async () => {
-    const { adapter, parent, saves, cards, entry, refuseReceipt } = fixture();
-    cards[2].image.complete = false;
-    const first = adapter.getPaperIdentity();
-    assert.equal(adapter.fillScores([1]), true);
+function groupFor(adapter, keys, score, extra = {}) {
+    const snapshot = adapter.readMultiPaperSnapshot();
+    return { score, scores: [score], taskKey: snapshot.taskKey, signal: new AbortController().signal,
+        papers: snapshot.papers.filter(paper => keys.includes(paper.key)), isCurrent: () => true, onDispatch() {}, ...extra };
+}
+
+test('懂你按档位保存精确选中的答卷组，待确认时只报告已派发的组', async () => {
+    const { adapter, parent, saves, entry, refuseReceipt } = fixture();
+    let dispatched = 0;
+    const options = { onDispatch() { dispatched++; } };
+    const first = groupFor(adapter, ['0', '2', '4'], 1, options);
     assert.equal(entry.score, '');
     assert.equal(parent.batchListChecked.length, 0);
-    assert.equal(await adapter.submitGrade(), true);
-    assert.equal(parent.readProgressInfo.myselfReadCount, 1);
+    assert.equal(await adapter.submitMultiPaperGroup(first), 'saved');
+    assert.equal(parent.readProgressInfo.myselfReadCount, 3);
     assert.equal(parent.itemBatchList[0].hide, true);
-    assert.equal(await adapter.waitForNextPaper(cards[0].image.src, { paperId: first }), true);
     refuseReceipt();
-    assert.equal(adapter.fillScores([0]), true);
-    assert.equal(await adapter.submitGrade(), false);
-    parent.itemBatchList[1].active = false;
-    entry.score = parent.scoreList[0].score = '';
-    parent.itemBatchList[3].active = true;
-    assert.match(adapter.getGradingStartError(), /查看阅卷记录/);
-    assert.equal(adapter.getPaperIdentity(), null);
-    assert.equal(adapter.fillScores([0]), false);
-    assert.deepEqual(saves, [{ keys: ['0'], score: 1 }, { keys: ['1'], score: 0 }]);
+    assert.equal(await adapter.submitMultiPaperGroup(groupFor(adapter, ['1', '3'], 0, options)), 'unknown');
+    assert.equal(dispatched, 2);
+    assert.equal(parent.readProgressInfo.myselfReadCount, 3);
+    assert.deepEqual(saves, [{ keys: ['0', '2', '4'], score: 1 }, { keys: ['1', '3'], score: 0 }]);
 });
 
-test('懂你保留原站已有给分和多选，并支持单选答卷和固定档位', async () => {
+test('懂你原站多选、已有待提交分数和不可选分值均阻断写回', async () => {
     const { adapter, read, entry, parent, vmBoard, saves } = fixture();
     parent.itemBatchList[0].active = true;
     parent.itemBatchList[1].active = true;
-    assert.equal(adapter.fillScores([1]), false);
+    assert.match(await adapter.prepareMultiPaper(), /取消全选/);
+    assert.equal(await adapter.submitMultiPaperGroup(groupFor(adapter, ['0', '1'], 1)), 'blocked');
     assert.equal(parent.batchListChecked.length, 2);
-    parent.itemBatchList[0].active = false;
+    parent.itemBatchList[0].active = parent.itemBatchList[1].active = false;
     entry.score = parent.scoreList[0].score = '1';
-    assert.equal(adapter.fillScores([0]), false);
+    assert.equal(await adapter.submitMultiPaperGroup(groupFor(adapter, ['1'], 0)), 'blocked');
     assert.equal(entry.score, '1');
     entry.score = parent.scoreList[0].score = '';
     vmBoard.autoSubmit = true;
-    assert.equal(adapter.fillScores([1]), false);
-    vmBoard.autoSubmit = false;
+    assert.equal(await adapter.prepareMultiPaper(), '');
+    assert.equal(vmBoard.autoSubmit, false);
     read.scoreOptions = ['0.5', '1'];
-    assert.equal(adapter.fillScores([0]), false);
-    assert.equal(adapter.fillScores([0.5]), true);
-    assert.equal(await adapter.submitGrade(), true);
+    assert.equal(await adapter.submitMultiPaperGroup(groupFor(adapter, ['1'], 0)), 'blocked');
+    assert.equal(await adapter.submitMultiPaperGroup(groupFor(adapter, ['1'], 0.5)), 'saved');
     assert.deepEqual(saves, [{ keys: ['1'], score: 0.5 }]);
 });
 
-test('懂你换卷或取消时撤销暂存分数', async () => {
-    const { adapter, parent, entry, vmBoard, window, saves } = fixture();
-    window.aiGradingState = { activeRun: { paperId: adapter.getPaperIdentity(), imageUrls: await adapter.gatherAnswerImages() } };
-    assert.equal(adapter.fillScores([1]), true);
-    parent.itemBatchList[1].active = true;
-    assert.equal(await adapter.submitGrade(), false);
-    assert.equal(adapter.fillScores([1]), false);
-    parent.itemBatchList[1].active = false;
+test('懂你提交前撤销给分与选卡，换批短暂隐藏时保留阅卷页', async () => {
+    const { adapter, parent, entry, vmBoard, saves, root } = fixture();
     parent.isAllImgLoadOver = () => false;
-    assert.equal(adapter.fillScores([0]), true);
-    assert.equal(await adapter.submitGrade(), false);
+    assert.equal(await adapter.submitMultiPaperGroup(groupFor(adapter, ['0'], 0)), 'blocked');
     assert.equal(parent.batchListChecked.length, 0);
     parent.isAllImgLoadOver = () => true;
-    assert.equal(adapter.fillScores([0]), true);
     const controller = new AbortController();
     vmBoard.pointScoreChange = score => {
         entry.score = parent.scoreList[0].score = score;
         if (score === '0') controller.abort();
     };
-    let unsent = false;
-    const guard = { signal: controller.signal, isCurrent: () => !controller.signal.aborted, verify() {},
-        onNotDispatched() { unsent = true; } };
-    assert.equal(await adapter.submitGrade(guard), false);
-    assert.equal(unsent, true);
+    assert.equal(await adapter.submitMultiPaperGroup(groupFor(adapter, ['0'], 0, { signal: controller.signal })), 'blocked');
     assert.equal(entry.score, '');
     assert.equal(parent.batchListChecked.length, 0);
     assert.deepEqual(saves, []);
+    root.getClientRects = () => [];
+    parent.loading = true;
+    assert.equal(adapter.isMarkingPage(), true);
+    assert.equal(adapter.readMultiPaperSnapshot(), null);
+    root.getClientRects = () => [{}];
+    parent.loading = false;
+    assert.equal(adapter.readMultiPaperSnapshot().papers.length, 15);
 });
