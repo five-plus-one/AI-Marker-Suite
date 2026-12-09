@@ -19,9 +19,10 @@ function fixture() {
     const board = { $options: { name: 'painter' }, tz: task, isplyj: 0, ishp: false, vks: [paper(resource('current'))] };
     const entries = [];
     let submits = 0;
+    const painterHost = { closest: () => ({ __vue__: board }) };
     const query = sb.document.querySelector;
     sb.document.querySelector = selector => {
-        if (selector === '#painter') return { closest: query => query === '.page' ? { __vue__: board } : null };
+        if (selector === '#painter') return painterHost;
         if (selector === 'span.submit-btn') return { click() { submits++; } };
         if (selector === '.dialog-btns .sure') return { getClientRects: () => [], click() {} };
         return query(selector);
@@ -31,7 +32,7 @@ function fixture() {
     assert.deepEqual(errors, []);
     assert.equal(adapter.id, 'guangda');
     const add = (name, options = {}) => entries.push({ name, initiatorType: 'img', responseStatus: 200, ...options });
-    return { sb, adapter, board, paper, add, submits: () => submits };
+    return { sb, adapter, board, paper, painterHost, add, submits: () => submits };
 }
 
 test('直达页匹配当前 vks 的 res.do 原图，保留浏览器实际请求参数', async () => {
@@ -102,6 +103,57 @@ test('清单任务与当前答卷不一致时不使用已经加载的图片', ()
     const { adapter, board, add } = fixture();
     add(resource('current'));
     board.tz = { ...board.tz, dth: 'other' };
+    assert.equal(adapter.getPaperIdentity(), '');
+    assert.deepEqual(Array.from(adapter.getPaperWaitKeys()), []);
+});
+
+function renderPaper(board, url) {
+    const current = board.vks[0];
+    Object.assign(current, { ksh: 'fixture-id', imgUrl: url });
+    const image = { src: url, currentSrc: url, complete: true, naturalWidth: 1908, naturalHeight: 818 };
+    const answer = { ksh: current.ksh, img: image, src: url };
+    board.painter = { vks: board.vks, answer: { answers: [answer] } };
+    return { current, answer, image };
+}
+
+test('以画板实际使用的单张图片为准，资源记录清空后也能找到当前图源', async () => {
+    const { adapter, board, painterHost, add } = fixture();
+    const wrapper = { $options: { name: 'wrapper' }, $children: [board] };
+    painterHost.closest = () => ({ __vue__: wrapper });
+    board.$refs = { painter: painterHost };
+    add(resource('unrendered-source'));
+    const rendered = resource('drawn-source') + '&t1=0.42';
+    renderPaper(board, rendered);
+    assert.deepEqual(Array.from(await adapter.gatherAnswerImages()), [rendered]);
+    assert.equal(await adapter.fetchImageAsBase64(rendered), 'fixture-image');
+});
+
+test('换卷后等画板关联新答卷，拒绝未加载或地址不一致的图片', async () => {
+    const { adapter, board, paper, add } = fixture();
+    const first = renderPaper(board, resource('drawn-first'));
+    await adapter.gatherAnswerImages();
+    const id = adapter.getPaperIdentity();
+    board.vks = [paper(resource('old-candidate'))];
+    board.vks[0].imgUrl = resource('drawn-next');
+    add(resource('drawn-next'));
+    assert.notEqual(adapter.getPaperIdentity(), id);
+    assert.deepEqual(Array.from(adapter.getPaperWaitKeys()), []);
+    await assert.rejects(() => adapter.fetchImageAsBase64(first.image.src), /重新读取/);
+
+    const next = renderPaper(board, resource('drawn-next'));
+    next.image.complete = false;
+    assert.deepEqual(Array.from(adapter.getPaperWaitKeys()), []);
+    next.image.complete = true;
+    next.image.currentSrc = first.image.src;
+    assert.deepEqual(Array.from(adapter.getPaperWaitKeys()), []);
+    next.image.currentSrc = next.image.src;
+    assert.deepEqual(Array.from(await adapter.gatherAnswerImages()), [next.image.src]);
+    assert.equal(await adapter.fetchImageAsBase64(next.image.src), 'fixture-image');
+});
+
+test('画板关联到其他网站的图源时保留原站边界', () => {
+    const { adapter, board } = fixture();
+    renderPaper(board, 'https://outside.invalid/current.jpg');
     assert.equal(adapter.getPaperIdentity(), '');
     assert.deepEqual(Array.from(adapter.getPaperWaitKeys()), []);
 });
