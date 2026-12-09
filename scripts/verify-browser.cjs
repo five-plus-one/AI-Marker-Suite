@@ -64,6 +64,43 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
         await client.send('Page.enable');
         await client.send('Runtime.enable');
         await client.send('Network.enable');
+        const argument = name => process.argv.find(arg => arg.startsWith('--' + name + '='))?.slice(name.length + 3);
+        const captureDir = argument('capture-dir');
+        const widths = argument('width') ? [Number(argument('width'))] : [1280, 420];
+        const themes = argument('theme') ? [argument('theme')] : ['light', 'dark'];
+        if (captureDir) {
+            fs.mkdirSync(captureDir, { recursive: true });
+            await client.send('Page.addScriptToEvaluateOnNewDocument', { source: `
+                window.__captureBrowserFixture = async name => {
+                    if (name !== 'between-batches') await new Promise(resolve => setTimeout(resolve, 360));
+                    return new Promise(resolve => { window.__fixtureScreenshot = { name, resolve }; });
+                };` });
+        }
+
+        async function captureFixture(runId, touch) {
+            const reply = await client.send('Runtime.evaluate', { returnByValue: true, expression: `
+                (() => {
+                    if (!window.__fixtureScreenshot || top !== window) return null;
+                    const selector = ['#correction-panel .cor-container','#ai-grading-settings.open','#asd-minimized-bar','#auto-submit-dialog']
+                        .find(selector => document.querySelector(selector)?.getClientRects().length);
+                    const rect = selector && document.querySelector(selector).getBoundingClientRect();
+                    return { name: window.__fixtureScreenshot.name, clip: rect && {
+                        x: Math.max(0, rect.left + scrollX), y: Math.max(0, rect.top + scrollY),
+                        width: Math.min(innerWidth, rect.width), height: Math.min(innerHeight, rect.height), scale: 1
+                    } };
+                })()` });
+            const capture = reply.result?.value;
+            if (!capture) return;
+            const prefix = path.join(captureDir, runId.replace(/-\d+$/, '') + (touch ? '-touch-' : '-') + capture.name.replace(/[^a-z0-9-]/gi, ''));
+            const save = async (suffix, options = {}) => {
+                const shot = await client.send('Page.captureScreenshot', { format: 'png', ...options });
+                fs.writeFileSync(prefix + suffix + '.png', Buffer.from(shot.data, 'base64'));
+            };
+            await save('-page');
+            if (capture.clip?.width && capture.clip?.height) await save('-dialog', { clip: capture.clip, captureBeyondViewport: true });
+            await client.send('Runtime.evaluate', { expression: 'if (window.__fixtureScreenshot) { window.__fixtureScreenshot.resolve(); delete window.__fixtureScreenshot; }' });
+        }
+
         const markviewOrigins = {
             yuejuantong: 'http://www.yuejuantong.com',
             bfzks: 'https://www.bfzks.com',
@@ -80,7 +117,9 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
             'dongni-scoreboard', 'dongni-keyboard', 'dongni-spa', 'dongni-foreign-route',
             'dongni-nice-scoreboard', 'dongni-nice-keyboard', 'dongni-nice-adjust', 'dongni-nice-single-flow',
             'dongni-multi-paper', 'dongni-multi-paper-keyboard', 'dongni-multi-paper-trial', 'dongni-multi-paper-unattended',
-            'dongni-multi-paper-spa', 'dongni-multi-paper-retry',
+            'dongni-multi-paper-spa', 'dongni-multi-paper-retry', 'dongni-multi-paper-interactions', 'dongni-multi-paper-conflict',
+            'dongni-multi-paper-slow-load',
+            'dongni-point-scores-1', 'dongni-point-scores-3', 'dongni-point-scores-4',
             'dameijia', 'kaow', 'txdat', 'txdat-trial', 'bolexue', 'bolexue-multi', 'bolexue-trial', 'bolexue-review',
             'jiukexing-ready', 'jiukexing-multi', 'jiukexing-late', 'jiukexing-spa', 'zhixue', 'zhixue-homework',
             'zhixue-continuity-exam', 'zhixue-continuity-homework', 'zhixue-multi-paper', 'zhixue-multi-paper-container', 'haofenshu', 'yuandingbang',
@@ -93,6 +132,7 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
         const deploymentHtml = fs.readFileSync(path.join(root, 'tests/fixtures/qiguang-deployment.html'), 'utf8');
         const ameqpHtml = fs.readFileSync(path.join(root, 'tests/fixtures/ameqp.html'), 'utf8');
         const jzsmarteduHtml = fs.readFileSync(path.join(root, 'tests/fixtures/jzsmartedu.html'), 'utf8');
+        const dongniPointScoresHtml = fs.readFileSync(path.join(root, 'tests/fixtures/dongni-point-scores.html'), 'utf8');
         const dongniMultiPaperHtml = fs.readFileSync(path.join(root, 'tests/fixtures/dongni-multi-paper.html'), 'utf8');
         const dameijiaHtml = fs.readFileSync(path.join(root, 'tests/fixtures/dameijia.html'), 'utf8');
         const kaowHtml = fs.readFileSync(path.join(root, 'tests/fixtures/kaow.html'), 'utf8');
@@ -322,7 +362,9 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
                     body = '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="190"><text x="7" y="50">合成作答</text></svg>';
                     type = 'image/svg+xml'; status = 200;
                 } else if (url.hostname === 'nicezhuanye.dongni100.com' && ['/v2/center', '/v2/read-paper'].includes(url.pathname)) {
-                    body = url.searchParams.get('mode')?.startsWith('multi-paper') ? dongniMultiPaperHtml : jzsmarteduHtml;
+                    const dongniMode = url.searchParams.get('mode');
+                    body = dongniMode?.startsWith('multi-paper') ? dongniMultiPaperHtml :
+                        dongniMode?.startsWith('point-scores') ? dongniPointScoresHtml : jzsmarteduHtml;
                     if (url.pathname === '/v2/center' && !dongniCenterMatch) {
                         body = body.replace('<script src="/__fixture/ai_marker.user.js"></script>', '');
                     }
@@ -382,7 +424,7 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
                 interceptionError = new Error(`${error.message} (${event.params.request.url}; request ${event.params.networkId}; navigation ${requestNavigation}/${navigation})`);
             });
         });
-        for (const fixture of fixtures) for (const width of [1280, 420]) for (const theme of ['light', 'dark']) for (const touch of ['embedded-ui', 'diagnostic-export', 'api-endpoints', 'zhixue-multi-paper', 'zhixue-multi-paper-container', 'dongni-multi-paper', 'dongni-multi-paper-keyboard', 'qiwang', 'marking-oss-xinkao', 'txdat-trial'].includes(fixture) ? [false, true] : [false]) {
+        for (const fixture of fixtures) for (const width of widths) for (const theme of themes) for (const touch of ['embedded-ui', 'diagnostic-export', 'api-endpoints', 'zhixue-multi-paper', 'zhixue-multi-paper-container', 'dongni-multi-paper', 'dongni-multi-paper-keyboard', 'qiwang', 'marking-oss-xinkao', 'txdat-trial'].includes(fixture) ? [false, true] : [false]) {
             consoleMessages = [];
             await client.send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
             await client.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }] });
@@ -451,7 +493,7 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
                 }
                 if (dongni) {
                     const dongniMode = fixture.slice('dongni-'.length);
-                    const tenant = dongniMode.startsWith('nice-') || dongniMode.startsWith('multi-paper');
+                    const tenant = /^(nice-|multi-paper|point-scores)/.test(dongniMode);
                     const route = dongniMode === 'multi-paper-spa' ? '/v2/center' : dongniMode === 'spa' ? '/home'
                         : dongniMode === 'foreign-route' ? '/v2/read-paper/question-block' : '/v2/read-paper';
                     url = 'https://' + (tenant ? 'nicezhuanye.dongni100.com' : 'www.dongni100.com') + route
@@ -502,6 +544,7 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
             let result;
             for (let count = 0; count < (ameqp || zhixue || fixture.startsWith('dongni-multi-paper') ? 650 : startup || eiduo ? 400 : 200); count++) {
                 if (interceptionError) throw interceptionError;
+                if (captureDir) await captureFixture(runId, touch);
                 const reply = await client.send('Runtime.evaluate', { expression: "document.getElementById('result')?.textContent || ''", returnByValue: true });
                 if (reply.result?.value) {
                     const candidate = JSON.parse(Buffer.from(reply.result.value, 'base64').toString());
@@ -577,10 +620,14 @@ async function main() {
         let endpoint;
         for (let count = 0; count < 200; count++) {
             if (fs.existsSync(activePort)) {
-                const fields = fs.readFileSync(activePort, 'utf8').trim().split(/\r?\n/);
-                if (/^[1-9]\d*$/.test(fields[0]) && fields[1]?.startsWith('/devtools/browser/')) {
-                    endpoint = fields;
-                    break;
+                try {
+                    const fields = fs.readFileSync(activePort, 'utf8').trim().split(/\r?\n/);
+                    if (/^[1-9]\d*$/.test(fields[0]) && fields[1]?.startsWith('/devtools/browser/')) {
+                        endpoint = fields;
+                        break;
+                    }
+                } catch (error) {
+                    if (!['EBUSY', 'ENOENT', 'EACCES'].includes(error.code)) throw error;
                 }
             }
             await pause(100);

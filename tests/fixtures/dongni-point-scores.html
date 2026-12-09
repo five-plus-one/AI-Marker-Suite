@@ -1,0 +1,224 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>懂你多给分点验收</title>
+<style>
+body {font:16px system-ui;color:#172033;background:#f2f5f9;margin:20px;}
+.body-center-main {display:flex;gap:24px;}
+#papers {flex:1;display:grid;gap:12px;}
+#papers img {display:block;max-width:100%;min-height:40px;}
+#read-paper-score-board {align-self:start;background:white;padding:16px;border-radius:10px;}
+.point-flex-item {display:flex;gap:10px;align-items:center;margin:8px 0;}
+.point-flex-item input {width:72px;padding:5px;}
+</style>
+<header><b class="question-block">题块：第 6 题</b></header>
+<main class="body-center-main">
+    <div id="papers"></div>
+    <section id="read-paper-score-board">
+        <b>键盘打分</b><div class="keyboard"></div>
+        <div class="submit-section"><button type="button" id="native-submit">提交</button></div>
+    </section>
+</main>
+<pre id="result" hidden></pre>
+<script>
+const params = new URLSearchParams(location.search);
+const type = Number(params.get('mode').split('-').at(-1));
+const rows = type === 1 ? [2] : type === 3 ? [1, 1] : [2, 1];
+const chapter = params.get('readBlockId');
+const exam = params.get('examPaperId');
+const writes = [];
+let key = 1, rejectAt = null;
+const reads = rows.map((count, row) => ({
+    paperReadId: 'read-' + row, structureNumber: '第' + (row + 1) + '小题',
+    pointNumber: count, step: 0.5, scoreValue: count, scoreOptions: count === 1 ? [0, 0.5, 1] : [],
+    pointDetail: count === 1 ? [] : [
+        { scoreName: '给分点甲', scoreValue: 1, step: 0.5 },
+        { scoreName: '给分点乙', scoreValue: 1, step: 0.5 }
+    ]
+}));
+const root = document.getElementById('papers');
+const board = document.getElementById('read-paper-score-board');
+const parent = {
+    type, examPaperId: exam, readBlockId: chapter, readPaperType: '1', cacheImageList: [], $refs: {},
+    readProgressInfo: { myselfReadCount: 0 }
+};
+const scoreVm = board.__vue__ = {
+    $options: { name: 'ScoreBoard' }, type, boardType: '3', $parent: parent,
+    currQuesBlock: { readBlockId: chapter, paperRead: reads, blockName: '第 6 题' },
+    $refs: {}, autoSubmit: false,
+    $nextTick(callback) { queueMicrotask(callback); },
+    get readItem() { return parent.cacheImageList[0]; },
+    get scorePointList() { return parent.scoreList; },
+    get effectScoreList() { return this.scorePointListModel.filter(row => row.fullScore); },
+    pointScoreChange(score, index, entry) {
+        if (this.scorePointListModel[index] !== entry) throw Error('使用模型中的实际位置');
+        entry.score = score;
+        const [row, part] = entry.index.split('-').map(Number);
+        const target = parent.scoreList[row];
+        if (target.pointDetail?.length) {
+            target.pointDetail[part].score = score;
+            target.score = target.pointDetail.reduce((sum, point) => sum + Number(point.score), 0);
+        } else target.score = score;
+        if (rejectAt === index) throw Error('原站第二项异常');
+    }
+};
+function setSheet() {
+    const data = reads.map((read, index) => ({ paperReadId: read.paperReadId, examResultItemId: key + ':' + index,
+        saveFileUrl: '//cdn.dongni100.com/upload/answerCard/fixture/' + (key * 10 + index) + '.svg' }));
+    parent.cacheImageList = [{ data, examResultItemId: 'paper-' + key }];
+    root.replaceChildren(...data.map((part, index) => {
+        const shell = document.createElement('div');
+        const image = document.createElement('img');
+        image.className = 'js-image img-item';
+        image.src = part.saveFileUrl;
+        shell.append(image);
+        parent.$refs['img-draw-item-' + index] = [shell.__vue__ = {
+            $el: shell, readItem: part, saveFileUrl: part.saveFileUrl,
+            saveFileUrlList: [{ src: part.saveFileUrl }], showSrcList: [{ src: part.saveFileUrl }]
+        }];
+        return shell;
+    }));
+    const group = reads.map(read => {
+        const row = { label: read.structureNumber, paperReadId: read.paperReadId, fullScore: read.scoreValue, score: '' };
+        if (read.pointDetail.length) row.pointDetail = read.pointDetail.map(point => ({
+            label: point.scoreName, fullScore: point.scoreValue, score: '', paperReadId: read.paperReadId
+        }));
+        return row;
+    });
+    const models = [];
+    for (const [rowIndex, row] of group.entries()) {
+        models.push({ itemType: 1, title: row.label });
+        if (row.pointDetail) {
+            models.push({ itemType: 2, title: '批分点' });
+            for (const [part, point] of row.pointDetail.entries()) models.push({ ...point, index: rowIndex + '-' + part });
+        } else models.push({ ...row, index: String(rowIndex) });
+    }
+    parent.scoreList = group;
+    scoreVm.$refs = {};
+    scoreVm.scorePointListModel = models.map((entry, trueIndex) => ({ ...entry, trueIndex, choiceStatus: 2, step: 0.5 }));
+    board.querySelector('.keyboard').replaceChildren(...scoreVm.effectScoreList.map(entry => {
+        const wrap = document.createElement('label');
+        wrap.className = 'point-flex-item';
+        wrap.textContent = entry.label;
+        const field = document.createElement('input');
+        field.className = 'el-input__inner';
+        field.placeholder = '得分';
+        Object.defineProperty(field, 'value', { get: () => String(entry.score ?? '') });
+        wrap.append(field);
+        scoreVm.$refs['key-score-' + entry.trueIndex] = [{ $el: wrap }];
+        return wrap;
+    }));
+}
+document.getElementById('native-submit').onclick = () => {
+    const vector = parent.scoreList.flatMap(row => row.pointDetail ? row.pointDetail.map(point => Number(point.score)) : [Number(row.score)]);
+    writes.push({ key, vector });
+    const toast = document.createElement('div');
+    toast.className = 'el-message el-message--success';
+    toast.textContent = '提交成功！' + vector.reduce((a, b) => a + b, 0) + '分';
+    document.body.append(toast);
+    parent.readProgressInfo.myselfReadCount++;
+    ++key;
+    setSheet();
+    setTimeout(() => toast.remove(), 300);
+};
+setSheet();
+const labels = scoreVm.effectScoreList.map(entry => {
+    const row = Number(entry.index.split('-')[0]);
+    return entry.index.includes('-') && reads.length > 1 ? reads[row].structureNumber + ' ' + entry.label : entry.label;
+});
+const answer = '证据明确，按两处细节得分。';
+const config = {
+    'ai-grading-show-onboarding': false, 'ai-grading-hide-question-onboarding': true,
+    'ai-grading-presets': JSON.stringify({ active:'多给分点验收', bindings:{}, list:{ 多给分点验收:{
+        answer, rubric:'每项按对应要点独立给分', gradingMode:'trial', workflowId:'points',
+        scoring:{ units:labels.map(label => ({ label, maxScore:1, roundStep:0.5 })), maxScore:labels.length, roundStep:0.5 },
+        provider:'Fixture', model:'fixture', blankDetection:{enabled:false}
+    } } }),
+    'ai-grading-workflows': JSON.stringify({ workflows:{ points:{ id:'points', model:{ provider:'Fixture', model:'fixture' }, dualEval:null } }, activeWorkflow:'points' }),
+    'ai-grading-providers-v2': JSON.stringify({ providers:{ Fixture:{ endpoint:'https://ai.fixture.invalid/v1/chat/completions',
+        apiKey:'fixture', models:{fixture:{}} } }, activeProvider:'Fixture', activeModel:'fixture' })
+};
+window.GM_getValue = (name, fallback) => config[name] ?? fallback;
+window.GM_setValue = (name, value) => { config[name] = value; };
+window.GM_registerMenuCommand = () => {};
+window.GM_deleteValue = name => { delete config[name]; };
+const canvas = document.createElement('canvas');
+canvas.width = 500;
+canvas.height = 100;
+const painter = canvas.getContext('2d');
+painter.fillStyle = 'white';
+painter.fillRect(0, 0, 500, 100);
+painter.fillStyle = '#172033';
+painter.font = '26px sans-serif';
+painter.fillText(answer, 20, 60);
+const bytes = Uint8Array.from(atob(canvas.toDataURL().split(',')[1]), c => c.charCodeAt(0));
+window.GM_xmlhttpRequest = request => {
+    queueMicrotask(() => {
+        if (request.method === 'GET' && request.url.startsWith('https://cdn.dongni100.com/upload/answerCard/fixture/')) {
+            request.onload({ status: 200, response: bytes.buffer });
+            return;
+        }
+        if (request.method !== 'POST' || !request.url.startsWith('https://ai.fixture.invalid/')) {
+            request.onerror?.(new Error('fixture route'));
+            return;
+        }
+        const unitText = labels.map((label, index) => label + '分数：' + Number(index === 0) + '\n' + label + '评语：已核对要点').join('\n');
+        const content = '【答案复述】证据明确\n【评分依据】按要点判分\n【分数计算】\n' + unitText + '\n【得分】1';
+        request.onload({ status: 200, responseText: JSON.stringify({ choices: [{ message: { content }, finish_reason: 'stop' }] }) });
+    });
+    return { abort() {} };
+};
+</script>
+<script src="/__fixture/ai_marker.user.js"></script>
+<script>
+(async () => {
+    const checks = [];
+    const assert = (condition, message) => { if (!condition) throw Error(message); checks.push(message); };
+    const emit = data => { document.getElementById('result').textContent = btoa(unescape(encodeURIComponent(JSON.stringify({
+        runId: params.get('run'), width: innerWidth, checks, ...data
+    })))); };
+    async function until(fn, message) {
+        for (let count = 0; count < 300; count++) {
+            if (fn()) return;
+            await new Promise(resolve => setTimeout(resolve, 25));
+        }
+        throw Error(message);
+    }
+    const byId = id => document.getElementById(id);
+    const capture = async name => { if (window.__captureBrowserFixture) await window.__captureBrowserFixture(name); };
+    try {
+        await until(() => document.querySelector('.ai-grade-btn'), '懂你多给分点未识别');
+        const adapter = window.__AI_MARKER_ADAPTER__;
+        const units = adapter.getScoreInputs();
+        assert(units.map(unit => unit.label).join('|') === labels.join('|') && units.every(unit => unit.roundStep === 0.5),
+            '按原顺序读取小题与给分点');
+        assert(units.some((unit, i) => unit.trueIndex !== i), '给分点定位跳过原站标题行');
+        const before = JSON.stringify(parent.scoreList);
+        assert(!await adapter.fillScores([1]), '拒绝分数项数量不匹配');
+        assert(!await adapter.fillScores(units.map(() => 0.25)) && adapter.lastFillError.includes('0.25'), '拒绝无效档位并提示具体分数');
+        rejectAt = units[1].trueIndex;
+        assert(!await adapter.fillScores(units.map(() => 1)), '部分写入失败不允许提交');
+        assert(JSON.stringify(parent.scoreList) === before && units.every(unit => !unit.element.value) && !writes.length,
+            '父项、子项与键盘输入均恢复原值');
+        rejectAt = null;
+        document.querySelector('.ai-grade-btn').click();
+        await until(() => byId('auto-submit-dialog')?.textContent.includes('各小题得分'), '多给分点评分结果未显示');
+        assert(units[0].element.value === '1' && units.slice(1).every(unit => unit.element.value === '0'), '逐点填入原站键盘评分板');
+        await capture('point-scores');
+        byId('correction-btn').click();
+        await until(() => document.querySelectorAll('.cor-sub-score-input').length === units.length, '分数纠错未读取给分点');
+        const inputs = [...document.querySelectorAll('.cor-sub-score-input')];
+        inputs[0].value = '0';
+        inputs[1].value = '1';
+        await capture('point-correction');
+        byId('cor-skip-analysis').click();
+        await until(() => byId('confirm-submit-btn'), '纠错后未恢复标准评分弹窗');
+        byId('confirm-submit-btn').click();
+        await until(() => writes.length === 1, '原站未提交多给分点');
+        assert(writes[0].vector.join() === units.map((_, index) => Number(index === 1)).join(), '相同总分的各项明细准确写回');
+        await until(() => byId('mark-blank-btn'), '下一份未进入标准评分弹窗');
+        byId('mark-blank-btn').click();
+        await until(() => writes.length === 2, '多给分点空白卡未提交');
+        assert(writes[1].vector.every(score => score === 0), '多给分点空白卡填写全零');
+        byId('cancel-submit-btn')?.click();
+        emit({ passed:true });
+    } catch (error) { emit({ passed:false, error:error.message, stack:error.stack }); }
+})();
+</script></html>

@@ -81,7 +81,7 @@ function zhixueBatchIdle(state) {
 async function submitZhixueMultiPaperGroup(adapter, group) {
     const initial = readZhixueMultiPaper(adapter);
     if (!initial || initial.taskKey !== group.taskKey || !zhixueBatchIdle(initial) ||
-        group.signal.aborted || !group.isCurrent() || !validMultiPaperScore(group.score, initial)) return 'blocked';
+        group.signal.aborted || !group.isCurrent() || group.scores?.length !== 1 || !validMultiPaperScore(group.score, initial)) return 'blocked';
 
     const targets = new Map(group.papers.map(paper => [paper.key, paper.revision]));
     if (targets.size !== group.papers.length || !targets.size || group.papers.some(target =>
@@ -98,7 +98,7 @@ async function submitZhixueMultiPaperGroup(adapter, group) {
     let dispatched = false;
     let userAction = false;
     const stopOnInput = event => {
-        if (event.isTrusted && !event.target.closest?.('#ai-multi-paper-review, .ai-grade-btn') &&
+        if (event.isTrusted && !event.target.closest?.('#auto-submit-dialog, .ai-grade-btn') &&
             (event.type !== 'keydown' || ['Enter', ' ', 'Escape'].includes(event.key))) userAction = true;
     };
     const doc = initial.root.ownerDocument;
@@ -123,6 +123,7 @@ async function submitZhixueMultiPaperGroup(adapter, group) {
         if (userAction || !canPrepare(state) || !matchesSelection(state) || state.button.disabled ||
             selected(state).some(paper => readZhixueBatchNumber(paper.score) !== group.score)) return 'blocked';
 
+        group.onDispatch();
         dispatched = true;
         state.button.click();
         const deadline = Date.now() + 15000;
