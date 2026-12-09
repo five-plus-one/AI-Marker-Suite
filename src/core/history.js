@@ -984,6 +984,7 @@ HistoryManager.init().catch(e => console.error('[历史] 初始化失败:', e));
 
 // ========== 历史面板 UI ==========
 function showHistoryPanel() {
+    if (typeof activeMultiPaperReview !== 'undefined') activeMultiPaperReview?.suspendForSettings();
     const old = document.getElementById('ai-history-panel');
     if (old) { old.previousElementSibling?.id === 'ai-history-overlay' && old.previousElementSibling.remove(); old.remove(); return; }
 

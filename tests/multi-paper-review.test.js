@@ -5,7 +5,7 @@ const test = require('node:test');
 const vm = require('node:vm');
 
 const source = readFileSync(path.join(__dirname, '../src/core/multi-paper-review.js'), 'utf8');
-const { createMultiPaperReview } = vm.runInNewContext(source + '\n({ createMultiPaperReview })', { AbortController });
+const { createMultiPaperReview, createMultiPaperReceipts } = vm.runInNewContext(source + '\n({ createMultiPaperReview, createMultiPaperReceipts })', { AbortController });
 const nextTick = () => new Promise(resolve => setImmediate(resolve));
 const paper = (key, revision = key) => ({ key, revision, label: key, imageUrls: [key] });
 
@@ -41,10 +41,12 @@ function fixture(options = {}) {
         submissionReady: true,
         papers: ['A', 'B', 'C', 'D'].map(key => paper(key))
     };
+    Object.assign(snapshot, options.snapshot);
     const requests = new Map();
     const writes = [];
     const review = createMultiPaperReview({
         concurrency: 2,
+        receipts: options.receipts, onSaved: options.onSaved,
         readSnapshot: () => snapshot,
         grade: (value, signal) => new Promise((resolve, reject) => {
             requests.set(value.key, { value, signal, resolve, reject });
@@ -124,7 +126,8 @@ test('未知保存状态保留已保存组并停止后续组', async () => {
     assert.equal(status('A'), 'saved');
     assert.equal(status('B'), 'unknown');
     assert.equal(status('C'), 'ready');
-    assert.equal(review.prepareConfirmation(['C']), null);
+    assert.equal(review.prepareConfirmation(['B']), null);
+    assert.equal(review.prepareConfirmation(['C'])[0].papers[0].key, 'C');
 });
 
 test('改分、切图变化和原生选卷变化要求重新核对', async () => {
@@ -184,4 +187,69 @@ test('切题终止请求，同题下一批可追加且不复用先前答卷', as
     assert.equal(status('E'), 'paused');
     assert.equal(review.addVisiblePapers(), 0);
     assert.deepEqual(writes, []);
+});
+
+
+test('同样总分的不同给分向量分别提交', async () => {
+    const { review, requests } = fixture({ snapshot: { units: [
+        { label: '①', maxScore: 1, step: 1 }, { label: '②', maxScore: 1, step: 1 }
+    ] } });
+    review.addVisiblePapers();
+    requests.get('A').resolve({ scores: [1, 0] });
+    requests.get('B').resolve({ scores: [0, 1] });
+    await nextTick();
+    const plan = review.prepareConfirmation(['A', 'B']);
+    assert.deepEqual(Array.from(plan, group => Array.from(group.scores)), [[1, 0], [0, 1]]);
+    assert.equal(await review.submit(plan), 'saved');
+});
+
+test('换批加载时保留状态，旧批全部入账后第 16 张接续', async () => {
+    const cards = Array.from({ length: 15 }, (_, index) => paper(String(index + 1)));
+    let snapshot = { taskKey: 'exam', question: '1', maxScore: 1, step: 1, papers: cards, submissionReady: true };
+    const original = snapshot;
+    const review = createMultiPaperReview({
+        readSnapshot: () => snapshot, grade: async () => ({ score: 1 }),
+        submitGroup: async () => { snapshot = null; return 'saved'; }
+    });
+    review.addVisiblePapers();
+    await nextTick();
+    const plan = review.prepareConfirmation(cards.map(card => card.key));
+    assert.equal(await review.submit(plan), 'saved');
+    assert.equal(review.nextBatch(), false);
+    assert.equal(review.view().stopped, false);
+    assert.equal(review.view().rows.length, 15);
+    snapshot = { ...original, papers: [paper('16')] };
+    assert.equal(review.nextBatch(), true);
+    assert.equal(review.view().rows[0].key, '16');
+    assert.equal(review.view().offset, 15);
+});
+
+test('旧记录迁移后，核对状态可以按答卷解除并在重开后恢复', async () => {
+    const task = 'exam-1/question-1';
+    const values = new Map([
+        ['ai-multi-paper-pending:' + task, '1'],
+        ['ai-grading-dongni-submit:' + task, 'A']
+    ]);
+    const storage = {
+        getItem: key => values.get(key) ?? null,
+        setItem: (key, value) => values.set(key, value),
+        removeItem: key => values.delete(key)
+    };
+    const receipts = createMultiPaperReceipts(task, storage);
+    assert.equal(values.has('ai-multi-paper-pending:' + task), false);
+    assert.equal(values.has('ai-grading-dongni-submit:' + task), false);
+    assert.equal(receipts.legacy(), true);
+    const { review, requests, status } = fixture({ receipts, submitGroup: group => { group.onDispatch(); return 'unknown'; } });
+    review.addVisiblePapers();
+    assert.equal(status('A'), 'unknown');
+    receipts.clearLegacy();
+    assert.equal(await review.reconcile('A', false), true);
+    assert.equal(status('A'), 'failed');
+    requests.get('B').resolve({ score: 1 });
+    await nextTick();
+    assert.equal(await review.submit(review.prepareConfirmation(['B'])), 'unknown');
+    const recovered = createMultiPaperReceipts(task, storage);
+    assert.deepEqual(Array.from(recovered.list(), row => row.key), ['B']);
+    recovered.clear(['B']);
+    assert.equal(createMultiPaperReceipts(task, storage).list().length, 0);
 });

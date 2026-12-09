@@ -47,7 +47,7 @@ function createSettingsPanel(options) {
                 backdrop-filter: blur(24px) saturate(180%) !important; -webkit-backdrop-filter: blur(24px) saturate(180%) !important;
                 border-left: 1px solid rgba(0,0,0,0.08) !important;
                 box-shadow: -8px 0 40px rgba(0,0,0,0.08) !important;
-                z-index: 10000 !important;
+                z-index: 100000 !important;
                 font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", sans-serif !important;
                 display: flex !important; flex-direction: column !important;
                 transform: translateX(100%) !important;
@@ -1004,7 +1004,7 @@ function createSettingsPanel(options) {
                             <div class="scoring-actions">
                                 <button class="preset-btn" id="btn-detect-inputs">${window.__AI_MARKER_ADAPTER__?.scoreDetectionLabel || '检测页面输入框'}</button>
                             </div>
-                            <div class="mode-desc" style="font-size:12px;margin-top:8px;">${window.__AI_MARKER_ADAPTER__?.scoreDetectionLabel ? '读取智学网当前题目的满分和分值间隔。' : '评分项根据页面输入框生成；如果没有正确检测，请联系作者适配。'}</div>
+                            <div class="mode-desc" style="font-size:12px;margin-top:8px;">${window.__AI_MARKER_ADAPTER__?.scoreDetectionDescription || (window.__AI_MARKER_ADAPTER__?.scoreDetectionLabel ? '读取当前题目的满分和分值间隔。' : '评分项根据页面输入框生成；如果没有正确检测，请联系作者适配。')}</div>
                         </div>
                         <div id="scoring-units-warning" style="display:none;margin-top:8px;padding:8px 12px;background:rgba(217,48,37,0.06);border:1px solid rgba(217,48,37,0.15);border-radius:8px;font-size:12px;color:#D93025;">
                             请为所有评分单元填写小题分后再保存
@@ -1861,7 +1861,7 @@ async function renderChangelog() {
             }
         }
     } catch (e) {
-        console.warn('[Changelog] 远端加载失败:', e.message);
+        console.warn('[Changelog] 远端加载失败:', e?.message || e);
     }
 
     // 降级：使用本地 CHANGELOG
@@ -1874,6 +1874,7 @@ function openSettingsPanel() {
     const panel = document.getElementById('ai-grading-settings');
     const overlay = document.getElementById('ai-settings-overlay');
     if (panel) {
+        if (typeof activeMultiPaperReview !== 'undefined') activeMultiPaperReview?.suspendForSettings();
         syncZhixueQuotaSetting();
         panel.style.setProperty('display', 'flex', 'important');
         settingsViewportCleanup ??= FivePlusOneEmbeddedUI.fitVisualViewport(panel, dockFloatingButtons);
@@ -1882,7 +1883,8 @@ function openSettingsPanel() {
             moreLabel: '更多设置操作',
         });
         panel.dispatchEvent(new Event('marker-account-refresh'));
-        requestAnimationFrame(() => panel.classList.add('open'));
+        panel.getBoundingClientRect();
+        panel.classList.add('open');
     }
     if (overlay) {
         overlay.style.pointerEvents = 'auto';
@@ -1892,7 +1894,7 @@ function openSettingsPanel() {
     dockFloatingButtons();
 }
 
-function closeSettingsPanel() {
+function closeSettingsPanel({ immediate = false } = {}) {
     const panel = document.getElementById('ai-grading-settings');
     const overlay = document.getElementById('ai-settings-overlay');
     if (panel) panel.classList.remove('open');
@@ -1904,7 +1906,9 @@ function closeSettingsPanel() {
     // 按钮簇归位
     undockFloatingButtons();
     // 等动画结束后隐藏
-    setTimeout(() => { if (panel && !panel.classList.contains('open')) panel.style.setProperty('display', 'none', 'important'); }, 350);
+    const hide = () => { if (panel && overlay?.style.pointerEvents !== 'auto') panel.style.setProperty('display', 'none', 'important'); };
+    if (immediate) hide();
+    else setTimeout(hide, 350);
 }
 
 function getZhixueQuotaSettingsAdapter() {
@@ -2240,7 +2244,8 @@ function fillFormFromActivePreset() {
         && PresetManager.data.bindings[currentUrlId] !== PresetManager.data.active;
     const detectedInputs = prefersPageScores || !units.length ? adapter?.getScoreInputs?.() || [] : [];
     const sameScores = units.length === detectedInputs.length && units.every((unit, index) =>
-        unit.label === detectedInputs[index].label && Number(unit.maxScore) === detectedInputs[index].maxScore);
+        unit.label === detectedInputs[index].label && Number(unit.maxScore) === detectedInputs[index].maxScore &&
+        (!adapter.useDetectedScoreStep || !detectedInputs[index].roundStep || Number(unit.roundStep) === detectedInputs[index].roundStep));
     const useDetectedScores = detectedInputs.length > 0 && !sameScores;
     if (useDetectedScores) {
         detectedInputs.forEach((inp, i) => addScoringUnitItem({
@@ -2308,7 +2313,11 @@ function fillFormFromActivePreset() {
 
     updateUIVisibility();
     clearUnsavedChanges();
-    if (prefersPageScores && useDetectedScores) markUnsavedChanges();
+    const savedScoreUnits = units.length ? units : scoring.maxScore > 0 ? [{ maxScore: scoring.maxScore, roundStep: scoring.roundStep }] : [];
+    const matchingDongniScores = adapter?.id === 'dongni' && savedScoreUnits.length === detectedInputs.length &&
+        savedScoreUnits.every((unit, index) => Number(unit.maxScore) === detectedInputs[index].maxScore &&
+            (!detectedInputs[index].step || Number(unit.roundStep || scoring.roundStep) === detectedInputs[index].roundStep));
+    if (prefersPageScores && useDetectedScores && !matchingDongniScores) markUnsavedChanges();
 }
 
 function escapeSettingsHtml(value) {

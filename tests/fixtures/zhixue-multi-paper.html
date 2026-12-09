@@ -19,7 +19,7 @@ const storage = {
   'ai-grading-hide-question-onboarding': true,
   'ai-grading-presets': JSON.stringify({ active: 'Fixture', list: { Fixture: {
     question: '请选择档位', answer: '参考答案', rubric: '按档给分', scoring: { maxScore: 2, roundStep: 1 },
-    workflowId: 'fixture', blankDetection: { enabled: false }, answerStatusCheck: false
+    gradingMode: 'trial', workflowId: 'fixture', blankDetection: { enabled: false }, answerStatusCheck: false
   } }, bindings: {} }),
   'ai-grading-providers-v2': JSON.stringify({ providers: {
     '5plus1官方': { apiKey: 'fixture' },
@@ -153,58 +153,50 @@ showPapers(['A', 'B', 'C'].map(newPaper));
     for (let i = 0; i < 560; i++) { if (condition()) return; await delay(25); }
     throw Error('等待批量阅卷状态超时 ' + JSON.stringify({ requests: requests.map(r => r.key), writes, modelErrors, panel: pane()?.innerText }));
   }
-  const pane = () => byId('ai-multi-paper-review');
-  const action = name => [...pane().querySelectorAll('button')].find(button => button.textContent === name && !button.hidden);
+  const pane = () => byId('auto-submit-dialog');
+  const confirm = () => byId('confirm-submit-btn');
   try {
     await until(() => document.querySelector('.ai-grade-btn') && [...grid.querySelectorAll('img')].every(img => img.complete));
     const adapter = window.__AI_MARKER_ADAPTER__;
-    assert(adapter.isMultiPaperMode() && adapter.getPaperIdentity() === null, '识别批量页并隔离单卷读取');
-    assert((grid.ownerDocument === document) === !location.pathname.startsWith('/htm-container-web/'), '使用当前站点实际阅卷容器');
+    assert(adapter.isMultiPaperMode() && adapter.getPaperIdentity() === null, '识别同屏页与单卷读取边界');
+    assert((grid.ownerDocument === document) === !location.pathname.startsWith('/htm-container-web/'), '使用阅卷页所在页面容器');
     document.querySelector('.ai-grade-btn').click();
     await until(() => requests.length === 3);
     assert(requests.map(item => item.key).sort().join(',') === 'A,B,C', '三份答卷各自读取并发评分');
     requests.find(item => item.key === 'B').response(0);
     requests.find(item => item.key === 'C').response(2);
-    await until(() => !action('确认所选').disabled && pane().textContent.includes('选中 2 份'));
-    assert([...pane().querySelectorAll('li')].length === 3, '先返回的建议填入原列表');
-    assert(writes.length === 0, '教师确认前成绩未写入');
+    await until(() => confirm()?.textContent === '提交已选 2 份' && !confirm().disabled);
+    assert(pane().querySelectorAll('.asd-batch-paper').length === 3 && writes.length === 0, '标准弹窗显示待确认列表');
     grading.autoCommitIsSelect = true;
-    action('确认所选').click();
-    assert(!action('提交这些分数') && writes.length === 0, '原站启用自动提交时保留教师控制');
+    await until(() => confirm().disabled);
+    assert(writes.length === 0, '平台开启自动提交时阻断写回');
     grading.autoCommitIsSelect = false;
     grid.firstElementChild.click();
-    action('确认所选').click();
-    assert(!action('提交这些分数') && view.topicImgTemplete.multImgaeList[0].isChecked, '老师在原站已有选卷时保留原选择');
+    await until(() => confirm().disabled);
+    assert(view.topicImgTemplete.multImgaeList[0].isChecked, '保留教师的原站选卷');
     grid.firstElementChild.click();
-    action('确认所选').click();
-    assert(pane().textContent.includes('2 分 × 1 份、0 分 × 1 份'), '确认显示分组与份数');
+    await until(() => !confirm().disabled);
+    assert(pane().textContent.includes('2 分 × 1') && pane().textContent.includes('0 分 × 1'), '一步确认展示分组与份数');
+    confirm().click();
     requests.find(item => item.key === 'A').response(1);
-    await until(() => pane().querySelector('li').textContent.includes('1 分'));
-    action('提交这些分数').click();
-    await until(() => pane().textContent.includes('已保存本次确认的分数'));
-    assert(JSON.stringify(writes) === '[[["C",2]],[["B",0]]]', '一次确认依次保存两组，迟到结果留给下次确认');
-    assert(grid.children.length === 1 && grid.children[0].querySelector('img').src === sources.A, '原站保留尚未确认答卷');
-    action('确认所选').click();
-    action('提交这些分数').click();
-    await until(() => writes.length === 3 && action('继续本题') && !action('继续本题').disabled &&
-      grid.querySelector('img')?.complete && grid.querySelector('img')?.naturalWidth > 0);
-    action('继续本题').click();
-    await until(() => action('重试评分'));
-    assert(answerDRequests === 1 && sessionStorage.getItem('ai-grading-auto-resume') === null && writes.length === 3,
-      '答卷图片权限失效时保留当前页面，单份可重试');
+    await until(() => writes.length === 2 && confirm()?.textContent === '提交已选 1 份' && !confirm().disabled);
+    assert(JSON.stringify(writes) === '[[["C",2]],[["B",0]]]', '一次确认只提交两组已选答卷');
+    assert(grid.children.length === 1 && grid.children[0].querySelector('img').src === sources.A, '保留迟到的未确认答卷');
+    confirm().click();
+    await until(() => writes.length === 3 && pane().querySelector('[data-status="failed"] .asd-batch-detail'));
+    assert(answerDRequests === 1 && sessionStorage.getItem('ai-grading-auto-resume') === null, '换屏缺图停在新一批，可单卷重试');
+    pane().querySelector('[data-status="failed"] .asd-batch-detail').click();
     answerDReadable = true;
-    action('重试评分').click();
+    byId('asd-batch-retry').click();
     await until(() => requests.some(item => item.key === 'D'));
-    assert(pane().getBoundingClientRect().width <= innerWidth - 23, '评阅面板随视口宽度布局');
-    assert(getComputedStyle(pane()).colorScheme.includes('dark') === matchMedia('(prefers-color-scheme:dark)').matches, '评阅面板匹配系统主题');
-    if (matchMedia('(pointer:coarse)').matches) {
-      assert(pane().querySelector('label').getBoundingClientRect().height >= 44 &&
-        action('结束批改').getBoundingClientRect().height >= 44, '触屏主要操作至少 44 像素');
-    }
-    action('收起').focus();
-    action('收起').click();
-    assert(pane().hidden && pane().getClientRects().length === 0 &&
-      document.activeElement === document.querySelector('.ai-grade-btn'), '收起后焦点返回批改入口');
+    requests.find(item => item.key === 'D').response(2);
+    await until(() => byId('asd-minimized-bar') && !confirm().disabled);
+    assert(pane().getBoundingClientRect().width <= innerWidth - 15, '标准弹窗随可用宽度缩放');
+    assert(getComputedStyle(pane()).colorScheme.includes('dark') === matchMedia('(prefers-color-scheme:dark)').matches, '标准弹窗适配系统主题');
+    byId('minimize-btn').click();
+    assert(!pane().querySelector('.asd-grid').getClientRects().length && document.activeElement.id === 'restore-btn', '最小化后焦点进入底部胶囊');
+    byId('minimized-cancel-btn').click();
+    assert(!pane() && !grid.querySelector('[data-ai-current-paper]'), '取消后回到原阅卷页');
     byId('result').textContent = btoa(unescape(encodeURIComponent(JSON.stringify({
       runId, passed: true, width: innerWidth, checks
     }))));

@@ -283,7 +283,8 @@ const ZhixueAdapter = {
         return {
             taskKey, question, maxScore, step, allowedScores,
             submissionReady: zhixueBatchIdle(current),
-            papers: current.papers.map(({ key, revision, imageUrls }) => ({ key, revision, imageUrls }))
+            papers: current.papers.map(({ key, revision, imageUrls, card }, index) =>
+                ({ key, revision, imageUrls, element: card, position: index + 1, batchSize: current.papers.length }))
         };
     },
 
