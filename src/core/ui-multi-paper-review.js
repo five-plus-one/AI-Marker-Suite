@@ -313,7 +313,9 @@ async function openMultiPaperReview(adapter) {
     const taskIdentifier = PresetManager.getTaskIdentifier();
     const receipts = createMultiPaperReceipts(ready.taskKey, window.sessionStorage);
     const excluded = new Set();
-    const retries = new Map();
+    const retryPolicy = getRetryPolicy(config);
+    const pendingReviewIds = new Map();
+    let pendingReviewWrites = Promise.resolve();
     let marker, dialog, mountedOverview, mountedRow, poll, activeKey, pendingFocusKey, nextFocusId;
     let hidden = false, minimized = false, correcting = false, disposed = false, submitting = false;
     let finished = false;
@@ -325,6 +327,33 @@ async function openMultiPaperReview(adapter) {
             Math.max(0, progress.targetCount - progress.currentCount) : Infinity;
     };
     const read = () => configMatches() && pageUrl === window.location.href ? adapter.readMultiPaperSnapshot() : null;
+
+    function preservePendingReview(row) {
+        const result = row.result;
+        if (!isAnswerReviewEnabled(config) || result?.answerStatus !== 'unreadable' || !result.images?.length) return;
+        const isCurrent = () => {
+            const current = review.view().rows.find(paper => paper.key === row.key);
+            return !disposed && current?.status === 'review' && current.result === result &&
+                read()?.papers.some(paper => paper.key === row.key && paper.revision === row.revision);
+        };
+        const validate = () => {
+            if (!isCurrent()) throw new Error('答卷状态已变更');
+        };
+        pendingReviewWrites = pendingReviewWrites.then(async () => {
+            if (!isCurrent()) return;
+            const context = { adapter, taskId: taskIdentifier, paperId: row.key, pageUrl, presetName,
+                configuration: config, gradingMode: mode, base64DataArray: result.images, imageUrls: row.imageUrls };
+            const id = await HistoryManager.savePendingReview(context,
+                { score: result.aiScore, comment: result.comment, studentAnswer: result.studentAnswer, _sections: result.scoringDetails },
+                validate, validate);
+            pendingReviewIds.set(row.key, id);
+        }).catch(error => {
+            if (!isCurrent()) return;
+            console.warn('[待复核] 同屏答卷保存失败:', error);
+            row.message = '待复核记录暂未保存，请在此核对原卷';
+            render(review.view());
+        });
+    }
 
     async function saveHistory(rows) {
         let failed = false;
@@ -345,6 +374,15 @@ async function openMultiPaperReview(adapter) {
             });
             if (answer.blank) window.aiGradingState.blankDetection.blankCount++;
             if (!saved) failed = true;
+            const pendingId = pendingReviewIds.get(row.key);
+            if (pendingId && saved) {
+                try {
+                    HistoryManager.markReviewed(pendingId);
+                    pendingReviewIds.delete(row.key);
+                } catch (error) {
+                    console.warn('[待复核] 未能更新已提交答卷的复核状态:', error);
+                }
+            }
             added++;
         }
         if (added) updateBatchProgress(added);
@@ -354,9 +392,12 @@ async function openMultiPaperReview(adapter) {
         }
     }
 
-    const grade = createMultiPaperGrader(adapter, config);
+    const grade = createMultiPaperGrader(adapter, config, mode);
     const review = createMultiPaperReview({
-        readSnapshot: read, grade, receipts, onSaved: saveHistory, startPaused: !!startError,
+        readSnapshot: read, grade, receipts, onSaved: saveHistory, onReview: preservePendingReview, startPaused: !!startError,
+        unattended: mode === 'unattended',
+        retryLimit: mode === 'unattended' ? getUnattendedRetryLimit(config) : retryPolicy.maxRetries,
+        retryDelay: Math.min(1000, retryPolicy.backoffBaseMs),
         submitGroup: group => adapter.submitMultiPaperGroup(group),
         onError(error) { console.warn('[阅卷] 同屏批改异常', error); },
         onChange: render
@@ -498,7 +539,6 @@ async function openMultiPaperReview(adapter) {
     function retry(row, skipBlank = false) {
         if (submitting) return;
         cancelCountdown();
-        retries.delete(row.key);
         if (!review.retry(row.key, { skipBlank })) {
             notice = '请核对原卷后再重试';
             render(review.view());
@@ -803,19 +843,6 @@ async function openMultiPaperReview(adapter) {
                     const delayed = Date.now() - nextBatchWait >= 8000;
                     notice = delayed ? '下一屏答卷还在加载，可以查看原站进度' : '正在加载下一屏答卷';
                     if (review.nextBatch(quota())) { notice = ''; nextBatchWait = undefined; }
-                }
-            }
-            if (mode === 'unattended' && !hidden && !state.paused && !finished) {
-                const allowReviewRetry = getUnattendedAnswerFailure(config) === 'retry';
-                for (const row of state.rows) {
-                    if (row.status !== 'failed' && !(allowReviewRetry && row.status === 'review')) continue;
-                    const attempts = retries.get(row.key) || { count: 0, at: Date.now() + 600 };
-                    if (attempts.count >= getUnattendedRetryLimit(config)) continue;
-                    if (Date.now() >= attempts.at && review.retry(row.key)) {
-                        attempts.count++;
-                        attempts.at = Date.now() + 900;
-                    }
-                    retries.set(row.key, attempts);
                 }
             }
         }

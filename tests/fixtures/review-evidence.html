@@ -30,6 +30,23 @@ window.getChannelName=window.getBuildChannel=window.getBuildChannelLabel=()=> 'd
   assert(HistoryManager.getPendingReviewCount()===1,'待复核记录已保存');assert((await ImageStore.get(id)).length===1,'原图可读取');
   renderChangelog=()=>{};createSettingsPanel({deferOpen:true});
   openSettingsPanel();document.querySelector('.settings-nav-item[data-page="automation"]').click();
+  const byId=id=>document.getElementById(id);
+  const retryCard=byId('retry-max-retries').closest('.form-section');
+  const answerCard=byId('answer-status-check').closest('.form-section');
+  assert(retryCard!==answerCard && retryCard.contains(byId('unattended-retries')) && answerCard.contains(byId('answer-review-enabled')), '自动重试与作答核对分卡展示');
+  assert(byId('retry-on-timeout').closest('.checkbox-group').nextElementSibling.id==='retry-timeout-charge-note', '超时计费说明紧跟勾选项');
+  const controls=[['answer-status-check','unattended-answer-recovery'],['scoped-question-evidence','scoped-question-points'],['answer-review-enabled','unattended-review-limit']];
+  const hidden=(toggle,field)=>byId(field).disabled && getComputedStyle(byId(byId(toggle).getAttribute('aria-controls'))).display==='none';
+  assert(controls.every(([toggle,field])=>hidden(toggle,field)), '未开启核对时收起并禁用子项');
+  if(window.__captureBrowserFixture) await window.__captureBrowserFixture('answer-options-closed');
+  for(const [toggle,field] of controls) {
+    byId(toggle).click();
+    assert(!byId(field).disabled && byId(field).getClientRects().length>0, '开启 '+toggle+' 后显示子项');
+  }
+  byId('unattended-answer-recovery').value='retry';
+  if(window.__captureBrowserFixture) await window.__captureBrowserFixture('answer-options-open');
+  for(const [toggle] of controls) byId(toggle).click();
+  assert(controls.every(([toggle,field])=>hidden(toggle,field)) && byId('unattended-answer-recovery').value==='retry', '收起时保留已选策略');
   assert(document.getElementById('unattended-review-limit').value==='5','允许数量显示默认上限');
   const quotaSetting = document.getElementById('zhixue-quota-setting');
   assert(quotaSetting.hidden && getComputedStyle(quotaSetting).display === 'none', '其他平台隐藏智学网续批折叠区');

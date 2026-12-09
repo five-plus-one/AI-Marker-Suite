@@ -119,3 +119,20 @@ test('原有方案没有开启作答状态核对时，有效分数可以进入�
     assert.deepEqual(e.calls.fill.map(call => call.scores), [[3]]);
     assert.equal(e.state.isPaused, false);
 });
+
+test('自动化保存的无人复查策略不会开启已关闭的作答状态核对', async () => {
+    for (const policy of ['recover', 'retry', 'pause']) {
+        const e = env();
+        load(e, 'src/core/prompt.js');
+        load(e, 'src/core/main.js');
+        e.cfg.answerStatusCheck = false;
+        e.cfg.answerReview = { enabled: true };
+        e.cfg.retryPolicy = { unattendedAnswerFailure: policy };
+        e.sb.callAIGrading = async () => ({ score: 3, answerStatus: '无法辨认' });
+        e.sb.confirmStudentAnswerStatus = async () => assert.fail('作答状态核对已关闭');
+        e.sb.showAutoSubmitDialog = () => {};
+        await e.sb.startAutoGrading();
+        assert.deepEqual(e.calls.fill.map(call => call.scores), [[3]]);
+        assert.equal(e.state.isPaused, false);
+    }
+});
