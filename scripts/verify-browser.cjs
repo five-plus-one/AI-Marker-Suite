@@ -64,14 +64,24 @@ async function verifyGroup(browserClient, selected, bundle) {
         await client.send('Page.enable');
         await client.send('Runtime.enable');
         await client.send('Network.enable');
-        const fixtures = ['embedded-ui', 'diagnostic-export', 'workflow', 'api-endpoints', 'renderer', 'bundle', 'output-mode', 'subscore', 'xinkao-cloud', 'xinkao-campus', 'xinkao-intranet', 'xinkao-public', 'qiwang', 'marking-oss-xinkao', 'yunhen', 'willclass', 'qitian', 'taowei', 'yuejuantong', 'bfzks', 'baishi', 'xkw-cloud', 'eiduo', 'dcesa', 'review-evidence', 'question-guard', 'startup', 'startup-registration', 'startup-navigation', 'qiguang',
+        const markviewOrigins = {
+            yuejuantong: 'http://www.yuejuantong.com',
+            bfzks: 'https://www.bfzks.com',
+            mxlm: 'https://mxlm.onlyets.com'
+        };
+        const markviewHosts = Object.values(markviewOrigins).map(origin => new URL(origin).hostname);
+        const markviewPath = '/mark/v6/view/fixture';
+        const fixtures = ['embedded-ui', 'diagnostic-export', 'workflow', 'api-endpoints', 'renderer', 'bundle', 'output-mode', 'subscore', 'xinkao-cloud', 'xinkao-campus', 'xinkao-intranet', 'xinkao-public', 'qiwang', 'marking-oss-xinkao', 'yunhen', 'willclass', 'qitian', 'taowei', 'yuejuantong', 'bfzks', 'mxlm', 'baishi', 'xkw-cloud', 'eiduo', 'dcesa', 'review-evidence', 'question-guard', 'startup', 'startup-registration', 'startup-navigation', 'qiguang',
             'qiguang-original-deployment', 'qiguang-public-deployment', 'qiguang-private-deployment', 'qiguang-domain-deployment',
             'qiguang-late-deployment', 'qiguang-module-negative', 'qiguang-form-negative', 'ameqp-fast', 'ameqp-slow',
             'ameqp-multi', 'ameqp-fill-palette', 'ameqp-fill-keyboard', 'ameqp-unknown', 'ameqp-prefixed', 'ameqp-query', 'ameqp-unknown-multi', 'ameqp-mixed', 'qiguang-zhenxue-deployment',
             'qiguang-zhenxue-late', 'qiguang-zhenxue-module-negative',
             'jzsmartedu-ready', 'jzsmartedu-scoreboard', 'jzsmartedu-late', 'jzsmartedu-spa', 'jzsmartedu-foreign-route',
             'dongni-scoreboard', 'dongni-keyboard', 'dongni-spa', 'dongni-foreign-route',
-            'dongni-nice-scoreboard', 'dongni-nice-keyboard', 'dongni-nice-adjust', 'dongni-nice-single-flow', 'dongni-multi-paper', 'dongni-multi-paper-keyboard', 'dameijia', 'kaow', 'txdat', 'txdat-trial', 'bolexue', 'bolexue-multi', 'bolexue-trial', 'bolexue-review',
+            'dongni-nice-scoreboard', 'dongni-nice-keyboard', 'dongni-nice-adjust', 'dongni-nice-single-flow',
+            'dongni-multi-paper', 'dongni-multi-paper-keyboard', 'dongni-multi-paper-trial', 'dongni-multi-paper-unattended',
+            'dongni-multi-paper-spa', 'dongni-multi-paper-retry',
+            'dameijia', 'kaow', 'txdat', 'txdat-trial', 'bolexue', 'bolexue-multi', 'bolexue-trial', 'bolexue-review',
             'jiukexing-ready', 'jiukexing-multi', 'jiukexing-late', 'jiukexing-spa', 'zhixue', 'zhixue-homework',
             'zhixue-continuity-exam', 'zhixue-continuity-homework', 'zhixue-multi-paper', 'zhixue-multi-paper-container', 'haofenshu', 'yuandingbang',
             'hanhan', 'xinjiaoyu', 'wzedu-ready', 'wzedu-keyboard', 'wzedu-late', 'wzedu-spa', 'wzedu-bound', 'wzedu-review', 'youfen-ready', 'xiaoleyouyue-ready', 'xiaoleyouyue-multi', 'xiaoleyouyue-late', 'xiaoxianai-ready', 'xiaoxianai-late', 'xiaoxianai-spa', 'xiaoxianai-exam', 'huixue-ready', 'huixue-late', 'huixue-spa', 'huizhou-ready', 'huizhou-late', 'huizhou-spa', 'xiangshangxue-ready', 'xiangshangxue-multi', 'xiangshangxue-late']
@@ -116,6 +126,8 @@ async function verifyGroup(browserClient, selected, bundle) {
         const hanhanHtml = fs.readFileSync(path.join(root, 'tests/fixtures/hanhan.html'), 'utf8');
         const xinkaoHtml = fs.readFileSync(path.join(root, 'tests/fixtures/xinkao.html'), 'utf8');
         const yuejuantongHtml = fs.readFileSync(path.join(root, 'tests/fixtures/yuejuantong.html'), 'utf8');
+        const matchHeader = bundle.toString('utf8').split('// ==/UserScript==', 1)[0];
+        const dongniCenterMatch = /^\/\/ @match\s+\*:\/\/nicezhuanye\.dongni100\.com\/\*\s*$/m.test(matchHeader);
         client.onEvent(event => {
             if (event.method === 'Network.loadingFailed' && !event.params.canceled) {
                 consoleMessages.push('Network: ' + JSON.stringify({ error: event.params.errorText,
@@ -155,8 +167,7 @@ async function verifyGroup(browserClient, selected, bundle) {
                     }
                 } else if (url.hostname === '10.30.0.8' && ['/Marking/NormalReadPaper', '/Marking/DisPlay', '/biluo/display.jsp'].includes(url.pathname)) {
                     body = xinkaoHtml; type = 'text/html; charset=utf-8'; status = 200;
-                } else if (['www.yuejuantong.com', 'www.bfzks.com'].includes(url.hostname)
-                    && url.pathname === '/mark/v6/view/fixture') {
+                } else if (markviewHosts.includes(url.hostname) && url.pathname === markviewPath) {
                     body = yuejuantongHtml; type = 'text/html; charset=utf-8'; status = 200;
                 } else if (url.hostname === 's3.taoweiedu.com' && url.pathname === '/web/main.jsp') {
                     body = taoweiHtml; type = 'text/html; charset=utf-8'; status = 200;
@@ -310,8 +321,11 @@ async function verifyGroup(browserClient, selected, bundle) {
                 } else if (url.hostname === 'cdn.dongni100.com' && /^\/upload\/answerCard\/fixture\/\d+\.svg$/.test(url.pathname)) {
                     body = '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="190"><text x="7" y="50">合成作答</text></svg>';
                     type = 'image/svg+xml'; status = 200;
-                } else if (url.hostname === 'nicezhuanye.dongni100.com' && url.pathname === '/v2/read-paper') {
+                } else if (url.hostname === 'nicezhuanye.dongni100.com' && ['/v2/center', '/v2/read-paper'].includes(url.pathname)) {
                     body = url.searchParams.get('mode')?.startsWith('multi-paper') ? dongniMultiPaperHtml : jzsmarteduHtml;
+                    if (url.pathname === '/v2/center' && !dongniCenterMatch) {
+                        body = body.replace('<script src="/__fixture/ai_marker.user.js"></script>', '');
+                    }
                     type = 'text/html; charset=utf-8'; status = 200;
                 } else if ((url.hostname === 'jzjx.jzsmartedu.cn' && url.pathname === '/dnpc/')
                     || (url.hostname === 'www.dongni100.com' && ['/home', '/v2/read-paper', '/v2/read-paper/question-block'].includes(url.pathname))) {
@@ -391,7 +405,7 @@ async function verifyGroup(browserClient, selected, bundle) {
             const xinjiaoyu = fixture === 'xinjiaoyu';
             const hanhan = fixture === 'hanhan';
             const taowei = fixture === 'taowei';
-            const markview = ['yuejuantong', 'bfzks'].includes(fixture);
+            const markview = markviewOrigins[fixture];
             const baishi = fixture === 'baishi';
             const xkwCloud = fixture === 'xkw-cloud';
             const eiduo = fixture === 'eiduo';
@@ -438,11 +452,12 @@ async function verifyGroup(browserClient, selected, bundle) {
                 if (dongni) {
                     const dongniMode = fixture.slice('dongni-'.length);
                     const tenant = dongniMode.startsWith('nice-') || dongniMode.startsWith('multi-paper');
-                    const route = dongniMode === 'spa' ? '/home'
+                    const route = dongniMode === 'multi-paper-spa' ? '/v2/center' : dongniMode === 'spa' ? '/home'
                         : dongniMode === 'foreign-route' ? '/v2/read-paper/question-block' : '/v2/read-paper';
                     url = 'https://' + (tenant ? 'nicezhuanye.dongni100.com' : 'www.dongni100.com') + route
                         + '?run=' + runId + '&mode=' + dongniMode.replace(/^nice-/, '')
-                        + '&examPaperId=exam&readBlockId=9007199254740993&readPaperType=1';
+                        + '&examPaperId=' + (dongniMode.startsWith('multi-paper') ? runId : 'exam')
+                        + '&readBlockId=9007199254740993&readPaperType=1';
                 }
                 if (jiukexing) url = 'https://marking.jkxjxw.com/' + (fixture === 'jiukexing-spa' ? 'task/taskDetail' : 'marking')
                     + '?run=' + runId + '&mode=' + fixture.slice(10) + '&examId=exam&subjectId=subject&questionBlockId=block&isdp=1';
@@ -450,8 +465,7 @@ async function verifyGroup(browserClient, selected, bundle) {
             if (haofenshu) url = 'https://yue.haofenshu.com/minions/subject/10500001/mark/1/normal/0?run=' + runId;
             if (yuandingbang) url = 'https://yuejuan.yuandingbang.cn/web/mark/sjpy/sjpy_kspy.jsp?ksdm=100&kmdm=B21&stbh=2&run=' + runId;
             if (taowei) url = 'http://s3.taoweiedu.com/web/main.jsp?run=' + runId;
-            if (markview) url = (fixture === 'bfzks' ? 'https://www.bfzks.com' : 'http://www.yuejuantong.com')
-                + '/mark/v6/view/fixture?run=' + runId;
+            if (markview) url = markview + markviewPath + '?run=' + runId;
             if (eiduo) url = 'https://ui.eiduo.com/exam-webapp/marking/index?examId=1&subjectId=2&isArbitrate=false&check=false&run=' + runId;
             if (willclass) url = 'https://t.willclass.com/exams/judge/90001?run=' + runId + '#questionIds=401,402';
             if (yunhen) url = 'https://ercdmark.eduyunhen.com/home/index?run=' + runId;
