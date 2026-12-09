@@ -31,12 +31,18 @@ const retry = mode.endsWith('retry');
 const interaction = mode.endsWith('interactions');
 const selectConflict = mode.endsWith('conflict');
 const slowLoad = mode.endsWith('slow-load');
+const recovery = mode.includes('-recovery-');
 const gradingMode = mode.endsWith('trial') ? 'trial' : mode.endsWith('unattended') || retry ? 'unattended' : 'normal';
+const reviewTrial = recovery && gradingMode === 'trial';
+const recoveryUnattended = recovery && gradingMode === 'unattended';
+const interruptRecovery = recovery && gradingMode === 'normal';
 const keyboard = mode.endsWith('keyboard');
 const answer = '山河破碎风飘絮';
 const wrong = '国破山河在';
 const modelRequests = [], writes = [], failures = [];
 let imageAttempts = 0, modelTimeouts = 0, missingReceipt = retry, loadingSeen = false;
+const gradeAttempts = new Map(), answerChecks = [];
+let reloadedImages = 0, cancelledRetries = 0, manuallyRetried = false, interruptsDone = false;
 const storage = {
     'ai-grading-show-onboarding': false,
     'ai-grading-hide-question-onboarding': true,
@@ -45,8 +51,9 @@ const storage = {
             question: '1(1)① 古诗文默写', answer, rubric: '完全正确得1分，错字、漏字或空白得0分。',
             scoring: { maxScore: 0, roundStep: 1 }, workflowId: 'fixture', gradingMode,
             humanPacing: keyboard ? { enabled: true, normalDelay: { min: 1, max: 1 } } : undefined,
-            retryPolicy: retry ? { unattendedRetries: 1, retryOnTimeout: true, backoffBaseMs: 30 } : undefined,
-            blankDetection: { enabled: false }, answerStatusCheck: false
+            retryPolicy: retry ? { unattendedRetries: 1, retryOnTimeout: true, backoffBaseMs: 30 } :
+                recovery ? { maxRetries: 2, unattendedRetries: 2, backoffBaseMs: 650 } : undefined,
+            blankDetection: { enabled: false }, answerStatusCheck: recovery, answerReview: { enabled: reviewTrial, maxPending: 5 }
         } }, bindings: {}
     }),
     'ai-grading-providers-v2': JSON.stringify({ providers: {
@@ -63,6 +70,7 @@ window.GM_registerMenuCommand = () => {};
 window.GM_deleteValue = key => { delete storage[key]; };
 const sequence = Array.from({ length: 16 }, (_, index) => String(index + 1));
 const scores = new Map(sequence.map(key => [key, Number(key) % 3 === 0 ? 0 : 1]));
+if (recoveryUnattended) scores.set('4', 0);
 const images = new Map(sequence.map(key => {
     const canvas = document.createElement('canvas');
     canvas.width = 250;
@@ -72,7 +80,7 @@ const images = new Map(sequence.map(key => {
     context.fillRect(0, 0, 250, 45);
     context.fillStyle = '#111';
     context.font = '17px sans-serif';
-    context.fillText((scores.get(key) ? answer : wrong) + ' ' + key, 5, 27);
+    if (!recoveryUnattended || key !== '4') context.fillText((scores.get(key) ? answer : wrong) + ' ' + key, 5, 27);
     return [key, canvas.toDataURL().split(',')[1]];
 }));
 window.GM_xmlhttpRequest = request => {
@@ -84,12 +92,23 @@ window.GM_xmlhttpRequest = request => {
             queueMicrotask(() => request.onload({ status: 403 }));
             return { abort() {} };
         }
+        if (recoveryUnattended && key === '3' && ++reloadedImages === 1) {
+            queueMicrotask(() => request.onload({ status: 200, response: new ArrayBuffer(0) }));
+            return { abort() {} };
+        }
         queueMicrotask(() => request.onload(!source ? { status: 403 } : {
             status: 200, response: Uint8Array.from(atob(source), char => char.charCodeAt(0)).buffer
         }));
     } else if (request.method === 'POST' && url.hostname === 'ai.fixture.invalid') {
         const matching = sequence.filter(key => request.data.includes(images.get(key)));
         const key = matching[0];
+        if (recoveryUnattended && matching.length === 1 && request.data.includes('检查本卷每张学生答卷图')) {
+            answerChecks.push(key);
+            queueMicrotask(() => request.onload({ status: 200, responseText: JSON.stringify({
+                choices: [{ message: { content: key === '4' ? '空白' : '有作答' }, finish_reason: 'stop' }]
+            }) }));
+            return { abort() {} };
+        }
         if (matching.length !== 1 || !request.data.includes(answer)) {
             failures.push('评分请求的裁切图或参考答案异常');
             queueMicrotask(() => request.onerror());
@@ -99,12 +118,21 @@ window.GM_xmlhttpRequest = request => {
                 return { abort() {} };
             }
             modelRequests.push(key);
-            const score = scores.get(key);
-            const content = '【答案复述】\n' + (score ? answer : wrong) +
+            const attempt = (gradeAttempts.get(key) || 0) + 1;
+            gradeAttempts.set(key, attempt);
+            const unreadable = recovery && key === '2' && (attempt === 1 || (reviewTrial && !manuallyRetried));
+            const blankWithScore = recoveryUnattended && key === '4' && attempt === 1;
+            const partial = gradingMode === 'unattended' && !retry && key === '1';
+            const status = unreadable ? '无法辨认' : blankWithScore ? '未作答' : partial ? '部分不清' : '可辨认';
+            const score = unreadable || blankWithScore ? 1 : scores.get(key);
+            const studentAnswer = unreadable || blankWithScore ? status : score ? answer : wrong;
+            const content = '【作答状态】\n' + status + '\n【答案复述】\n' + studentAnswer +
                 '\n【评分依据】\n' + (score ? '七字均正确' : '作答与题目要求的诗句不符') + '\n【得分】\n' + score;
-            setTimeout(() => request.onload({ status: 200, responseText: JSON.stringify({
+            const slowRetry = interruptRecovery && key === '2' && attempt > 1 && !interruptsDone;
+            const timeout = setTimeout(() => request.onload({ status: 200, responseText: JSON.stringify({
                 choices: [{ message: { content }, finish_reason: 'stop' }]
-            }) }), (16 - Number(key)) % 3 * 18);
+            }) }), slowRetry ? 1200 : (16 - Number(key)) % 3 * 18);
+            return { abort() { clearTimeout(timeout); if (slowRetry) cancelledRetries++; } };
         }
     } else queueMicrotask(() => request.onerror?.({ message: 'fixture request' }));
     return { abort() {} };
@@ -298,7 +326,40 @@ if (spa) {
             await until(() => action('asd-batch-unlock-previous') && sessionStorage.getItem('ai-multi-paper-pending:' + window.__AI_MARKER_ADAPTER__.getTaskIdentifier()) === null, '旧待确认记录未迁移');
             clickAction('asd-batch-unlock-previous');
         }
-        await until(() => modelRequests.length === 15 && dialog()?.querySelectorAll('[data-status="ready"]').length === 15 && !action('confirm-submit-btn').disabled, '本屏评分未就绪', 14500);
+        if (recovery) {
+            await until(() => dialog()?.innerText.includes('正在自动重试'), '本份答卷没有显示自动重试');
+            await capture('automatic-answer-retry');
+        }
+        if (interruptRecovery) {
+            await until(() => gradeAttempts.get('2') === 2, '暂停前评分重试未发出');
+            clickAction('pause-cancel-btn');
+            assert(cancelledRetries === 1 && !writes.length, '暂停立即中止正在请求的重评');
+            resume();
+            await until(() => gradeAttempts.get('2') === 3, '继续后评分没有恢复');
+            clickAction('cancel-submit-btn');
+            assert(cancelledRetries === 2 && !dialog() && !writes.length, '取消立即中止重评并退出');
+            interruptsDone = true;
+            document.querySelector('.ai-grade-btn').click();
+        }
+        if (reviewTrial) {
+            const pendingPaper = () => dialog()?.querySelector('[data-status="review"] .asd-batch-detail');
+            await until(() => pendingPaper() && Object.values(storage).some(value => typeof value === 'string' && value.includes('reviewReason')), '试改未保留待复核答卷');
+            assert(gradeAttempts.get('2') === 3 && !writes.length, '试改自动重试耗尽后等待教师核对');
+            await capture('retry-exhausted');
+            pendingPaper().click();
+            manuallyRetried = true;
+            clickAction('asd-batch-retry');
+            clickAction('asd-batch-back');
+        }
+        await until(() => new Set(modelRequests).size === 15 && dialog()?.querySelectorAll('[data-status="ready"]').length === 15 && !action('confirm-submit-btn').disabled, '本屏评分未就绪', 14500);
+        if (gradingMode === 'unattended' && !retry) {
+            assert(gradeAttempts.get('1') === 1 && dialog().innerText.includes('已保留可确认的得分'), '无人模式直接保留部分不清的合法分数');
+        }
+        if (recoveryUnattended) {
+            assert(answerChecks.sort().join(',') === '2,4' && gradeAttempts.get('2') === 2 && gradeAttempts.get('4') === 1,
+                '无人默认复查分别恢复有作答的评分和确认空白的零分');
+            assert(reloadedImages === 2 && gradeAttempts.get('3') === 1, '答卷图片不完整时重新读取后评分');
+        }
         assert(!document.getElementById('ai-multi-paper-review') && dialog().querySelectorAll('.asd-batch-paper').length === 15, '标准弹窗显示本屏 15 份答卷');
         assert(!writes.length && entry.score === '' && !parent.batchListChecked.length, '评分阶段不改原站选卡和分数');
         assert(new Set(modelRequests).size === 15, '本屏评分请求与原卷一一对应');

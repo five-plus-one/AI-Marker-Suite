@@ -362,17 +362,15 @@ function getScopedQuestionPlan(config) {
 
 async function requestGradingWithAnswerRecovery(context, request, recoverAnswerStatus, retryUnreadable = false) {
     const unattended = isUnattendedRun(context);
-    const policy = unattended ? getUnattendedAnswerFailure(context.configuration) : 'pause';
-    const configuredPolicy = context.configuration.retryPolicy?.unattendedAnswerFailure;
-    const checkEvidence = isAnswerStatusCheckEnabled(context.configuration)
-        || (unattended && (configuredPolicy === 'recover' || configuredPolicy === 'retry'));
+    const checkEvidence = isAnswerStatusCheckEnabled(context.configuration);
+    const policy = unattended && checkEvidence ? getUnattendedAnswerFailure(context.configuration) : 'retry';
     const budget = unattended ? createUnattendedRetryBudget(context, 'score') : null;
     for (;;) {
         requireCurrentGradingContext(context);
         try {
             const result = await request(budget);
             requireCurrentGradingContext(context);
-            if (checkEvidence || (retryUnreadable && getGradingAnswerStatus(result) === 'unreadable')) {
+            if (checkEvidence || (retryUnreadable && !hasUsableGradingScores(result) && getGradingAnswerStatus(result) === 'unreadable')) {
                 requireGradingEvidence(result, [result?.score, ...(result?.subScores || []).map(unit => unit.score)]);
             }
             if (unattended && !hasUsableGradingScores(result)) throw missingGradingScore();
