@@ -3,6 +3,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { spawn } = require('node:child_process');
+const { on } = require('node:events');
 const { isCancelledInterception } = require('./browser-interception.cjs');
 const { verifySettingsViewport } = require('./verify-settings-viewport.cjs');
 const root = path.resolve(__dirname, '..');
@@ -13,51 +14,56 @@ const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function connect(url) {
     const socket = new WebSocket(url); let sequence = 0;
     await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = reject; });
-    const pending = new Map(), listeners = new Set();
-    socket.onclose = () => { for (const handler of pending.values()) handler.reject(Error("Browser connection closed")); pending.clear(); };
-    socket.onmessage = event => {
-        const reply = JSON.parse(event.data), handler = pending.get(reply.id);
-        if (handler) { pending.delete(reply.id); reply.error ? handler.reject(Error(reply.error.message)) : handler.resolve(reply.result); }
-        else if (reply.method) for (const listener of listeners) listener(reply);
-    };
-    return { socket, onEvent(listener) { listeners.add(listener); }, send(method, params = {}) { return new Promise((resolve, reject) => {
-        const id = ++sequence;
-        const timer = setTimeout(() => { pending.delete(id); reject(Error("Browser command timed out: " + method)); }, 15000);
-        pending.set(id, { resolve: value => { clearTimeout(timer); resolve(value); }, reject: error => { clearTimeout(timer); reject(error); } });
-        socket.send(JSON.stringify({ id, method, params }));
-    }); } };
-}
-(async () => {
-    const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'aimarker-browser-'));
-    const flags = ['--headless=new', '--no-sandbox', '--disable-gpu', '--no-first-run', '--disable-background-networking',
-        '--allow-file-access-from-files', '--remote-debugging-port=0', '--user-data-dir=' + profile, 'about:blank'];
-    const useChildReaper = process.env.CI === 'true' && process.platform === 'linux' && process.arch === 'x64';
-    const child = useChildReaper
-        ? spawn('perl', [path.join(__dirname, 'ci', 'chromium-subreaper.pl'), browser, ...flags], { stdio: 'ignore' })
-        : spawn(browser, flags, { windowsHide: true, stdio: 'ignore' });
-    const results = []; let browserClient, client;
-    try {
-        const activePort = path.join(profile, 'DevToolsActivePort');
-        let endpoint;
-        for (let count = 0; count < 200; count++) {
-            if (fs.existsSync(activePort)) {
-                const fields = fs.readFileSync(activePort, 'utf8').trim().split(/\r?\n/);
-                if (/^[1-9]\d*$/.test(fields[0]) && fields[1]?.startsWith('/devtools/browser/')) {
-                    endpoint = fields;
-                    break;
-                }
-            }
-            await pause(100);
+    const pending = new Map(), listeners = new Map();
+    socket.onclose = () => {
+        for (const handler of pending.values()) {
+            clearTimeout(handler.timer);
+            handler.reject(Error('Browser connection closed'));
         }
-        if (!endpoint) throw Error('Chrome debugging endpoint unavailable');
-        const [port, browserPath] = endpoint;
-        browserClient = await connect('ws://127.0.0.1:' + port + browserPath);
-        const pages = await (await fetch('http://127.0.0.1:' + port + '/json/list')).json();
-        client = await connect(pages.find(page => page.type === 'page').webSocketDebuggerUrl);
+        pending.clear();
+    };
+    socket.onmessage = event => {
+        const reply = JSON.parse(event.data);
+        if (!reply.id) {
+            if (reply.method) listeners.get(reply.sessionId)?.(reply);
+            return;
+        }
+        const handler = pending.get(reply.id);
+        if (!handler) return;
+        clearTimeout(handler.timer);
+        pending.delete(reply.id);
+        if (reply.error) handler.reject(Error(reply.error.message));
+        else handler.resolve(reply.result);
+    };
+    function send(method, params = {}, sessionId) {
+        return new Promise((resolve, reject) => {
+            const id = ++sequence;
+            const timer = setTimeout(() => {
+                pending.delete(id);
+                reject(Error('Browser command timed out: ' + method));
+            }, 15000);
+            pending.set(id, { resolve, reject, timer });
+            socket.send(JSON.stringify({ id, method, params, sessionId }));
+        });
+    }
+    return {
+        socket, send,
+        session(sessionId) {
+            return {
+                send: (method, params) => send(method, params, sessionId),
+                onEvent: listener => listeners.set(sessionId, listener),
+                close: () => listeners.delete(sessionId)
+            };
+        }
+    };
+}
+
+async function verifyGroup(browserClient, selected, bundle) {
+    async function verifyFixtures(client) {
+        const results = [];
         await client.send('Page.enable');
         await client.send('Runtime.enable');
         await client.send('Network.enable');
-        const selected = process.argv.find(arg => arg.startsWith('--fixture='))?.slice(10);
         const fixtures = ['embedded-ui', 'diagnostic-export', 'workflow', 'api-endpoints', 'renderer', 'bundle', 'output-mode', 'subscore', 'xinkao-cloud', 'xinkao-campus', 'xinkao-intranet', 'xinkao-public', 'qiwang', 'marking-oss-xinkao', 'yunhen', 'willclass', 'qitian', 'taowei', 'yuejuantong', 'bfzks', 'baishi', 'xkw-cloud', 'wentongyun', 'eiduo', 'dcesa', 'review-evidence', 'question-guard', 'startup', 'startup-registration', 'startup-navigation', 'qiguang',
             'qiguang-original-deployment', 'qiguang-public-deployment', 'qiguang-private-deployment', 'qiguang-domain-deployment',
             'qiguang-late-deployment', 'qiguang-module-negative', 'qiguang-form-negative', 'ameqp-fast', 'ameqp-slow',
@@ -110,8 +116,6 @@ async function connect(url) {
         const hanhanHtml = fs.readFileSync(path.join(root, 'tests/fixtures/hanhan.html'), 'utf8');
         const xinkaoHtml = fs.readFileSync(path.join(root, 'tests/fixtures/xinkao.html'), 'utf8');
         const yuejuantongHtml = fs.readFileSync(path.join(root, 'tests/fixtures/yuejuantong.html'), 'utf8');
-        const scriptPath = process.argv.find(arg => arg.startsWith('--script='))?.slice(9);
-        const bundle = fs.readFileSync(scriptPath || path.join(root, 'dist/ai_marker.user.js'));
         client.onEvent(event => {
             if (event.method === 'Network.loadingFailed' && !event.params.canceled) {
                 consoleMessages.push('Network: ' + JSON.stringify({ error: event.params.errorText,
@@ -528,9 +532,62 @@ async function connect(url) {
             }
         }
         if (interceptionError) throw interceptionError;
-        console.log(JSON.stringify({ passed: true, cancelledInterceptions, results }));
+        return { passed: true, cancelledInterceptions, results };
+    }
+
+    const { browserContextId } = await browserClient.send('Target.createBrowserContext');
+    let client;
+    try {
+        const { targetId } = await browserClient.send('Target.createTarget', { url: 'about:blank', browserContextId });
+        const { sessionId } = await browserClient.send('Target.attachToTarget', { targetId, flatten: true });
+        client = browserClient.session(sessionId);
+        return await verifyFixtures(client);
     } finally {
-        client?.socket.close();
+        client?.close();
+        await browserClient.send('Target.disposeBrowserContext', { browserContextId });
+    }
+}
+
+async function main() {
+    const messages = process.argv.includes('--ci-browser-worker')
+        ? on(process, 'message', { close: ['disconnect'] }) : null;
+    const scriptPath = process.argv.find(arg => arg.startsWith('--script='))?.slice(9);
+    const bundle = fs.readFileSync(scriptPath || path.join(root, 'dist/ai_marker.user.js'));
+    const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'aimarker-browser-'));
+    const flags = ['--headless=new', '--no-sandbox', '--disable-gpu', '--no-first-run', '--disable-background-networking',
+        '--allow-file-access-from-files', '--remote-debugging-port=0', '--user-data-dir=' + profile, 'about:blank'];
+    const useChildReaper = process.env.CI === 'true' && process.platform === 'linux' && process.arch === 'x64';
+    const child = useChildReaper
+        ? spawn('perl', [path.join(__dirname, 'ci', 'chromium-subreaper.pl'), browser, ...flags], { stdio: 'ignore' })
+        : spawn(browser, flags, { windowsHide: true, stdio: 'ignore' });
+    let browserClient;
+    try {
+        const activePort = path.join(profile, 'DevToolsActivePort');
+        let endpoint;
+        for (let count = 0; count < 200; count++) {
+            if (fs.existsSync(activePort)) {
+                const fields = fs.readFileSync(activePort, 'utf8').trim().split(/\r?\n/);
+                if (/^[1-9]\d*$/.test(fields[0]) && fields[1]?.startsWith('/devtools/browser/')) {
+                    endpoint = fields;
+                    break;
+                }
+            }
+            await pause(100);
+        }
+        if (!endpoint) throw Error('Chrome debugging endpoint unavailable');
+        const [port, browserPath] = endpoint;
+        browserClient = await connect('ws://127.0.0.1:' + port + browserPath);
+        if (messages) {
+            for await (const [name] of messages) {
+                const result = await verifyGroup(browserClient, name, bundle);
+                if (process.connected) process.send(result.results);
+            }
+        } else {
+            const selected = process.argv.find(arg => arg.startsWith('--fixture='))?.slice(10);
+            const report = await verifyGroup(browserClient, selected, bundle);
+            console.log(JSON.stringify(report));
+        }
+    } finally {
         if (browserClient) { try { await browserClient.send('Browser.close'); } catch (_) {} browserClient.socket.close(); }
         await Promise.race([new Promise(resolve => child.once('exit', resolve)), pause(2000)]);
         if (child.exitCode == null) child.kill();
@@ -539,5 +596,10 @@ async function connect(url) {
             try { fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); } catch (_) {}
         }
     }
-})().catch(error => { console.error(error); process.exitCode = 1; });
+}
 
+main().catch(error => {
+    console.error(error);
+    process.exitCode = 1;
+    if (process.connected) process.disconnect();
+});
