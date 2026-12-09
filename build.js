@@ -88,6 +88,7 @@ const BUILD_CONFIGS = [
         adapterModules: [
             'adapters/zhixue/selectors.js',
             'adapters/zhixue/homework.js',
+            'adapters/zhixue/multi-paper.js',
             'adapters/zhixue/adapter.js',
             'adapters/qitian/selectors.js',
             'adapters/qitian/adapter.js',
