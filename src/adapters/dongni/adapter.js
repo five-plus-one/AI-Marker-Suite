@@ -8,6 +8,7 @@ const DongniScoreBoard = {
     },
     shouldInitialize() {
         return DONGNI_READ_HOSTS.includes(window.location.hostname)
+            && (window.location.hostname === 'www.dongni100.com' || window.location.protocol === 'https:')
             && /^\/v2\/read-paper\/?$/.test(window.location.pathname);
     },
     getTaskIdentifier() {
@@ -20,7 +21,7 @@ const DongniScoreBoard = {
 const DongniAdapter = {
     name: '懂你系统',
     id: 'dongni',
-    urlPatterns: ['*://www.dongni100.com/*', 'https://nicezhuanye.dongni100.com/v2/read-paper*'],
+    urlPatterns: ['*://www.dongni100.com/*', '*://nicezhuanye.dongni100.com/v2/read-paper*'],
     iconUrl: '',
 
     shouldInitialize() {
