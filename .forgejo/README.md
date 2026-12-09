@@ -4,14 +4,15 @@
 
 | 入口 | 验证与产物 | 发布 |
 | --- | --- | --- |
-| dev / preview / stable 的 push | 依赖审计、单元测试、打包与 Chromium/CDP 验收；core-delivery，保留 7 天 | 对应 OTA 渠道 |
-| 目标 dev / preview / stable 的 PR | 全部快速门禁；dev / preview 的单平台改动验收相关平台和公共场景，其余执行完整浏览器矩阵；core-delivery，保留 7 天 | 维护者从构建记录下载产物验收 |
-| workflow_dispatch | 当前引用的全部门禁与产物 | 仅 dev / preview / stable 分支 |
-| v* tag push | tag、源码与 manifest 版本一致；相同门禁；core-release，保留 30 天 | Forgejo 稳定 Release |
+| dev 的 push | 依赖审计、全量单测、构建、包校验及定向浏览器验收；core-delivery，保留 7 天 | 开发 OTA 渠道 |
+| preview / stable 的 push | 依赖审计、全量单测、构建、包校验及完整浏览器矩阵；core-delivery，保留 7 天 | 对应 OTA 渠道 |
+| 目标 dev / preview / stable 的 PR | 依赖审计、全量单测、构建、包校验及定向浏览器验收；core-delivery，保留 7 天 | 维护者从构建记录下载产物验收 |
+| workflow_dispatch | `full_browser` 默认开启，可指定执行完整矩阵；preview / stable 强制全量 | 仅 dev / preview / stable 分支 |
+| v* tag push | tag、源码与 manifest 版本一致，执行完整浏览器矩阵和其他构建门禁；core-release，保留 30 天 | Forgejo 稳定 Release |
 | preview 发布成功 | 使用同一次验证的产物 | Forgejo 浮动预发布 preview-latest |
 | 同仓库 PR 关闭或改目标分支 | 默认分支的可信辅助脚本核对 PR 当前状态 | DELETE 回收已有 pr-N 目标 |
 
-范围判断依据 PR 基线到当前提交的 Git 差异。共享代码、构建配置、未登记平台及无法确定范围的改动走完整浏览器矩阵。人工可信 PR 检查也执行完整矩阵。两个浏览器 worker 各复用一个 Chromium 进程，每组场景使用独立浏览器上下文。浏览器报告记录范围和用例，日志记录分组耗时。更改 PR 的目标分支会按新渠道重新验证。渠道 push 在准备阶段检查当前分支提交，交付前再次核对。
+定向验收依据 PR 的合并基线或 dev 推送前的提交计算改动。公共场景始终执行，平台改动加入对应场景，共享代码、构建配置或无法判定的改动加入代表性平台。可信人工 PR 检查可开启 `full_browser`，命令行保留 `--full-browser`。浏览器按场景独立分配上下文，优先执行耗时场景。两个 Chromium 进程复用至多四个并发上下文，按 CPU 和内存余量限制；`CI_BROWSER_JOBS` 可进一步收紧并行度。构建日志记录阶段时间，浏览器报告记录范围、场景耗时和全部实际用例。更改 PR 的目标分支会按新渠道重新验证。渠道 push 在准备阶段检查当前分支提交，交付前再次核对。
 
 PR 构建任务只生成 artifact。服务器受限发布程序负责成功 run 的关联验证、在线临时发布与评论；构建工作流内不执行 PR 发布。清理流程只执行默认分支的工具并调用 DELETE 回收目标。
 

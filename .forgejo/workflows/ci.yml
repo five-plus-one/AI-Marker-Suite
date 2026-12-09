@@ -6,6 +6,11 @@ on:
     branches: [dev, preview, stable]
     types: [opened, synchronize, reopened, edited]
   workflow_dispatch:
+    inputs:
+      full_browser:
+        description: Run the full browser acceptance matrix
+        type: boolean
+        default: true
 concurrency:
   group: marker-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -23,7 +28,7 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.base.sha || github.sha }}
           path: tools
-          fetch-depth: 0
+          fetch-depth: 1
           persist-credentials: false
       - name: Preserve trusted CI tools
         run: node tools/scripts/ci/bootstrap.cjs prepare tools
@@ -40,6 +45,8 @@ jobs:
         run: node "$CI_TOOLS/scripts/ci/bootstrap.cjs" hydrate
       - name: Build and verify
         run: node "$CI_TOOLS/scripts/ci/build.cjs"
+        env:
+          CI_FULL_BROWSER: ${{ github.event_name == 'workflow_dispatch' && inputs.full_browser }}
       - name: Store verified delivery
         uses: https://data.forgejo.org/actions/upload-artifact@ff15f0306b3f739f7b6fd43fb5d26cd321bd4de5
         with:

@@ -1,0 +1,122 @@
+'use strict';
+const fs = require('node:fs');
+const os = require('node:os');
+
+const coreSmoke = ['embedded-ui', 'workflow', 'bundle', 'startup', 'startup-registration',
+  'startup-navigation', 'question-guard'];
+const sharedSmoke = ['diagnostic-export', 'api-endpoints', 'renderer', 'output-mode',
+  'review-evidence', 'xinkao-cloud', 'ameqp-fast', 'mxlm', 'zhixue', 'dongni-nice-scoreboard'];
+const relatedPlatforms = {
+  huixue: ['huizhou'],
+  'jiukexing-homework': ['jiukexing'],
+  'qitian-new': ['qitian'],
+  qiwang: ['marking-oss-xinkao'],
+  xinkao: ['marking-oss-xinkao'],
+  'xinkao-2': ['xinkao', 'marking-oss-xinkao']
+};
+const fixtureSources = {
+  'qiguang-deployment': ['qiguang'],
+  'zhixue-continuity': ['zhixue-continuity', 'zhixue-continuity-homework']
+};
+const belongsTo = (name, prefix) => name === prefix || name.startsWith(prefix + '-');
+
+function targetedFixtures(fixtures, files, platforms) {
+  const selected = new Set();
+  const addExact = names => fixtures.filter(name => names.includes(name)).forEach(name => selected.add(name));
+  function addFamilies(names) {
+    const matches = fixtures.filter(name => names.some(prefix => belongsTo(name, prefix)));
+    matches.forEach(name => selected.add(name));
+    return matches.length > 0;
+  }
+  const addPlatform = name => addFamilies(Object.hasOwn(relatedPlatforms, name)
+    ? [name, ...relatedPlatforms[name]] : [name]);
+  let shared = files === null;
+  addExact(coreSmoke);
+  for (const file of files || []) {
+    if (/^(?:docs\/|[^/]+\.md$)/.test(file)) continue;
+    const adapter = /^src\/adapters\/([a-z0-9-]+)\//.exec(file)?.[1];
+    const fixture = /^tests\/fixtures\/([a-z0-9-]+)\.[a-z0-9]+$/.exec(file)?.[1];
+    const testName = /^tests\/([a-z0-9-]+)\.test\.js$/.exec(file)?.[1];
+    if (adapter && addPlatform(adapter)) continue;
+    if (fixture && addFamilies(Object.hasOwn(fixtureSources, fixture) ? fixtureSources[fixture] : [fixture])) continue;
+    if (testName) {
+      const platform = platforms.find(name => belongsTo(testName, name));
+      if (addFamilies([testName]) || (platform && addPlatform(platform))) continue;
+    }
+    shared = true;
+  }
+  if (shared) addExact(sharedSmoke);
+  return fixtures.filter(name => selected.has(name));
+}
+
+// Priorities are wall-time estimates. They only determine the order of the jobs.
+const fixtureEstimates = {
+  'api-endpoints': 54,
+  startup: 38,
+  'startup-registration': 44,
+  'startup-navigation': 38,
+  'dongni-multi-paper-retry': 106,
+  'dongni-multi-paper-unattended': 100,
+  'dongni-multi-paper': 79,
+  'dongni-multi-paper-keyboard': 34,
+  'dongni-multi-paper-spa': 64,
+  'dongni-multi-paper-trial': 37,
+  'zhixue-multi-paper': 75,
+  'zhixue-multi-paper-container': 75,
+  'zhixue-continuity-exam': 45,
+  'zhixue-continuity-homework': 45,
+  'txdat-trial': 41,
+  'ameqp-fast': 49,
+  'ameqp-slow': 54,
+  'ameqp-multi': 49,
+  'ameqp-fill-palette': 49,
+  'ameqp-fill-keyboard': 49,
+  'ameqp-prefixed': 49,
+  'ameqp-query': 49,
+  'qiguang-late-deployment': 28,
+  'qiguang-zhenxue-late': 28
+};
+function fixtureCost(name) {
+  if (Object.hasOwn(fixtureEstimates, name)) return fixtureEstimates[name];
+  if (['dongni', 'qiguang', 'ameqp', 'zhixue', 'bolexue', 'txdat'].some(prefix => belongsTo(name, prefix))) return 15;
+  return 5;
+}
+function orderFixtures(fixtures) {
+  return [...fixtures].sort((a, b) => fixtureCost(b) - fixtureCost(a));
+}
+
+const mib = 1024 ** 2;
+function browserJobs({cpus, memoryLimit, availableMemory, requested}) {
+  const limit = memoryLimit || Infinity;
+  const available = availableMemory || Infinity;
+  let memorySlots = 4;
+  if (limit < 1408 * mib || available < 950 * mib) memorySlots = 3;
+  if (limit < 1152 * mib || available < 600 * mib) memorySlots = 2;
+  if (limit < 768 * mib) memorySlots = 1;
+  return Math.max(1, Math.min(cpus, memorySlots, requested));
+}
+function readLinuxFile(file) {
+  try { return fs.readFileSync(file, 'utf8').trim(); }
+  catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+    return '';
+  }
+}
+function detectBrowserJobs(requested = 4) {
+  let cpus = os.availableParallelism();
+  let availableMemory = os.freemem();
+  if (process.platform === 'linux') {
+    const [quota, period] = readLinuxFile('/sys/fs/cgroup/cpu.max').split(' ').map(Number);
+    const legacyQuota = Number(readLinuxFile('/sys/fs/cgroup/cpu/cpu.cfs_quota_us'));
+    const legacyPeriod = Number(readLinuxFile('/sys/fs/cgroup/cpu/cpu.cfs_period_us'));
+    const ratio = quota > 0 && period > 0 ? quota / period : legacyQuota / legacyPeriod;
+    if (ratio > 0 && Number.isFinite(ratio)) cpus = Math.min(cpus, Math.floor(ratio));
+    const availableKb = /^MemAvailable:\s+(\d+) kB$/m.exec(readLinuxFile('/proc/meminfo'))?.[1];
+    if (availableKb) availableMemory = Number(availableKb) * 1024;
+  }
+  const memoryLimit = process.constrainedMemory();
+  const jobs = browserJobs({cpus, memoryLimit, availableMemory, requested});
+  return {jobs, cpus, memoryLimit, availableMemory};
+}
+
+module.exports = {belongsTo, targetedFixtures, orderFixtures, browserJobs, detectBrowserJobs};

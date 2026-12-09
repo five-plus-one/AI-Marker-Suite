@@ -58,7 +58,7 @@ async function connect(url) {
     };
 }
 
-async function verifyGroup(browserClient, selected, bundle) {
+async function verifyGroup(browserClient, selected, bundle, exact = false) {
     async function verifyFixtures(client) {
         const results = [];
         await client.send('Page.enable');
@@ -85,7 +85,7 @@ async function verifyGroup(browserClient, selected, bundle) {
             'jiukexing-ready', 'jiukexing-multi', 'jiukexing-late', 'jiukexing-spa', 'zhixue', 'zhixue-homework',
             'zhixue-continuity-exam', 'zhixue-continuity-homework', 'zhixue-multi-paper', 'zhixue-multi-paper-container', 'haofenshu', 'yuandingbang',
             'hanhan', 'xinjiaoyu', 'wzedu-ready', 'wzedu-keyboard', 'wzedu-late', 'wzedu-spa', 'wzedu-bound', 'wzedu-review', 'youfen-ready', 'xiaoleyouyue-ready', 'xiaoleyouyue-multi', 'xiaoleyouyue-late', 'xiaoxianai-ready', 'xiaoxianai-late', 'xiaoxianai-spa', 'xiaoxianai-exam', 'huixue-ready', 'huixue-late', 'huixue-spa', 'huizhou-ready', 'huizhou-late', 'huizhou-spa', 'xiangshangxue-ready', 'xiangshangxue-multi', 'xiangshangxue-late']
-            .filter(fixture => !selected || fixture === selected || fixture.startsWith(selected + '-'));
+            .filter(fixture => !selected || fixture === selected || (!exact && fixture.startsWith(selected + '-')));
         if (!fixtures.length) throw Error('Unknown browser fixture');
         let consoleMessages = [];
         let interceptionEnabled = false, interceptionError, navigation = 0, cancelledInterceptions = 0;
@@ -558,11 +558,15 @@ async function verifyGroup(browserClient, selected, bundle) {
 async function main() {
     const messages = process.argv.includes('--ci-browser-worker')
         ? on(process, 'message', { close: ['disconnect'] }) : null;
+    const exactWorker = process.argv.includes('--ci-browser-exact');
     const scriptPath = process.argv.find(arg => arg.startsWith('--script='))?.slice(9);
     const bundle = fs.readFileSync(scriptPath || path.join(root, 'dist/ai_marker.user.js'));
     const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'aimarker-browser-'));
     const flags = ['--headless=new', '--no-sandbox', '--disable-gpu', '--no-first-run', '--disable-background-networking',
         '--allow-file-access-from-files', '--remote-debugging-port=0', '--user-data-dir=' + profile, 'about:blank'];
+    if (messages) flags.unshift('--disable-background-timer-throttling', '--disable-renderer-backgrounding',
+        '--disable-backgrounding-occluded-windows');
+    if (messages && process.platform === 'linux') flags.unshift('--disable-dev-shm-usage');
     const useChildReaper = process.env.CI === 'true' && process.platform === 'linux' && process.arch === 'x64';
     const child = useChildReaper
         ? spawn('perl', [path.join(__dirname, 'ci', 'chromium-subreaper.pl'), browser, ...flags], { stdio: 'ignore' })
@@ -585,10 +589,22 @@ async function main() {
         const [port, browserPath] = endpoint;
         browserClient = await connect('ws://127.0.0.1:' + port + browserPath);
         if (messages) {
-            for await (const [name] of messages) {
-                const result = await verifyGroup(browserClient, name, bundle);
-                if (process.connected) process.send(result.results);
+            const active = new Set();
+            for await (const [request] of messages) {
+                if (!exactWorker) {
+                    const result = await verifyGroup(browserClient, request, bundle);
+                    if (process.connected) process.send(result.results);
+                    continue;
+                }
+                const verification = verifyGroup(browserClient, request.fixture, bundle, true)
+                    .then(result => {
+                        if (process.connected) process.send({ id: request.id, results: result.results });
+                    }, error => {
+                        if (process.connected) process.send({ id: request.id, error: error.stack || error.message });
+                    }).finally(() => active.delete(verification));
+                active.add(verification);
             }
+            await Promise.all(active);
         } else {
             const selected = process.argv.find(arg => arg.startsWith('--fixture='))?.slice(10);
             const report = await verifyGroup(browserClient, selected, bundle);
