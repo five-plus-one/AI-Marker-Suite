@@ -9,18 +9,49 @@
 </div><pre id="result"></pre>
 <script>
 const params=new URLSearchParams(location.search),mode=params.get('mode'),runId=params.get('run');
-const dongni=location.hostname==='www.dongni100.com';
-const fullScore=dongni?3:15, blockId=dongni?params.get('readBlockId'):'block';
-const store={'ai-grading-show-onboarding':false};
+const nice=location.hostname==='nicezhuanye.dongni100.com';
+const dongni=nice||location.hostname==='www.dongni100.com';
+const fullScore=nice?5:dongni?3:15, questionLabel=nice?'19':'17', blockId=dongni?params.get('readBlockId'):'block';
+const singleFlow=nice&&mode==='single-flow';
+const store={'ai-grading-show-onboarding':false,'ai-grading-hide-question-onboarding':true};
+let gradingRequest;
+if(singleFlow){
+ const endpoint='https://ai.fixture.invalid/v1/chat/completions';
+ store['ai-grading-presets']=JSON.stringify({active:'Fixture',bindings:{},list:{Fixture:{
+  question:'第19题 劝说小玲',answer:'理解小玲的处境，说明沉迷AI对睡眠和社交的影响，建议和同伴、师长交流。',
+  rubric:'理解共情1分，指出危害1分，正确做法2分，语言通顺得体1分。',
+  workflowId:'fixture',gradingMode:'trial',scoring:{maxScore:5,roundStep:1},blankDetection:{enabled:false}
+ }}});
+ store['ai-grading-providers-v2']=JSON.stringify({providers:{'5plus1官方':{apiKey:'fixture'},
+  Fixture:{endpoint,apiKey:'fixture',models:{fixture:{}}}},activeProvider:'Fixture',activeModel:'fixture'});
+ store['ai-grading-workflows']=JSON.stringify({activeWorkflow:'fixture',workflows:{fixture:{
+  id:'fixture',model:{provider:'Fixture',model:'fixture'},dualEval:null
+ }}});
+}
 window.GM_getValue=(key,fallback)=>store[key]??fallback;window.GM_setValue=(key,value)=>store[key]=value;
 window.GM_registerMenuCommand=()=>{};window.GM_deleteValue=key=>delete store[key];
-window.GM_xmlhttpRequest=options=>{queueMicrotask(()=>options.onerror?.());return{abort(){}}};
+window.GM_xmlhttpRequest=options=>{
+ if(singleFlow&&options.method==='GET'&&new URL(options.url).pathname==='/__fixture/answer.svg'){
+  const controller=new AbortController();
+  fetch(options.url,{signal:controller.signal}).then(async response=>
+   options.onload({status:response.status,response:await response.arrayBuffer()})).catch(error=>options.onerror?.(error));
+  return {abort:()=>controller.abort()};
+ }
+ if(singleFlow&&options.method==='POST'&&new URL(options.url).hostname==='ai.fixture.invalid'){
+  gradingRequest=JSON.parse(options.data);
+  const content='【答案复述】\n小玲，我理解你难过时想找人倾诉。长时间熬夜和AI聊天会影响睡眠，也会让你越来越回避现实交流。试着和同学聊一聊，也可以找老师谈谈。\n【评分依据】\n有共情、危害、可行做法，语言得体。\n【得分】\n5';
+  queueMicrotask(()=>options.onload({status:200,responseText:JSON.stringify({
+   choices:[{message:{content},finish_reason:'stop'}]
+  })}));
+ }else queueMicrotask(()=>options.onerror?.({message:'fixture request'}));
+ return {abort(){}};
+};
 const platform=document.getElementById('platform-native'),board=document.getElementById('read-paper-score-board');
 const input=board.querySelector('input'),image=document.querySelector('.js-image'),imageVm={};
-if(dongni)image.setAttribute('src','//www.dongni100.com/__fixture/answer.svg');
+if(dongni)image.setAttribute('src','//'+location.hostname+'/__fixture/answer.svg');
 image.parentElement.__vue__=imageVm;
 let clicks=0,keyups=0,serverMode='success';
-const row={label:'17',fullScore,score:'',step:0,trueIndex:0};
+const row={label:questionLabel,fullScore,score:'',step:0,trueIndex:0};
 const read={step:'0.000',scoreValue:fullScore.toFixed(2),pointDetail:[],scoreOptions:[]};
 const parent={type:2,readPaperType:'1',examPaperId:'exam',readBlockId:blockId,scoreList:[{score:''}],readProgressInfo:{myselfReadCount:0}};
 const nativeVm={$options:{name:'ScoreBoard'},$parent:parent,type:2,boardType:'3',autoSubmit:false,
@@ -57,6 +88,17 @@ if(scoreBoardMode){
  }
  board.append(extremes,collapse,submit);keyboard.remove();
 }
+const adjustMode=nice&&mode==='adjust';
+if(adjustMode){
+ nativeVm.boardType='1';
+ nativeVm.pointScoreChange=(score,index,entry)=>{
+  if(index!==0||entry!==row)throw Error('给分单元异常');
+  row.score=parent.scoreList[0].score=score;
+ };
+ const keyboard=board.querySelector('.keyboard');
+ board.append(keyboard.querySelector('.submit-section'));
+ keyboard.remove();
+}
 function message(score){const el=document.createElement('div');el.className='el-message el-message--success';el.textContent=`提交成功！${score}分`;document.body.append(el)}
 board.querySelector('.submit-section button:last-child').addEventListener('click',()=>{
  clicks++;const score=parent.scoreList[0].score;
@@ -84,10 +126,29 @@ if(mode==='late')platform.remove();
    const old=a.getPaperIdentity(),task=a.getTaskIdentifier();
    assert(a.getScoreInputs()[0].maxScore===fullScore,'读取平台满分');
    const question=a.getQuestionContext();
-   assert(question?.units[0].label==='17'&&question.units[0].maxScore===fullScore,'题号校验使用当前题块和原生满分');
+   assert(question?.units[0].label===questionLabel&&question.units[0].maxScore===fullScore,'题号校验使用当前题块和原生满分');
    row.fullScore=fullScore-1;
    assert(a.getQuestionContext()===null,'原生评分状态不一致时拒绝建立题号基准');
    row.fullScore=fullScore;
+   if(singleFlow){
+    const waitFor=async predicate=>{
+     for(let i=0;i<150&&!predicate();i++)await wait(30);
+    };
+    document.querySelector('.ai-grade-btn').click();
+    await waitFor(()=>document.querySelector('#confirm-submit-btn'));
+    const confirm=document.querySelector('#confirm-submit-btn');
+    const parts=gradingRequest?.messages.flatMap(message=>Array.isArray(message.content)?message.content:[]);
+    assert(parts?.filter(part=>part.type==='image_url').length===1&&JSON.stringify(gradingRequest).includes('理解共情1分'),
+     '单份试改发送当前答题图和第19题评分细则');
+    assert(confirm&&input.value==='5'&&Number(parent.scoreList[0].score)===5&&clicks===0,'满分建议回填并等待确认');
+    confirm.click();
+    await waitFor(()=>clicks===1&&parent.readProgressInfo.myselfReadCount===1&&a.getPaperIdentity()!==old);
+    assert(clicks===1&&parent.readProgressInfo.myselfReadCount===1&&a.getPaperIdentity()!==old,'单份试改确认后保存并换卷');
+    document.getElementById('result').textContent=btoa(unescape(encodeURIComponent(JSON.stringify({
+     runId,passed:true,width:innerWidth,mode,checks:3
+    }))));
+    return;
+   }
    if(dongni){
     const shown=imageVm.showSrcList[0].src;imageVm.showSrcList[0].src='/__fixture/stale.svg';
     assert(!a.getPaperIdentity(),'显示图片和当前答卷不一致时暂停取图');
@@ -97,7 +158,7 @@ if(mode==='late')platform.remove();
     document.querySelector('.ai-settings-btn').click();
     for(let i=0;i<50&&!document.querySelector('#btn-detect-inputs');i++)await wait(20);
     document.querySelector('#btn-detect-inputs').click();
-    assert(document.querySelector('#scoring-units-list').textContent.includes('17'),'设置面板检测当前题号');
+    assert(document.querySelector('#scoring-units-list').textContent.includes(questionLabel),'设置面板检测当前题号');
     assert(Array.from(document.querySelectorAll('#scoring-units-list input')).some(el=>el.value===String(fullScore)),'设置面板自动取得满分');
     assert(!a.fillScores([1.23])&&parent.scoreList[0].score==='','缺少档位时保持空分');
    }
@@ -110,7 +171,7 @@ if(mode==='late')platform.remove();
    }
    assert(clicks===0&&keyups===0,'填分不触发平台快捷提交');
    read.step='0.5';assert(!a.fillScores([1.23]),'步长外分数不填入');assert(a.fillScores([2.5]),'支持半分步长');
-   if(scoreBoardMode)parent.scoreList[0].score=3;else input.value='3';
+   if(scoreBoardMode||adjustMode)parent.scoreList[0].score=3;else input.value='3';
    assert(!await a.submitGrade(),'教师手动改分后保留确认');assert(clicks===0,'改分后不点击提交');
    assert(a.fillScores([2.5]),'重新批改后同步分数');
    const guard={isCurrent:()=>a.getPaperIdentity()===old,verify:async()=>{}};
