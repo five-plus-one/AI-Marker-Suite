@@ -58,7 +58,13 @@ async function connect(url) {
         await client.send('Runtime.enable');
         await client.send('Network.enable');
         const selected = process.argv.find(arg => arg.startsWith('--fixture='))?.slice(10);
-        const fixtures = ['embedded-ui', 'diagnostic-export', 'workflow', 'api-endpoints', 'renderer', 'bundle', 'output-mode', 'subscore', 'xinkao-cloud', 'xinkao-campus', 'xinkao-intranet', 'xinkao-public', 'qiwang', 'marking-oss-xinkao', 'yunhen', 'willclass', 'qitian', 'taowei', 'yuejuantong', 'bfzks', 'baishi', 'xkw-cloud', 'eiduo', 'dcesa', 'review-evidence', 'question-guard', 'startup', 'startup-registration', 'startup-navigation', 'qiguang',
+        const markviewOrigins = {
+            yuejuantong: 'http://www.yuejuantong.com',
+            bfzks: 'https://www.bfzks.com',
+            mxlm: 'https://mxlm.onlyets.com'
+        };
+        const markviewPath = '/mark/v6/view/fixture';
+        const fixtures = ['embedded-ui', 'diagnostic-export', 'workflow', 'api-endpoints', 'renderer', 'bundle', 'output-mode', 'subscore', 'xinkao-cloud', 'xinkao-campus', 'xinkao-intranet', 'xinkao-public', 'qiwang', 'marking-oss-xinkao', 'yunhen', 'willclass', 'qitian', 'taowei', ...Object.keys(markviewOrigins), 'baishi', 'xkw-cloud', 'eiduo', 'dcesa', 'review-evidence', 'question-guard', 'startup', 'startup-registration', 'startup-navigation', 'qiguang',
             'qiguang-original-deployment', 'qiguang-public-deployment', 'qiguang-private-deployment', 'qiguang-domain-deployment',
             'qiguang-late-deployment', 'qiguang-module-negative', 'qiguang-form-negative', 'ameqp-fast', 'ameqp-slow',
             'ameqp-multi', 'ameqp-fill-palette', 'ameqp-fill-keyboard', 'ameqp-unknown', 'ameqp-prefixed', 'ameqp-query', 'ameqp-unknown-multi', 'ameqp-mixed', 'qiguang-zhenxue-deployment',
@@ -149,8 +155,7 @@ async function connect(url) {
                     }
                 } else if (url.hostname === '10.30.0.8' && ['/Marking/NormalReadPaper', '/Marking/DisPlay', '/biluo/display.jsp'].includes(url.pathname)) {
                     body = xinkaoHtml; type = 'text/html; charset=utf-8'; status = 200;
-                } else if (['www.yuejuantong.com', 'www.bfzks.com'].includes(url.hostname)
-                    && url.pathname === '/mark/v6/view/fixture') {
+                } else if (Object.values(markviewOrigins).includes(url.origin) && url.pathname === markviewPath) {
                     body = yuejuantongHtml; type = 'text/html; charset=utf-8'; status = 200;
                 } else if (url.hostname === 's3.taoweiedu.com' && url.pathname === '/web/main.jsp') {
                     body = taoweiHtml; type = 'text/html; charset=utf-8'; status = 200;
@@ -379,7 +384,7 @@ async function connect(url) {
             const xinjiaoyu = fixture === 'xinjiaoyu';
             const hanhan = fixture === 'hanhan';
             const taowei = fixture === 'taowei';
-            const markview = ['yuejuantong', 'bfzks'].includes(fixture);
+            const markview = markviewOrigins[fixture];
             const baishi = fixture === 'baishi';
             const xkwCloud = fixture === 'xkw-cloud';
             const eiduo = fixture === 'eiduo';
@@ -436,8 +441,7 @@ async function connect(url) {
             if (haofenshu) url = 'https://yue.haofenshu.com/minions/subject/10500001/mark/1/normal/0?run=' + runId;
             if (yuandingbang) url = 'https://yuejuan.yuandingbang.cn/web/mark/sjpy/sjpy_kspy.jsp?ksdm=100&kmdm=B21&stbh=2&run=' + runId;
             if (taowei) url = 'http://s3.taoweiedu.com/web/main.jsp?run=' + runId;
-            if (markview) url = (fixture === 'bfzks' ? 'https://www.bfzks.com' : 'http://www.yuejuantong.com')
-                + '/mark/v6/view/fixture?run=' + runId;
+            if (markview) url = markview + markviewPath + '?run=' + runId;
             if (eiduo) url = 'https://ui.eiduo.com/exam-webapp/marking/index?examId=1&subjectId=2&isArbitrate=false&check=false&run=' + runId;
             if (willclass) url = 'https://t.willclass.com/exams/judge/90001?run=' + runId + '#questionIds=401,402';
             if (yunhen) url = 'https://ercdmark.eduyunhen.com/home/index?run=' + runId;
