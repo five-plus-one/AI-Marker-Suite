@@ -3,11 +3,11 @@ on:
   pull_request_target:
     types: [closed, edited]
 concurrency:
-  group: marker-${{ github.event.pull_request.number || github.event.number }}
+  group: marker-${{ github.event.pull_request.number || github.event.number }}${{ github.event.action == 'edited' && !github.event.changes.ref.from && '-metadata-cleanup' || '' }}
   cancel-in-progress: false
 jobs:
   retire:
-    if: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && (github.event.action != 'edited' || github.event.changes.ref.from) }}
     runs-on: aimarker-delivery-linux-amd64
     container:
       image: aimarker-ci:20261115
