@@ -28,15 +28,22 @@ function multiPaperTotal(scores) {
     return Math.round(scores.reduce((sum, value) => sum + value, 0) * 100) / 100;
 }
 
-function createMultiPaperGrader(adapter, config) {
-    return async (paper, signal, { skipBlank = false } = {}) => {
+function createMultiPaperGrader(adapter, config, mode = 'normal') {
+    const incompleteImage = { reviewRequired: true, retryStage: 'image', retryReason: '答卷图片不完整',
+        message: '答卷图片不完整，请核对原卷' };
+
+    return async (paper, signal, { skipBlank = false, previousReview, requestRetryBudget } = {}) => {
         const fetchImage = adapter.fetchImageAsBase64?.bind(adapter) ?? fetchImageAsBase64;
-        const images = await Promise.all(paper.imageUrls.map(url => fetchImage(url, signal, { autoRefreshOn403: false })));
+        let images;
+        try {
+            images = await Promise.all(paper.imageUrls.map(url => fetchImage(url, signal, { autoRefreshOn403: false })));
+        } catch (error) {
+            if (signal.aborted) return;
+            return { ...incompleteImage, imageError: error.message };
+        }
         if (signal.aborted) return;
         const { kept, removed } = filterUsableImagesForAI(images);
-        if (!kept.length || removed.length) {
-            return { reviewRequired: true, message: '答卷图片不完整，请核对原卷' };
-        }
+        if (!kept.length || removed.length) return incompleteImage;
 
         const blank = config.blankDetection;
         const reference = !skipBlank && blank?.enabled ? BlankDetector.getReference() : null;
@@ -50,29 +57,50 @@ function createMultiPaperGrader(adapter, config) {
             }
         }
 
-        const request = { ...config, signal, imageGateRemovedCount: 0, outputObservation: { upgraded: false } };
+        const request = { ...config, signal, imageGateRemovedCount: 0, outputObservation: { upgraded: false },
+            unattendedRetryBudget: requestRetryBudget };
         const evaluate = request.workflowSnapshot?.dualEval?.enabled ? callDualEvaluation : callAIGrading;
-        const result = await evaluate(kept, request);
+        let result, scoreResult, evidenceError;
+        try {
+            if (previousReview?.recoverOriginal && !previousReview.answerStatusChecked) {
+                const blank = await checkOriginalForBlank(() =>
+                    confirmStudentAnswerStatus(kept, { ...request, unattendedRetryBudget: undefined }), signal);
+                if (signal.aborted) return;
+                previousReview.answerStatusChecked = true;
+                if (blank) result = makeBlankGradingResult(request);
+            }
+            result ||= await evaluate(kept, request);
+            if (signal.aborted) return;
+            requireGradingAnswerResult(result, config, mode);
+            scoreResult = calculateGradingResult(result, request.scoring, request.scoring.maxScore);
+            requireGradingAnswerResult(result, config, mode, scoreResult);
+        } catch (error) {
+            if (signal.aborted) return;
+            if (error?.code !== 'GRADING_EVIDENCE_REVIEW' && error?.code !== 'GRADING_SCORE_INVALID') throw error;
+            result ||= error.gradingResult;
+            evidenceError = error;
+        }
         const answerStatus = getGradingAnswerStatus(result);
         const scoringDetails = result?._sections;
         const record = { images: kept, studentAnswer: result?.studentAnswer, comment: result?.comment,
             aiScore: result?.score, subScores: result?.subScores, answerStatus, scoringDetails,
             basis: scoringDetails?.['评分依据'] || result?.comment, dualEval: result?.dualEval || result?._dualEval };
-        if (!Number.isFinite(result?.score)) return { ...record, reviewRequired: true, message: '请核对作答并给分' };
-        try {
-            requireGradingEvidence(result, [result.score, ...(result.subScores || []).map(unit => unit.score)]);
-        } catch (error) {
-            if (error?.code === 'GRADING_EVIDENCE_REVIEW') return { ...record, reviewRequired: true, message: error.message };
-            throw error;
+        if (evidenceError) {
+            const action = gradingAnswerFailureAction(config, mode, evidenceError);
+            const invalidScore = evidenceError.code === 'GRADING_SCORE_INVALID';
+            return { ...record, reviewRequired: true, recoverOriginal: action === 'recover',
+                answerStatusChecked: previousReview?.answerStatusChecked,
+                retryReason: action === 'review' ? '' : invalidScore ? '暂未获得有效分数' : '作答状态需要核对',
+                message: invalidScore ? '请核对原卷并给分' : evidenceError.message };
         }
 
-        const { finalScore, finalUnitScores, breakdown, diligenceLevel, bonus } =
-            calculateGradingResult(result, request.scoring, request.scoring.maxScore);
+        const { finalScore, finalUnitScores, breakdown, diligenceLevel, bonus } = scoreResult;
         const scores = request.scoring.units?.length > 1 ? finalUnitScores?.map(unit => unit.score) : [finalScore];
-        if (answerStatus === 'partial') {
-            return { ...record, reviewRequired: true, message: '部分作答不清，请核对原卷' };
+        if (!scores || scores.length !== (request.scoring.units?.length || 1) || scores.some(score => !Number.isFinite(score))) {
+            return { ...record, reviewRequired: true, retryReason: '暂未获得完整分数', message: '请核对原卷并给分' };
         }
         return { ...record, scores, score: finalScore, subScores: finalUnitScores || record.subScores,
+            message: answerStatus === 'partial' ? '部分作答不清，已保留可确认的得分' : '',
             blank: isExplicitlyBlankGradingResult(result), diligence: bonus > 0
                 ? { level: diligenceLevel, bonus, decayFactor: breakdown?.decayFactor || 0 } : null };
     };
@@ -127,7 +155,8 @@ function createMultiPaperReceipts(task, storage) {
     };
 }
 
-function createMultiPaperReview({ readSnapshot, grade, submitGroup, receipts, onSaved, onChange, onError, concurrency = 3, startPaused = false }) {
+function createMultiPaperReview({ readSnapshot, grade, submitGroup, receipts, onSaved, onReview, onChange, onError,
+    concurrency = 3, startPaused = false, retryLimit = 0, retryDelay = 600, unattended = false }) {
     const initial = readSnapshot();
     if (!initial?.taskKey || !Number.isFinite(initial.maxScore) || initial.maxScore <= 0) return null;
     const units = multiPaperUnits(initial).map(unit => Object.freeze({ ...unit,
@@ -141,11 +170,12 @@ function createMultiPaperReview({ readSnapshot, grade, submitGroup, receipts, on
     const rows = new Map();
     const seen = new Set();
     const queue = [];
+    const grading = new Map();
+    const waitingRetries = new Map();
     const slots = Math.max(1, Math.min(4, Math.trunc(concurrency) || 1));
     const rulesKey = snapshot => JSON.stringify(multiPaperUnits(snapshot).map(unit =>
         [unit.label, unit.maxScore, unit.step, Boolean(unit.allowMaxScore), unit.allowedScores?.length ? unit.allowedScores : null, unit.key]));
     const initialRules = rulesKey(initial);
-    let working = 0;
     let stopped = false;
     let paused = startPaused;
     let pauses = 0;
@@ -166,12 +196,20 @@ function createMultiPaperReview({ readSnapshot, grade, submitGroup, receipts, on
         onChange?.(view());
     }
 
+    function abortPaper(row) {
+        grading.get(row.key)?.controller.abort();
+        waitingRetries.get(row.key)?.abort();
+        grading.delete(row.key);
+        waitingRetries.delete(row.key);
+    }
+
     function stop() {
         if (stopped) return;
         stopped = true;
         controller.abort();
         confirmation = undefined;
         for (const row of rows.values()) {
+            abortPaper(row);
             if (row.status === 'queued' || row.status === 'scoring') row.status = 'paused';
         }
         queue.length = 0;
@@ -201,23 +239,82 @@ function createMultiPaperReview({ readSnapshot, grade, submitGroup, receipts, on
         for (const row of rows.values()) {
             if (['saved', 'submitting', 'unknown', 'stale'].includes(row.status)) continue;
             if (present.papers.get(row.key)?.revision === row.revision) continue;
+            abortPaper(row);
             row.status = 'stale';
             updated = true;
         }
-        if (updated) changed();
+        if (updated) { pump(); changed(); }
         return true;
     }
 
-    async function evaluate(row) {
+    function queuePaper(row) {
+        row.status = 'queued';
+        row.message = '';
+        queue.push(row);
+    }
+
+    function showRetry(row, reason, attempt) {
+        row.message = `${reason}，正在自动重试（${attempt}/${retryLimit}）…`;
+        changed();
+    }
+
+    function reviewOutcome(row, result) {
+        const stage = result.retryStage || 'score';
+        if (result.retryReason && row.retryCounts[stage] < retryLimit) {
+            row.pendingRetry = result;
+            if (paused) { queuePaper(row); return; }
+            const retryController = new AbortController();
+            waitingRetries.set(row.key, retryController);
+            const attempt = row.retryCounts[stage] + 1;
+            showRetry(row, result.retryReason, attempt);
+            abortableGradingDelay(retryDelay * attempt, retryController.signal).then(() => {
+                if (waitingRetries.get(row.key) !== retryController) return;
+                waitingRetries.delete(row.key);
+                queuePaper(row);
+                pump();
+                changed();
+            }).catch(error => {
+                if (!retryController.signal.aborted) onError?.(error);
+            });
+            return;
+        }
+        row.pendingRetry = null;
+        row.status = 'review';
+        row.message = result.message || '请核对原卷并给分';
+        onReview?.(row);
+    }
+
+    async function evaluate(row, run) {
+        const signal = run.controller.signal;
         try {
-            const paper = current()?.papers.get(row.key);
-            if (!paper || paper.revision !== row.revision || !paper.imageUrls?.length) {
-                row.status = 'failed';
-                row.message = '答卷图片未就绪，请重试评分';
+            const present = current();
+            const paper = present?.papers.get(row.key);
+            if (signal.aborted) return;
+            if (present && paper?.revision !== row.revision) {
+                row.status = 'stale';
                 return;
             }
-            const result = await grade(paper, controller.signal, { skipBlank: row.skipBlank });
-            if (row.status !== 'scoring' || stopped) return;
+            const previousReview = row.pendingRetry;
+            if (previousReview) {
+                run.retryStage = previousReview.retryStage || 'score';
+                showRetry(row, previousReview.retryReason, ++row.retryCounts[run.retryStage]);
+            }
+            const requestRetryBudget = unattended ? {
+                get remaining() { return retryLimit - row.retryCounts.score; },
+                async retry(delay) {
+                    if (signal.aborted || paused || row.retryCounts.score >= retryLimit) return false;
+                    run.retrying = true;
+                    const attempt = ++row.retryCounts.score;
+                    showRetry(row, '暂未收到评分结果', attempt);
+                    await abortableGradingDelay(delay ?? retryDelay * attempt, signal);
+                    return !signal.aborted && !paused && current()?.papers.get(row.key)?.revision === row.revision;
+                }
+            } : undefined;
+            const result = !paper?.imageUrls?.length ?
+                { reviewRequired: true, retryStage: 'image', retryReason: '答卷图片未就绪', message: '答卷图片未就绪，请核对原卷' }
+                : await grade(paper, signal, { skipBlank: row.skipBlank, previousReview, requestRetryBudget });
+            if (signal.aborted || row.status !== 'scoring' || stopped) return;
+            run.retryStage = null;
             const active = current();
             if (stopped) return;
             if (active && active.papers.get(row.key)?.revision !== row.revision) {
@@ -225,19 +322,22 @@ function createMultiPaperReview({ readSnapshot, grade, submitGroup, receipts, on
                 return;
             }
             row.result = result;
+            if (paper?.imageUrls?.length) row.imageUrls = paper.imageUrls;
             row.basis = result?.basis || '';
             const scores = result?.scores ?? (units.length === 1 ? [result?.score] : null);
             const error = multiPaperScoreError(scores, units);
             row.message = result?.message || error;
             if (result?.reviewRequired || error) {
-                row.status = 'review';
+                reviewOutcome(row, { ...result, message: row.message });
                 return;
             }
+            row.pendingRetry = null;
             row.scores = scores;
             row.score = multiPaperTotal(scores);
             row.status = 'ready';
         } catch (error) {
-            if (row.status !== 'scoring' || stopped) return;
+            if (signal.aborted || row.status !== 'scoring' || stopped) return;
+            row.pendingRetry = null;
             row.status = 'failed';
             row.message = '评分失败，请重试或手动给分';
             onError?.(error);
@@ -245,13 +345,14 @@ function createMultiPaperReview({ readSnapshot, grade, submitGroup, receipts, on
     }
 
     function pump() {
-        while (!stopped && !paused && working < slots && queue.length) {
+        while (!stopped && !paused && grading.size < slots && queue.length) {
             const row = queue.shift();
             if (row.status !== 'queued') continue;
-            working++;
+            const run = { controller: new AbortController(), retrying: !!row.pendingRetry };
+            grading.set(row.key, run);
             row.status = 'scoring';
-            evaluate(row).finally(() => {
-                working--;
+            evaluate(row, run).finally(() => {
+                if (grading.get(row.key) === run) grading.delete(row.key);
                 pump();
                 changed();
             });
@@ -260,8 +361,16 @@ function createMultiPaperReview({ readSnapshot, grade, submitGroup, receipts, on
 
     function setPaused(value) {
         if (value && !paused) {
+            paused = true;
             pauses++;
             pendingBatch = undefined;
+            for (const row of rows.values()) {
+                const run = grading.get(row.key);
+                if (row.status !== 'scoring' || !(waitingRetries.has(row.key) || run?.retrying)) continue;
+                if (run?.retryStage) row.retryCounts[run.retryStage]--;
+                abortPaper(row);
+                queuePaper(row);
+            }
         }
         paused = !!value;
         if (!paused) pump();
@@ -278,8 +387,8 @@ function createMultiPaperReview({ readSnapshot, grade, submitGroup, receipts, on
             index++;
             if (seen.has(paper.key) || rows.has(paper.key) || added >= limit) continue;
             const prior = pending.get(paper.key);
-            const row = { ...paper, label: paper.label || `第 ${offset + index} 份`,
-                status: prior ? 'unknown' : 'queued', score: prior?.score, scores: prior?.scores };
+            const row = { ...paper, label: paper.label || `第 ${offset + index} 份`, retryCounts: { image: 0, score: 0 },
+                status: prior ? 'unknown' : 'queued', startedAt: prior ? null : Date.now(), score: prior?.score, scores: prior?.scores };
             rows.set(row.key, row);
             if (!prior) queue.push(row);
             added++;
@@ -292,7 +401,7 @@ function createMultiPaperReview({ readSnapshot, grade, submitGroup, receipts, on
         return added;
     }
 
-    function nextBatch(limit) {
+    function nextBatch(limit, prepare = () => {}) {
         const present = current();
         const papers = present ? [...present.papers.values()] : [];
         if (paused || !papers.length || [...rows.values()].some(row => row.status !== 'saved') ||
@@ -306,6 +415,7 @@ function createMultiPaperReview({ readSnapshot, grade, submitGroup, receipts, on
             if (pendingBatch?.identity !== identity) pendingBatch = { identity, since: now };
             if (now - pendingBatch.since < 8000) return false;
         }
+        if (prepare() === false) return false;
         pendingBatch = undefined;
         for (const key of rows.keys()) seen.add(key);
         offset += rows.size;
@@ -319,6 +429,8 @@ function createMultiPaperReview({ readSnapshot, grade, submitGroup, receipts, on
             current()?.papers.get(key)?.revision !== row.revision) return false;
         row.status = 'queued';
         row.skipBlank = skipBlank;
+        row.pendingRetry = null;
+        row.retryCounts = { image: 0, score: 0 };
         row.message = '';
         row.basis = '';
         row.score = row.scores = row.result = undefined;
@@ -386,7 +498,7 @@ function createMultiPaperReview({ readSnapshot, grade, submitGroup, receipts, on
         return true;
     }
 
-    async function submit(plan) {
+    async function submit(plan, pacingDelayMs = 0) {
         if (!plan || plan !== confirmation || submitting || stopped) return 'blocked';
         confirmation = undefined;
         submitting = true;
@@ -401,7 +513,10 @@ function createMultiPaperReview({ readSnapshot, grade, submitGroup, receipts, on
                     present.papers.get(key)?.revision !== revision || !matches(group, rows.get(key)))) return 'blocked';
 
                 const affected = group.papers.map(({ key }) => rows.get(key));
-                for (const row of affected) row.status = 'submitting';
+                for (const row of affected) {
+                    row.status = 'submitting';
+                    row.pacingDelayMs = pacingDelayMs;
+                }
                 changed();
                 let dispatched = false;
                 let result;
@@ -434,5 +549,11 @@ function createMultiPaperReview({ readSnapshot, grade, submitGroup, receipts, on
         }
     }
 
-    return { view, refresh, addVisiblePapers, nextBatch, retry, setScore, setPaused, prepareConfirmation, submit, reconcile, stop };
+    return {
+        view, refresh, addVisiblePapers, nextBatch, retry, setScore, setPaused, prepareConfirmation, submit, reconcile, stop,
+        setRetryPolicy(policy) {
+            unattended = policy.unattended;
+            retryLimit = policy.retryLimit;
+        }
+    };
 }
