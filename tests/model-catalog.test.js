@@ -1,0 +1,105 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { env, load, vm } = require('./_audit-harness');
+
+function model(id, multiplier = 1, enabled = true) {
+    return { id, name: id, family: 'Fixture', summary: '合成模型示例', vision: true, enabled, multiplier, multiplierLabel: multiplier + 'x' };
+}
+
+function catalog(revision = 1) {
+    return { revision, defaultModelId: 'aimarker-fast', multiplierNote: '费用测试文案',
+        recommendations: { normal: 'aimarker-fast', trial: 'qwen-demo', unattended: 'mimo-demo',
+            dualPrimary: 'aimarker-fast', dualSecondary: 'qwen-demo', dualArbitration: 'aimarker-fast' },
+        models: [model('aimarker-fast'), model('qwen-demo', 1.5), model('mimo-demo', 0.4)] };
+}
+
+function setup() {
+    const e = env();
+    const store = new Map();
+    e.sb.GM_getValue = (key, fallback) => store.get(key) ?? fallback;
+    e.sb.GM_setValue = (key, value) => store.set(key, value);
+    Object.assign(e.sb.SCRIPT_CONFIG, { DEFAULT_ENDPOINT: 'https://api.ai.five-plus-one.com/v1/chat/completions' });
+    load(e, 'src/core/ai-engine.js');
+    vm.runInContext("ProviderManager.data.providers.Fixture = {apiKey:'fixture', models:{ 'local:custom': {label:'本地模型'} }}", e.sb);
+    return { ...e, store };
+}
+
+test('云端模式推荐和双评角色生效，主副设置各自独立，停用后回到当前角色推荐', () => {
+    const { sb } = setup();
+    assert.equal(sb.applyOfficialModelCatalog(catalog()), true);
+    const official = '5plus1官方';
+    const workflow = { id: 'fixture', model: { provider: official, model: 'aimarker-fast' },
+        dualEval: { enabled: false, secondary: { provider: official, model: 'aimarker-fast' }, arbitration: { provider: official, model: 'aimarker-fast' } } };
+    const selected = { workflowId: 'fixture', primary: { provider: official, model: 'qwen-demo' },
+        secondary: { provider: official, model: 'mimo-demo' }, arbitration: { provider: official, model: 'qwen-demo' } };
+    const choice = (mode, role) => sb.getGradingModelChoice(workflow, selected, mode, role);
+    assert.equal(choice('normal','primary').recommended,'aimarker-fast');
+    assert.equal(choice('trial','primary').recommended,'qwen-demo');
+    assert.equal(choice('unattended','primary').recommended,'mimo-demo');
+    workflow.dualEval.enabled = true;
+    assert.equal(choice('normal','primary').model.model,'qwen-demo');
+    assert.equal(choice('normal','secondary').model.model,'mimo-demo');
+    assert.equal(choice('normal','arbitration').model.model,'qwen-demo');
+    const retired = catalog(2);
+    retired.models[1].enabled = false;
+    retired.recommendations.trial = 'aimarker-fast';
+    retired.recommendations.dualSecondary = 'aimarker-fast';
+    assert.equal(sb.applyOfficialModelCatalog(retired),true);
+    assert.equal(choice('normal','primary').model.model,'aimarker-fast');
+    assert.equal(choice('normal','primary').fallback,true);
+    assert.equal(choice('normal','secondary').model.model,'mimo-demo');
+    assert.equal(choice('normal','arbitration').model.model,'aimarker-fast');
+    assert.equal(workflow.dualEval.arbitration.model,'aimarker-fast');
+    assert.equal(workflow.model.model,'aimarker-fast');
+    assert.equal(sb.quickModelChoices('Fixture').models[0].id,'local:custom');
+});
+
+test('非法模型目录、旧版本和离线请求维持现有模型与倍率', async () => {
+    const { sb, store } = setup();
+    const models = () => sb.quickModelChoices('5plus1官方').models;
+    assert.equal(models().length,1);
+    assert.equal(models()[0].multiplierLabel,'1x');
+    assert.equal(sb.applyOfficialModelCatalog(catalog(3)),true);
+    const bad = catalog(4);
+    bad.models[0].multiplier = 0.5;
+    assert.equal(sb.applyOfficialModelCatalog(bad),false);
+    bad.models[0].multiplier = 1;
+    bad.recommendations.trial = 'missing';
+    assert.equal(sb.applyOfficialModelCatalog(bad),false);
+    assert.equal(sb.applyOfficialModelCatalog(catalog(2)),false);
+    assert.equal(models()[1].multiplierLabel,'1.5x');
+    let checks = 0;
+    sb.SCRIPT_CONFIG.API_MODELS_URL = 'https://api.aimarking.five-plus-one.com/v1/api-models.json';
+    sb.GM_xmlhttpRequest = request => { checks++; queueMicrotask(request.ontimeout); return { abort() {} }; };
+    await sb.refreshOfficialModelCatalog();
+    assert.equal(sb.refreshOfficialModelCatalog(),null);
+    assert.equal(checks,1);
+    assert.equal(models().length,3);
+    assert.equal(store.has('ai-marker-official-model-catalog-v1'),false);
+});
+
+test('余额查询只用官方 Tools API，不把凭证放入正文、URL或结果，第三方没有查询凭证', async () => {
+    const { sb } = setup();
+    const key = 'sk-unit-test-wallet-key-123456';
+    load({sb}, 'src/core/marker-account.js');
+    sb.testKey = key;
+    vm.runInContext("ProviderManager.getProvider('5plus1官方').apiKey = testKey;", sb);
+    assert.equal(sb.markerWalletCredential('Fixture'),null);
+    assert.equal(sb.markerWalletCredential('5plus1官方').credential,key);
+    let request;
+    sb.GM_xmlhttpRequest = options => {
+        request = options;
+        queueMicrotask(() => options.onload({status:200,responseText:JSON.stringify({balance:0,unit:'CNY',username:key})}));
+        return { abort() {} };
+    };
+    const displayed = await sb.readMarkerWallet(key);
+    assert.match(displayed,/0\.00/);
+    assert.equal(displayed.includes(key),false);
+    assert.equal(request.url,'https://api.aimarking.five-plus-one.com/v1/account/wallet');
+    assert.equal(request.method,'GET');
+    assert.equal(request.data,undefined);
+    assert.equal(request.headers.Authorization,'Bearer '+key);
+    assert.equal(request.timeout,3000);
+    sb.GM_xmlhttpRequest = options => { queueMicrotask(options.ontimeout); return {}; };
+    await assert.rejects(() => sb.readMarkerWallet(key), error => error.message === 'network' && !String(error).includes(key));
+});

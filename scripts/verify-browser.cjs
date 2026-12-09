@@ -157,7 +157,7 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
         };
         const markviewHosts = Object.values(markviewOrigins).map(origin => new URL(origin).hostname);
         const markviewPath = '/mark/v6/view/fixture';
-        const fixtures = ['embedded-ui', 'diagnostic-export', 'workflow', 'api-endpoints', 'renderer', 'bundle', 'output-mode', 'subscore', 'xinkao-cloud', 'xinkao-campus', 'xinkao-intranet', 'xinkao-public', 'qiwang', 'marking-oss-xinkao', 'yunhen', 'willclass', 'qitian', 'taowei', 'yuejuantong', 'bfzks', 'mxlm', 'baishi', 'xkw-cloud', 'eiduo', 'dcesa', 'review-evidence', 'question-guard', 'startup', 'startup-registration', 'startup-navigation', 'qiguang',
+        const fixtures = ['embedded-ui', 'diagnostic-export', 'workflow', 'model-catalog', 'api-endpoints', 'renderer', 'bundle', 'output-mode', 'subscore', 'xinkao-cloud', 'xinkao-campus', 'xinkao-intranet', 'xinkao-public', 'qiwang', 'marking-oss-xinkao', 'yunhen', 'willclass', 'qitian', 'taowei', 'yuejuantong', 'bfzks', 'mxlm', 'baishi', 'xkw-cloud', 'eiduo', 'dcesa', 'review-evidence', 'question-guard', 'startup', 'startup-registration', 'startup-navigation', 'qiguang',
             'browser-context-cookies', 'browser-context-local-storage',
             'qiguang-original-deployment', 'qiguang-public-deployment', 'qiguang-private-deployment', 'qiguang-domain-deployment',
             'qiguang-late-deployment', 'qiguang-module-negative', 'qiguang-form-negative', 'ameqp-fast', 'ameqp-slow',
@@ -477,7 +477,7 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
                 interceptionError = new Error(`${error.message} (${event.params.request.url}; request ${event.params.networkId}; navigation ${requestNavigation}/${navigation})`);
             });
         });
-        for (const fixture of fixtures) for (const width of widths) for (const theme of themes) for (const touch of ['embedded-ui', 'diagnostic-export', 'api-endpoints', 'zhixue-multi-paper', 'zhixue-multi-paper-container', 'dongni-multi-paper', 'dongni-multi-paper-keyboard', 'dongni-multi-paper-switch-normal', 'qiwang', 'marking-oss-xinkao', 'txdat-trial'].includes(fixture) ? [false, true] : [false]) {
+        for (const fixture of fixtures) for (const width of widths) for (const theme of themes) for (const touch of ['embedded-ui', 'diagnostic-export', 'api-endpoints', 'model-catalog', 'zhixue-multi-paper', 'zhixue-multi-paper-container', 'dongni-multi-paper', 'dongni-multi-paper-keyboard', 'dongni-multi-paper-switch-normal', 'dongni-point-scores-1', 'qiwang', 'marking-oss-xinkao', 'txdat-trial'].includes(fixture) ? [false, true] : [false]) {
             consoleMessages = [];
             await client.send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
             await client.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }] });

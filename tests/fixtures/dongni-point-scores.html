@@ -202,18 +202,25 @@ window.GM_xmlhttpRequest = request => {
         await until(() => byId('auto-submit-dialog')?.textContent.includes('各小题得分'), '多给分点评分结果未显示');
         assert(units[0].element.value === '1' && units.slice(1).every(unit => unit.element.value === '0'), '逐点填入原站键盘评分板');
         await capture('point-scores');
-        const switchMode = value => {
-            const select = byId('auto-submit-dialog').querySelector('.asd-next-mode select');
-            select.value = value;
-            select.dispatchEvent(new Event('change'));
-            return select;
-        };
+        const chooser = () => byId('auto-submit-dialog').querySelector('.asd-next-mode [role="group"]');
+        const switchMode = value => chooser().querySelector('[data-mode="' + value + '"]').click();
+        const hint = () => byId('auto-submit-dialog').querySelector('.asd-next-mode-hint').textContent;
+        assert(chooser().querySelector('[aria-current="true"]').dataset.mode === 'trial' &&
+            !chooser().querySelector('[aria-pressed="true"]') &&
+            !byId('auto-submit-dialog').querySelector('.asd-next-mode select'), '试改时标明当前模式，其他模式直接可选');
+        if (matchMedia('(pointer:coarse)').matches) {
+            assert([...chooser().children].every(button => button.offsetHeight >= 44 && button.offsetWidth >= 44), '单份触屏模式按钮至少 44 × 44 像素');
+        }
+        await capture('next-paper-mode-default');
         switchMode('unattended');
-        assert(byId('auto-submit-dialog').textContent.includes('下一份将切换为无人模式'), '试改弹窗可安排下一份进入无人模式');
+        assert(hint() === '下一份切至无人' && chooser().querySelector('[aria-pressed="true"]').dataset.mode === 'unattended', '试改弹窗可安排下一份进入无人模式');
         await new Promise(resolve => setTimeout(resolve, 1150));
         assert(!writes.length && window.aiGradingState.gradingMode === 'trial', '当前试改答卷仍等待教师确认');
-        const chooser = switchMode('normal');
-        assert(getComputedStyle(chooser).backgroundColor === 'rgb(255, 255, 255)', '系统深色时单份模式选择仍是浅色');
+        switchMode('trial');
+        assert(!hint() && !chooser().querySelector('[aria-pressed="true"]'), '点击当前模式可取消下一份预约');
+        switchMode('normal');
+        assert(getComputedStyle(chooser()).backgroundColor === 'rgb(241, 245, 249)' &&
+            getComputedStyle(chooser().querySelector('[aria-pressed="true"]')).backgroundColor === 'rgb(239, 246, 255)', '单份模式选择保留浅色轨道和蓝色预约');
         await capture('next-paper-mode');
         byId('correction-btn').click();
         await until(() => document.querySelectorAll('.cor-sub-score-input').length === units.length, '分数纠错未读取给分点');
@@ -223,12 +230,12 @@ window.GM_xmlhttpRequest = request => {
         await capture('point-correction');
         byId('cor-skip-analysis').click();
         await until(() => byId('confirm-submit-btn'), '纠错后未恢复标准评分弹窗');
-        assert(byId('auto-submit-dialog').textContent.includes('下一份将切换为普通模式'), '纠错后保留下一份的模式选择');
+        assert(hint() === '下一份切至普通', '纠错后保留下一份的模式选择');
         byId('confirm-submit-btn').click();
         await until(() => writes.length === 1, '原站未提交多给分点');
         assert(writes[0].vector.join() === units.map((_, index) => Number(index === 1)).join(), '相同总分的各项明细准确写回');
         await until(() => byId('mark-blank-btn'), '下一份未进入标准评分弹窗');
-        assert(window.aiGradingState.gradingMode === 'normal' && byId('asd-heading').textContent.includes('普通模式') &&
+        assert(window.aiGradingState.gradingMode === 'normal' && chooser().querySelector('[aria-current="true"]').dataset.mode === 'normal' &&
             JSON.parse(config['ai-grading-presets']).list['多给分点验收'].gradingMode === 'normal', '下一份即时应用并保存新模式');
         await capture('next-paper-started');
         byId('mark-blank-btn').click();
