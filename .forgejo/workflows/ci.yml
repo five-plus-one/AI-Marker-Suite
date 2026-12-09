@@ -27,6 +27,8 @@ jobs:
           persist-credentials: false
       - name: Preserve trusted CI tools
         run: node tools/scripts/ci/bootstrap.cjs prepare tools
+        env:
+          FORGEJO_TOKEN: ${{ github.event_name == 'push' && github.token || '' }}
       - name: Checkout source revision
         uses: https://data.forgejo.org/actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:

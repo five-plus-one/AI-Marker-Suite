@@ -1,6 +1,7 @@
 'use strict';
 const C = require('./common.cjs');
 const {execFileSync} = require('node:child_process');
+const {affectedAdapter} = require('./browser.cjs');
 const {verifyStableVersion,compareVersions} = require('../verify-stable-version.cjs');
 function infrastructureChange(status, file) {
   if (file.startsWith('.github/workflows/')) return status === 'D';
@@ -23,6 +24,21 @@ function stableGuard() {
   }
   console.log('Stable infrastructure revision keeps release version ' + version);
 }
+function browserArgs(ctx, commit, fullBrowser) {
+  const pr = ctx.eventName === 'pull_request' && ctx.event.pull_request;
+  if (fullBrowser || !['dev', 'preview'].includes(pr?.base?.ref)) return [];
+  const base = pr.base.sha;
+  if (!/^[a-f0-9]{40}$/.test(base || '')) return [];
+  let files;
+  try {
+    files = execFileSync('git', ['diff', '--no-renames', '--name-only', '-z', base + '...' + commit],
+      {encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe']}).split('\0').filter(Boolean);
+  } catch {
+    return [];
+  }
+  const adapter = affectedAdapter(files);
+  return adapter ? ['--adapter=' + adapter] : [];
+}
 async function main() {
   const ctx = C.context();
   C.invariant(Number(process.versions.node.split('.')[0]) >= 22, 'Node 22 or newer is required');
@@ -33,7 +49,8 @@ async function main() {
   const commit = C.sha(pr ? pr.head.sha : ctx.sha);
   C.invariant(execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim() === commit, 'Checkout differs from source revision');
   if (!pr && !release && ctx.ref === 'refs/heads/stable') stableGuard();
-  C.npm(['ci']);
+  const browserOptions = browserArgs(ctx, commit, release || process.argv.includes('--full-browser'));
+  C.npm(['ci', '--no-audit']);
   C.npm(['audit','--audit-level=low']);
   C.run(process.execPath,['--test',C.path.join(__dirname,'policy.test.cjs'),C.path.join(__dirname,'compat.test.cjs')]);
   C.npm(['test']);
@@ -50,7 +67,7 @@ async function main() {
   const installationURL = target.startsWith('pr-')
     ? require('./install.cjs').configure(Number(pr.number ?? ctx.event.number)) : undefined;
   C.npm(['run','verify:bundle']);
-  C.run(process.execPath,[C.path.join(__dirname,'browser.cjs')]);
+  C.run(process.execPath,[C.path.join(__dirname,'browser.cjs'), ...browserOptions]);
   const manifest = C.json('dist/manifest.json');
   if (release) C.invariant(ctx.ref === 'refs/tags/v' + manifest.version, 'Tag differs from built version');
   const stage = C.path.join(C.OUTPUT,'payload');

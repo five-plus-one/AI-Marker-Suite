@@ -50,7 +50,7 @@ jobs:
       - name: Prepare source checks
         run: node "$CI_TOOLS/scripts/ci/bootstrap.cjs" hydrate
       - name: Build and verify source
-        run: node "$CI_TOOLS/scripts/ci/build.cjs"
+        run: node "$CI_TOOLS/scripts/ci/build.cjs" --full-browser
       - name: Store verified delivery
         uses: https://data.forgejo.org/actions/upload-artifact@ff15f0306b3f739f7b6fd43fb5d26cd321bd4de5
         with:
