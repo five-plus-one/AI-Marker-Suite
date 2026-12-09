@@ -143,7 +143,7 @@ function styleMultiPaperDialog(dialog) {
         #auto-submit-dialog.asd-batch .asd-header {gap:8px 12px;}
         #auto-submit-dialog.asd-batch {z-index:2147483645 !important;}
         body:has(> .toast-notification.show) #auto-submit-dialog.asd-batch {
-            max-height:min(90vh,calc(100dvh - 164px)) !important;
+            max-height:min(90vh,calc(100dvh - 184px)) !important;
         }
         #auto-submit-dialog.asd-batch .asd-window-controls {order:1;flex:none;}
         #auto-submit-dialog.asd-batch .asd-window-controls button {display:grid;place-items:center;width:36px;height:36px;border-radius:7px;padding:0;}
