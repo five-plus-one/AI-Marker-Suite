@@ -10,6 +10,8 @@ main { display:flex; gap:12px; }
 svg { width:24px; height:24px; }
 button { padding:8px; }
 </style>
+<nav id="tasks" hidden><button type="button">阅卷任务</button></nav>
+<div id="grading-page">
 <header><a class="question-block">题块:1(1)①</a></header>
 <main class="body-center-main">
   <ul class="batch-img-wrap"></ul>
@@ -19,19 +21,28 @@ button { padding:8px; }
     <div class="submit-section"><div class="btn-box"><button id="submit" type="button">提交</button></div></div>
   </section>
 </main>
+</div>
 <pre id="result" hidden></pre>
 <script>
 const params = new URLSearchParams(location.search);
+const mode = params.get('mode');
+const spa = mode.endsWith('spa');
+const retry = mode.endsWith('retry');
+const gradingMode = mode.endsWith('trial') ? 'trial' : mode.endsWith('unattended') || retry ? 'unattended' : 'normal';
+const keyboard = mode.endsWith('keyboard');
 const answer = '山河破碎风飘絮';
 const wrong = '国破山河在';
 const modelRequests = [], writes = [], failures = [];
+let imageAttempts = 0, modelTimeouts = 0;
 const storage = {
     'ai-grading-show-onboarding': false,
     'ai-grading-hide-question-onboarding': true,
     'ai-grading-presets': JSON.stringify({
         active: '默写验收', list: { 默写验收: {
             question: '1(1)① 古诗文默写', answer, rubric: '完全正确得1分，错字、漏字或空白得0分。',
-            scoring: { maxScore: 1, roundStep: 1 }, workflowId: 'fixture',
+            scoring: { maxScore: 0, roundStep: 1 }, workflowId: 'fixture', gradingMode,
+            humanPacing: keyboard ? { enabled: true, normalDelay: { min: 1, max: 1 } } : undefined,
+            retryPolicy: retry ? { unattendedRetries: 1, retryOnTimeout: true, backoffBaseMs: 30 } : undefined,
             blankDetection: { enabled: false }, answerStatusCheck: false
         } }, bindings: {}
     }),
@@ -61,13 +72,16 @@ const images = new Map(sequence.map(key => {
     context.fillText((scores.get(key) ? answer : wrong) + ' ' + key, 5, 27);
     return [key, canvas.toDataURL().split(',')[1]];
 }));
-let recoverImage = false;
 window.GM_xmlhttpRequest = request => {
     const url = new URL(request.url);
     if (request.method === 'GET' && url.hostname === 'cdn.dongni100.com') {
         const key = url.pathname.split('/').at(-1).split('.')[0];
         const source = images.get(key);
-        queueMicrotask(() => request.onload(!source || (key === '15' && !recoverImage) ? { status: 403 } : {
+        if (retry && key === '1' && ++imageAttempts === 1) {
+            queueMicrotask(() => request.onload({ status: 403 }));
+            return { abort() {} };
+        }
+        queueMicrotask(() => request.onload(!source ? { status: 403 } : {
             status: 200, response: Uint8Array.from(atob(source), char => char.charCodeAt(0)).buffer
         }));
     } else if (request.method === 'POST' && url.hostname === 'ai.fixture.invalid') {
@@ -77,6 +91,10 @@ window.GM_xmlhttpRequest = request => {
             failures.push('评分请求的裁切图或参考答案异常');
             queueMicrotask(() => request.onerror());
         } else {
+            if (retry && key === '1' && !modelTimeouts++) {
+                queueMicrotask(() => request.ontimeout());
+                return { abort() {} };
+            }
             modelRequests.push(key);
             const score = scores.get(key);
             const content = '【答案复述】\n' + (score ? answer : wrong) +
@@ -85,13 +103,12 @@ window.GM_xmlhttpRequest = request => {
                 choices: [{ message: { content }, finish_reason: 'stop' }]
             }) }), (16 - Number(key)) % 3 * 18);
         }
-    } else queueMicrotask(() => request.onerror?.());
+    } else queueMicrotask(() => request.onerror?.({ message: 'fixture request' }));
     return { abort() {} };
 };
 
 const grid = document.querySelector('.batch-img-wrap');
 const board = document.querySelector('#read-paper-score-board');
-const keyboard = params.get('mode').endsWith('keyboard');
 const field = board.querySelector('input');
 field.closest('.keyboard').hidden = !keyboard;
 const exam = params.get('examPaperId'), block = params.get('readBlockId');
@@ -162,6 +179,7 @@ document.getElementById('submit').onclick = () => {
     const group = parent.batchListChecked, score = Number(parent.scoreList[0].score);
     if (!group.length || entry.score === '') { failures.push('原生提交缺选卡与分数'); return; }
     writes.push(group.map(item => [item.examResultItemId, score]));
+    if (retry && group[0].examResultItemId === '2') return;
     const toast = document.createElement('div');
     toast.className = 'el-message el-message--success';
     toast.textContent = '提交成功！' + score + '分';
@@ -176,11 +194,28 @@ document.getElementById('submit').onclick = () => {
         entry.score = parent.scoreList[0].score = field.value = '';
         if (parent.itemBatchList.every(item => item.hide) && parent.readProgressInfo.myselfReadCount === 15) {
             showBank(['16'], true);
+        } else if (parent.readProgressInfo.myselfReadCount === sequence.length) {
+            parent.isReadComplete = true;
         }
         toast.remove();
     }, 180);
 };
 showBank(sequence.slice(0, 15));
+const gradingPage = document.getElementById('grading-page');
+const tasks = document.getElementById('tasks');
+if (spa) {
+    gradingPage.remove();
+    tasks.hidden = false;
+    tasks.firstElementChild.onclick = () => {
+        history.pushState({}, '', '/v2/read-paper/question-block' + location.search);
+        tasks.firstElementChild.textContent = '开始阅卷';
+        tasks.firstElementChild.onclick = () => {
+            history.pushState({}, '', '/v2/read-paper' + location.search);
+            tasks.hidden = true;
+            setTimeout(() => document.body.append(gradingPage), 1250);
+        };
+    };
+}
 </script>
 <script src="/__fixture/ai_marker.user.js"></script>
 <script>
@@ -190,66 +225,92 @@ showBank(sequence.slice(0, 15));
     const result = data => { document.getElementById('result').textContent = btoa(unescape(encodeURIComponent(JSON.stringify({
         runId: params.get('run'), width: innerWidth, checks, ...data
     })))); };
-    const pane = () => document.getElementById('ai-multi-paper-review');
-    const action = name => [...pane()?.querySelectorAll('button') ?? []].find(button => button.textContent === name && !button.hidden);
-    const rows = () => [...pane()?.querySelectorAll('li') ?? []];
-    async function until(condition, message) {
-        for (let count = 0; count < 320; count++) {
+    const dialog = () => document.getElementById('auto-submit-dialog');
+    const action = id => document.getElementById(id);
+    const clickAction = id => {
+        const button = action(id);
+        if (button.closest('[role="menu"]')?.hidden) dialog().querySelector('.fp-embedded-more').click();
+        button.click();
+    };
+    const countdown = () => action('countdown-number')?.textContent;
+    const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+    async function until(condition, message, limit = 8000) {
+        const deadline = performance.now() + limit;
+        while (performance.now() < deadline) {
             if (condition()) return;
-            await new Promise(resolve => setTimeout(resolve, 25));
+            await wait(25);
         }
-        throw Error(message + ' ' + JSON.stringify({ requests: modelRequests, writes, failures, panel: pane()?.innerText }));
+        throw Error(message + ' ' + JSON.stringify({ requests: modelRequests, writes, failures, dialog: dialog()?.innerText }));
     }
     try {
+        if (spa) {
+            await wait(2500);
+            const documentStart = performance.timeOrigin;
+            assert(!document.querySelector('.ai-grade-btn'), '阅卷任务首页保持原站界面');
+            tasks.firstElementChild.click();
+            assert(location.pathname === '/v2/read-paper/question-block' && !document.querySelector('.ai-grade-btn'),
+                '题块列表保持原站界面');
+            tasks.firstElementChild.click();
+            await until(() => document.querySelector('.ai-grade-btn'), '从题块列表开始阅卷后未出现批改入口');
+            assert(performance.timeOrigin === documentStart && document.querySelectorAll('.ai-grade-btn').length === 1,
+                '点击开始阅卷后在同一个页面加载批改入口');
+        }
         await until(() => document.querySelector('.ai-grade-btn') && grid.querySelector('img')?.naturalWidth, '批改入口未显示');
-        const adapter = window.__AI_MARKER_ADAPTER__;
-        assert(adapter.id === 'dongni' && adapter.isMultiPaperMode() && adapter.getPaperIdentity() === null, '批量页进入逐卡通道');
-        assert(adapter.readMultiPaperSnapshot().papers.length === 15, '识别5行3列答题卡');
+        assert(window.__AI_MARKER_ADAPTER__.id === 'dongni' && grid.children.length === 15, '识别同屏十五张答卷');
+        document.querySelector('.ai-settings-btn').click();
+        await until(() => document.querySelector('#btn-detect-inputs'), '分数设置未显示');
+        document.querySelector('.settings-nav-item[data-page="grading"]').click();
+        assert(!JSON.parse(storage['ai-grading-presets']).list['默写验收'].scoring.maxScore, '从空白评分方案开始');
+        document.querySelector('#btn-detect-inputs').click();
+        assert(document.querySelector('#scoring-units-list .su-label').value === '1(1)①', '读取当前题号 1(1)①');
+        assert(document.querySelector('#scoring-units-list .su-max-score').value === '1', '读取当前题满分 1');
+        document.getElementById('save-config-btn').click();
+        await until(() => !window.aiGradingState.hasUnsavedChanges, '评分方案未保存');
+        if (retry) window.aiGradingState.autoRefreshOn403 = true;
         document.querySelector('.ai-grade-btn').click();
-        await until(() => modelRequests.length === 14 && action('重试评分'), '批量出分未完成');
-        assert(!writes.length && !sessionStorage.getItem('ai-grading-auto-resume'), '单张取图失败留在本页');
-        recoverImage = true;
-        action('重试评分').click();
-        await until(() => rows().length === 15 && rows().every(row => row.querySelector('input[type="checkbox"]').checked), '十五张答卷未全部出分');
-        assert(rows().every((row, index) =>
-            row.querySelector('label').textContent.trim() === '第 ' + (index + 1) + ' 张' &&
-            Number(row.querySelector('input[type="number"]').value) === scores.get(sequence[index])),
-            '乱序返回仍按原卡片核对正误及建议分');
-
-        vm.autoSubmit = true;
-        action('确认所选').click();
-        assert(!action('提交这些分数') && !writes.length, '自动提交开关守卫');
-        vm.autoSubmit = false;
-        grid.firstElementChild.firstElementChild.click();
-        await Promise.resolve();
-        action('确认所选').click();
-        assert(!action('提交这些分数') && parent.batchListChecked.length === 1, '保留教师在原站的选择');
-        document.getElementById('cancel').click();
-        action('确认所选').click();
-        assert(pane().textContent.includes('1 分 × 10 份、0 分 × 5 份'), '确认时显示两组实际分数');
-
-        action('提交这些分数').click();
-        await until(() => writes.length === 2 && grid.children.length === 1 && grid.querySelector('img')?.naturalWidth
-            && !action('继续本题')?.disabled, '两组保存在原生进度中未确认');
-        for (const [index, score] of [1, 0].entries()) {
-            const expected = sequence.slice(0, 15).filter(key => scores.get(key) === score).map(key => [key, score]);
-            assert(JSON.stringify(writes[index]) === JSON.stringify(expected), '按分值隔离保存 ' + score + ' 分组');
+        await until(() => action('confirm-submit-btn'), '原有评分弹窗未显示', retry ? 14000 : 8000);
+        assert(!document.getElementById('ai-multi-paper-review') && modelRequests.join() === '1'
+            && action('correction-btn')?.textContent === (gradingMode === 'unattended' ? undefined : '分数有误'),
+            '原有评分弹窗显示当前一张答卷');
+        assert(!writes.length && entry.score === '' && !parent.batchListChecked.length, '评分弹窗打开时保留原站状态');
+        if (gradingMode === 'trial') {
+            assert(countdown() === undefined && action('confirm-submit-btn').textContent === '确认提交', '试改等待原有确认操作');
+            await wait(1150);
+            assert(!writes.length && modelRequests.length === 1, '试改等待期间没有提交或换卷');
+            clickAction('confirm-submit-btn');
+        } else {
+            const seconds = keyboard || gradingMode === 'unattended' ? '1' : '5';
+            assert(countdown() === seconds && action('confirm-submit-btn').textContent === '立即提交', '显示所选模式的提交倒计时');
         }
-        assert(parent.readProgressInfo.myselfReadCount === 15, '已阅进度与两组份数一致');
-
-        action('继续本题').click();
-        await until(() => rows().length === 16 && rows().at(-1).querySelector('input[type="checkbox"]').checked, '新一组答卷未出分');
-        action('确认所选').click();
-        action('提交这些分数').click();
-        await until(() => writes.length === 3 && rows().at(-1).textContent.includes('已保存'), '单张自动选中的新批次未确认');
-        assert(JSON.stringify(writes[2]) === '[["16",1]]' && failures.length === 0, '新批次按自己的答卷标识提交');
-        assert(pane().getBoundingClientRect().width <= innerWidth - 23, '面板适应窄窗口');
-        assert(getComputedStyle(pane()).colorScheme.includes('dark') === matchMedia('(prefers-color-scheme:dark)').matches,
-            '面板适应深浅色');
-        if (matchMedia('(pointer:coarse)').matches) {
-            assert(pane().querySelector('label').getBoundingClientRect().height >= 44, '触屏选择区域足够');
+        await until(() => writes.length === 1 && modelRequests[1] === '2' && dialog()?.querySelector('img[src^="data:"]')?.src.endsWith(images.get('2')),
+            '提交首张后未进入下一张的原有评分弹窗');
+        assert(JSON.stringify(writes[0]) === '[["1",1]]' && parent.readProgressInfo.myselfReadCount === 1,
+            '首张答卷对应正确的参考答案和原站提交分数');
+        if (gradingMode === 'normal' && !keyboard) {
+            clickAction('pause-cancel-btn');
+            await wait(1150);
+            assert(writes.length === 1 && action('countdown-display').textContent === '已暂停', '暂停保留原有弹窗和待评答卷');
         }
-        result({ passed: true });
+        if (retry) {
+            assert(imageAttempts === 2 && modelTimeouts === 2 && !sessionStorage.getItem('ai-grading-auto-resume'),
+                '取图被拒和模型超时后重试同一张答卷');
+            await until(() => writes.length === 2 && window.aiGradingState.isPaused, '提交回执不明时未暂停', 19000);
+            document.querySelector('.ai-grade-btn').click();
+            await wait(250);
+            assert(writes.length === 2 && parent.readProgressInfo.myselfReadCount === 1 && modelRequests.join() === '1,2'
+                && !window.aiGradingState.isRunning && document.body.textContent.includes('请先查看阅卷记录'),
+                '提交结果待确认时保留现场和已阅数');
+        } else if (gradingMode === 'unattended') {
+            await until(() => parent.isReadComplete && !window.aiGradingState.isRunning, '无人模式未评完两批答卷', 32000);
+            const expected = sequence.map(key => [[key, scores.get(key)]]);
+            assert(JSON.stringify(writes) === JSON.stringify(expected), '两批答卷按顺序逐份提交，零分和满分均对应原卷');
+            assert(modelRequests.join() === sequence.join(), '换批后自动评分并在题块完成时停止');
+        } else {
+            clickAction('cancel-submit-btn');
+            assert(!dialog() && writes.length === 1 && !window.aiGradingState.isRunning, '取消关闭原有弹窗，待评答卷留在原站');
+        }
+        assert(failures.length === 0, '参考答案、逐卷图源和原站提交均匹配');
+        result({ passed: true, gradingMode, count: writes.length });
     } catch (error) { result({ passed: false, error: error.message, stack: error.stack }); }
 })();
 </script></html>
