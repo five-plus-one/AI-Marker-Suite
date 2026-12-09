@@ -123,7 +123,7 @@ async function connect(url) {
         const scriptPath = process.argv.find(arg => arg.startsWith('--script='))?.slice(9);
         const bundle = fs.readFileSync(scriptPath || path.join(root, 'dist/ai_marker.user.js'));
         const matchHeader = bundle.toString('utf8').split('// ==/UserScript==', 1)[0];
-        const dongniCenterMatch = /^\/\/ @match\s+https:\/\/nicezhuanye\.dongni100\.com\/\*\s*$/m.test(matchHeader);
+        const dongniCenterMatch = /^\/\/ @match\s+\*:\/\/nicezhuanye\.dongni100\.com\/\*\s*$/m.test(matchHeader);
         client.onEvent(event => {
             if (event.method === 'Network.loadingFailed' && !event.params.canceled) {
                 consoleMessages.push('Network: ' + JSON.stringify({ error: event.params.errorText,
