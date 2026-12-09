@@ -72,7 +72,7 @@ async function verifyGroup(browserClient, selected, bundle) {
             fs.mkdirSync(captureDir, { recursive: true });
             await client.send('Page.addScriptToEvaluateOnNewDocument', { source: `
                 window.__captureBrowserFixture = async name => {
-                    if (name !== 'between-batches') await new Promise(resolve => setTimeout(resolve, 360));
+                    if (!['between-batches', 'automatic-answer-retry'].includes(name)) await new Promise(resolve => setTimeout(resolve, 360));
                     return new Promise(resolve => { window.__fixtureScreenshot = { name, resolve }; });
                 };` });
         }
@@ -119,7 +119,9 @@ async function verifyGroup(browserClient, selected, bundle) {
             'dongni-multi-paper', 'dongni-multi-paper-keyboard', 'dongni-multi-paper-trial', 'dongni-multi-paper-unattended',
             'dongni-multi-paper-spa', 'dongni-multi-paper-retry', 'dongni-multi-paper-interactions', 'dongni-multi-paper-conflict',
             'dongni-multi-paper-slow-load',
+            'dongni-multi-paper-switch-normal', 'dongni-multi-paper-switch-trial', 'dongni-multi-paper-switch-unattended',
             'dongni-multi-paper-recovery-unattended', 'dongni-multi-paper-recovery-normal', 'dongni-multi-paper-recovery-trial',
+            'dongni-multi-paper-recovery-exhausted',
             'dongni-point-scores-1', 'dongni-point-scores-3', 'dongni-point-scores-4',
             'dameijia', 'kaow', 'txdat', 'txdat-trial', 'bolexue', 'bolexue-multi', 'bolexue-trial', 'bolexue-review',
             'jiukexing-ready', 'jiukexing-multi', 'jiukexing-late', 'jiukexing-spa', 'zhixue', 'zhixue-homework',
@@ -433,7 +435,7 @@ async function verifyGroup(browserClient, selected, bundle) {
                 interceptionError = new Error(`${error.message} (${event.params.request.url}; request ${event.params.networkId}; navigation ${requestNavigation}/${navigation})`);
             });
         });
-        for (const fixture of fixtures) for (const width of widths) for (const theme of themes) for (const touch of ['embedded-ui', 'diagnostic-export', 'api-endpoints', 'zhixue-multi-paper', 'zhixue-multi-paper-container', 'dongni-multi-paper', 'dongni-multi-paper-keyboard', 'qiwang', 'marking-oss-xinkao', 'txdat-trial'].includes(fixture) ? [false, true] : [false]) {
+        for (const fixture of fixtures) for (const width of widths) for (const theme of themes) for (const touch of ['embedded-ui', 'diagnostic-export', 'api-endpoints', 'zhixue-multi-paper', 'zhixue-multi-paper-container', 'dongni-multi-paper', 'dongni-multi-paper-keyboard', 'dongni-multi-paper-switch-normal', 'qiwang', 'marking-oss-xinkao', 'txdat-trial'].includes(fixture) ? [false, true] : [false]) {
             consoleMessages = [];
             await client.send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
             await client.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }] });

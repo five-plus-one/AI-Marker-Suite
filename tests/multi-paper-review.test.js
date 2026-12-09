@@ -106,7 +106,8 @@ test('普通和无人保留部分不清的合法分数，核对开关关闭时�
     }
     const trial = await grader({ answerStatusCheck: true }, 'trial', [{ score: 1, answerStatus: '部分不清' }])(paper('A'), signal);
     assert.equal(trial.reviewRequired, true);
-    assert.equal(trial.retryReason, '部分作答不清');
+    assert.equal(trial.retryReason, '');
+    assert.match(trial.message, /部分作答不清/);
 });
 
 test('无人默认复查确认空白后给零分，有作答时重评，显式暂停策略保留人工核对', async () => {
@@ -116,7 +117,7 @@ test('无人默认复查确认空白后给零分，有作答时重评，显式�
         const run = grader({ answerStatusCheck: true }, 'unattended',
             [{ score: 0, answerStatus: '无法辨认' }, { score: 1, answerStatus: '可辨认' }], () => { checks++; return status; });
         const previousReview = await run(paper('A'), signal);
-        assert.equal(previousReview.checkAnswerStatus, true);
+        assert.equal(previousReview.recoverOriginal, true);
         const score = await run(paper('A'), signal, { previousReview });
         assert.equal(score.score, status === 'blank' ? 0 : 1);
         assert.equal(checks, 1);

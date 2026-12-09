@@ -32,10 +32,16 @@ const interaction = mode.endsWith('interactions');
 const selectConflict = mode.endsWith('conflict');
 const slowLoad = mode.endsWith('slow-load');
 const recovery = mode.includes('-recovery-');
+const switching = mode.includes('-switch-');
 const gradingMode = mode.endsWith('trial') ? 'trial' : mode.endsWith('unattended') || retry ? 'unattended' : 'normal';
+const nextMode = { normal: 'trial', trial: 'unattended', unattended: 'normal' }[gradingMode];
+const modeLabels = { normal: '普通模式', trial: '试改模式', unattended: '无人模式' };
+const currentMode = () => JSON.parse(storage['ai-grading-presets']).list['默写验收'].gradingMode;
 const reviewTrial = recovery && gradingMode === 'trial';
+const exhaustRecovery = recovery && mode.endsWith('exhausted');
+const reviewExpected = reviewTrial || exhaustRecovery;
 const recoveryUnattended = recovery && gradingMode === 'unattended';
-const interruptRecovery = recovery && gradingMode === 'normal';
+const interruptRecovery = recovery && gradingMode === 'normal' && !exhaustRecovery;
 const keyboard = mode.endsWith('keyboard');
 const answer = '山河破碎风飘絮';
 const wrong = '国破山河在';
@@ -53,7 +59,7 @@ const storage = {
             humanPacing: keyboard ? { enabled: true, normalDelay: { min: 1, max: 1 } } : undefined,
             retryPolicy: retry ? { unattendedRetries: 1, retryOnTimeout: true, backoffBaseMs: 30 } :
                 recovery ? { maxRetries: 2, unattendedRetries: 2, backoffBaseMs: 650 } : undefined,
-            blankDetection: { enabled: false }, answerStatusCheck: recovery, answerReview: { enabled: reviewTrial, maxPending: 5 }
+            blankDetection: { enabled: false }, answerStatusCheck: recovery, answerReview: { enabled: reviewExpected, maxPending: 5 }
         } }, bindings: {}
     }),
     'ai-grading-providers-v2': JSON.stringify({ providers: {
@@ -120,7 +126,7 @@ window.GM_xmlhttpRequest = request => {
             modelRequests.push(key);
             const attempt = (gradeAttempts.get(key) || 0) + 1;
             gradeAttempts.set(key, attempt);
-            const unreadable = recovery && key === '2' && (attempt === 1 || (reviewTrial && !manuallyRetried));
+            const unreadable = recovery && key === '2' && (attempt === 1 || (reviewExpected && !manuallyRetried));
             const blankWithScore = recoveryUnattended && key === '4' && attempt === 1;
             const partial = gradingMode === 'unattended' && !retry && key === '1';
             const status = unreadable ? '无法辨认' : blankWithScore ? '未作答' : partial ? '部分不清' : '可辨认';
@@ -316,6 +322,23 @@ if (spa) {
         }
         document.querySelector('.ai-grade-btn').click();
         await until(() => action('confirm-submit-btn'), '标准评分弹窗未显示');
+        if (switching) {
+            const picker = dialog().querySelector('.asd-next-mode select');
+            assert(picker && ![...picker.options].some(option => option.value === gradingMode) &&
+                [...picker.options].filter(option => option.value && option.value !== gradingMode).length === 2,
+                '可选择当前模式以外的两个模式');
+            const choose = value => { picker.value = value; picker.dispatchEvent(new Event('change')); };
+            choose(nextMode);
+            assert(dialog().textContent.includes('下一屏将切换为' + modeLabels[nextMode]), '显示预计切换的模式');
+            choose('');
+            assert(!dialog().textContent.includes('下一屏将切换为'), '提交前可取消切换');
+            choose(nextMode);
+            assert(currentMode() === gradingMode && window.aiGradingState.gradingMode === gradingMode && !writes.length,
+                '选择新模式不会更改本屏模式，也不会提交本屏');
+            assert(getComputedStyle(picker).backgroundColor === 'rgb(255, 255, 255)', '模式选择保持浅色');
+            if (matchMedia('(pointer:coarse)').matches) assert(picker.offsetHeight >= 44, '触屏模式选择至少 44px');
+            await capture('next-batch-mode');
+        }
         if (selectConflict) {
             await until(() => dialog().innerText.includes('取消全选'), '多选提示未显示');
             assert(!modelRequests.length && parent.batchListChecked.length === 15, '已有多选时等待教师取消全选');
@@ -326,7 +349,7 @@ if (spa) {
             await until(() => action('asd-batch-unlock-previous') && sessionStorage.getItem('ai-multi-paper-pending:' + window.__AI_MARKER_ADAPTER__.getTaskIdentifier()) === null, '旧待确认记录未迁移');
             clickAction('asd-batch-unlock-previous');
         }
-        if (recovery) {
+        if (recovery && !reviewTrial) {
             await until(() => dialog()?.innerText.includes('正在自动重试'), '本份答卷没有显示自动重试');
             await capture('automatic-answer-retry');
         }
@@ -341,11 +364,12 @@ if (spa) {
             interruptsDone = true;
             document.querySelector('.ai-grade-btn').click();
         }
-        if (reviewTrial) {
+        if (reviewExpected) {
             const pendingPaper = () => dialog()?.querySelector('[data-status="review"] .asd-batch-detail');
             await until(() => pendingPaper() && Object.values(storage).some(value => typeof value === 'string' && value.includes('reviewReason')), '试改未保留待复核答卷');
-            assert(gradeAttempts.get('2') === 3 && !writes.length, '试改自动重试耗尽后等待教师核对');
-            await capture('retry-exhausted');
+            assert(gradeAttempts.get('2') === (reviewTrial ? 1 : 3) && !writes.length,
+                reviewTrial ? '试改直接等待教师核对' : '普通模式重试耗尽后等待教师核对');
+            await capture(reviewTrial ? 'trial-awaiting-review' : 'retry-exhausted');
             pendingPaper().click();
             manuallyRetried = true;
             clickAction('asd-batch-retry');
@@ -378,6 +402,16 @@ if (spa) {
             assert(!countdown() && action('confirm-submit-btn').textContent === '提交已选 15 份', '试改等待一步确认');
             await wait(800);
             assert(!writes.length, '试改模式等待教师提交');
+            if (switching) {
+                clickAction('asd-batch-select-none');
+                dialog().querySelector('.asd-batch-choice input').click();
+                clickAction('confirm-submit-btn');
+                await until(() => parent.readProgressInfo.myselfReadCount === 1, '未提交勾选的单份');
+                await wait(1200);
+                assert(currentMode() === 'trial' && parent.readProgressInfo.myselfReadCount === 1,
+                    '同屏部分提交后，其余答卷仍按试改等待教师确认');
+                clickAction('asd-batch-select-all');
+            }
             clickAction('confirm-submit-btn');
         } else if (interaction) {
             const toast = [...document.querySelectorAll('.toast-notification')].find(node => node.textContent.includes('已自动关闭阅卷平台的自动提交'));
@@ -474,14 +508,21 @@ if (spa) {
             }
             await until(() => modelRequests.includes('16') && grid.style.display !== 'none', '换屏后未继续第 16 份答卷', 16000);
             assert(loadingSeen, '换屏加载时仍识别为同屏阅卷');
-            if (gradingMode === 'trial') {
+            if (switching) {
+                assert(currentMode() === nextMode && window.aiGradingState.gradingMode === nextMode,
+                    '本屏确认提交后，运行和设置才应用下一屏模式');
+                assert(dialog().querySelector('#asd-heading').textContent.includes(modeLabels[nextMode]), '下一屏展示新模式');
+                await capture('next-batch-started');
+            }
+            if ((switching ? nextMode : gradingMode) === 'trial') {
                 await until(() => !action('confirm-submit-btn').disabled, '下一批试改未就绪');
+                if (switching) await wait(1300);
                 assert(parent.readProgressInfo.myselfReadCount === 15, '下一批试改保持手动提交');
                 clickAction('confirm-submit-btn');
             }
             await until(() => parent.isReadComplete && dialog()?.innerText.includes('本题已完成'), '两批答卷提交后未结束', 14000);
             const actual = writes.flat().sort((a, b) => Number(a[0]) - Number(b[0]));
-            assert(writes.length === 3 && JSON.stringify(actual) === JSON.stringify(sequence.map(key => [key, scores.get(key)])),
+            assert(writes.length === (switching && gradingMode === 'trial' ? 4 : 3) && JSON.stringify(actual) === JSON.stringify(sequence.map(key => [key, scores.get(key)])),
                 '两批答卷按分组提交且逐份分数对应原卷');
             const history = Object.entries(storage).filter(([key]) => key.startsWith('ai-grading-history'));
             assert(history.some(([,value]) => typeof value === 'string' && value.includes('batchPaper') && value.includes('finalScore')), '每次确认后写入评阅历史');

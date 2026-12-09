@@ -164,6 +164,14 @@ const PresetManager = {
                     cfg.retryPolicy = { maxRetries: 3, retryOnTimeout: true, retryOnEmpty: true };
                     changed = true;
                 }
+                const answerChecks = getAnswerChecks(cfg);
+                const activeAnswerCheck = Object.values(answerChecks).some(Boolean);
+                if (JSON.stringify(cfg.answerChecks) !== JSON.stringify(answerChecks) ||
+                    cfg.answerStatusCheck !== activeAnswerCheck) {
+                    cfg.answerChecks = answerChecks;
+                    cfg.answerStatusCheck = activeAnswerCheck;
+                    changed = true;
+                }
                 if (!cfg.answerReview || typeof cfg.answerReview !== 'object' || Array.isArray(cfg.answerReview)) {
                     cfg.answerReview = { enabled: false, maxPending: 5 };
                     changed = true;

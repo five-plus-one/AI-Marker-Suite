@@ -608,10 +608,6 @@ async function startAutoGrading() {
             const { finalScore, finalUnitScores, bonus: roundedBonus, breakdown, diligenceLevel } =
                 calculateGradingResult(result, scoringConfig, gradingMaxScore);
             const platformUnitScores = result.scopedQuestionsTotalOnly ? null : finalUnitScores;
-            if (isAnswerStatusCheckEnabled(presetConfig)) {
-                requireGradingEvidence(result, [finalScore, ...(finalUnitScores || []).map(unit => unit.score)]);
-            }
-
             window.aiGradingState.currentStudentAnswer = result.studentAnswer || '未能识别';
             window.aiGradingState.errorRetryCount = 0;
             // ===== 离开批改页检查（先于答卷校验：填分/提交必须在批改页上）=====

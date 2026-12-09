@@ -49,7 +49,7 @@ function diagnosticConfiguration(presets, providers, workflows, builtinProviders
             questionGuard: diagnosticFields(config.questionGuard, ['enabled']),
             blankDetection: diagnosticFields(config.blankDetection, ['enabled', 'threshold']),
             answerReview: diagnosticFields(config.answerReview, ['enabled', 'maxPending']),
-            ...diagnosticFields(config, ['answerStatusCheck', 'referenceImageEvidenceCheck']),
+            ...diagnosticFields(config, ['answerStatusCheck', 'answerChecks', 'referenceImageEvidenceCheck']),
             pacing: {
                 ...diagnosticFields(config.humanPacing, ['enabled', 'recordDuration']),
                 normalDelay: diagnosticFields(config.humanPacing?.normalDelay, ['enabled', 'min', 'max', 'minSeconds', 'maxSeconds']),
