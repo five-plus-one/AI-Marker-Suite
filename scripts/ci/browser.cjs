@@ -84,32 +84,55 @@ function startBrowserWorker(exact) {
   };
 }
 
-async function runGroups(groups, useWorker, exact, jobs) {
+async function runGroups(groups, useWorker, exact, initialCapacity) {
   const results = [];
   const timings = {};
-  const workers = useWorker ? Array.from({length: exact ? Math.min(jobs, 2) : jobs},
+  const maximum = initialCapacity.maximum;
+  const workers = useWorker ? Array.from({length: Math.min(maximum, 2)},
     () => startBrowserWorker(exact)) : [];
-  let next = 0, failure;
-  async function runLane(browser) {
+  const active = new Map();
+  let next = 0, failure, peakJobs = 0, capacity = initialCapacity;
+  async function runFixture(name, browser) {
     try {
-      while (next < groups.length && !failure) {
-        const name = groups[next++];
-        const started = performance.now();
-        const cases = await (browser ? browser.run(name) : runBrowser(name));
-        results.push(...cases);
-        const seconds = Number(((performance.now() - started) / 1000).toFixed(1));
-        timings[name] = {cases: cases.length, seconds};
-        console.log('Browser group ' + name + ': ' + cases.length + ' cases passed in ' + seconds + 's');
-      }
+      const started = performance.now();
+      const cases = await (browser ? browser.run(name) : runBrowser(name));
+      results.push(...cases);
+      const seconds = Number(((performance.now() - started) / 1000).toFixed(1));
+      timings[name] = {cases: cases.length, seconds};
+      console.log('Browser group ' + name + ': ' + cases.length + ' cases passed in ' + seconds + 's');
     } catch (error) {
       failure ??= error;
     }
   }
-  await Promise.all(Array.from({length: jobs}, (_, index) => runLane(workers.length ? workers[index % workers.length] : null)));
+  try {
+    while (active.size || (next < groups.length && !failure)) {
+      for (let lane = 0; lane < capacity.jobs && active.size < capacity.jobs && next < groups.length && !failure; lane++) {
+        if (active.has(lane)) continue;
+        const browser = useWorker ? workers[lane % workers.length] : null;
+        const task = runFixture(groups[next++], browser).finally(() => active.delete(lane));
+        active.set(lane, task);
+      }
+      peakJobs = Math.max(peakJobs, active.size);
+      if (!active.size) break;
+      let timer;
+      const resample = new Promise(resolve => { timer = setTimeout(resolve, 5000); });
+      try { await Promise.race([...active.values(), resample]); }
+      finally { clearTimeout(timer); }
+      const updated = detectBrowserJobs(maximum);
+      if (updated.jobs !== capacity.jobs) {
+        console.log('Browser concurrency adjusted: ' + capacity.jobs + ' → ' + updated.jobs +
+          ' (' + Math.round(updated.availableMemory / 1024 ** 2) + ' MiB available on the runner)');
+      }
+      capacity = updated;
+    }
+  } catch (error) {
+    failure ??= error;
+    await Promise.all(active.values());
+  }
   const closed = await Promise.allSettled(workers.map(browser => browser.close()));
   failure ??= closed.find(result => result.status === 'rejected')?.reason;
   if (failure) throw failure;
-  return {results, timings};
+  return {results, timings, jobs: peakJobs};
 }
 
 async function main() {
@@ -137,13 +160,13 @@ async function main() {
   const scope = paths === undefined ? 'full' : 'targeted';
   const requested = Number(process.env.CI_BROWSER_JOBS ?? 4);
   assert.ok(Number.isSafeInteger(requested) && requested >= 1 && requested <= 4, 'CI_BROWSER_JOBS must be 1 through 4');
-  const capacity = detectBrowserJobs(exact ? requested : Math.min(requested, 2));
-  const jobs = Math.min(capacity.jobs, groups.length);
-  assert.ok(jobs > 0, 'Browser acceptance must schedule cases');
+  assert.ok(groups.length > 0, 'Browser acceptance must schedule cases');
+  const capacity = detectBrowserJobs(Math.min(requested, groups.length, exact ? 4 : 2));
   console.log('Browser acceptance scope: ' + (scope === 'full' ? 'full matrix' : 'targeted') + ' (' +
-    selected.length + '/' + fixtures.length + ' fixtures; ' + jobs + ' concurrent contexts; ' +
+    selected.length + '/' + fixtures.length + ' fixtures; ' + capacity.jobs + ' initial contexts, up to ' +
+    capacity.maximum + '; ' +
     capacity.cpus + ' CPUs; ' + Math.round(capacity.availableMemory / 1024 ** 2) + ' MiB available)');
-  const {results, timings} = await runGroups(orderFixtures(groups), useWorker, exact, jobs);
+  const {results, timings, jobs} = await runGroups(orderFixtures(groups), useWorker, exact, capacity);
   assert.deepEqual([...new Set(results.map(row => row.fixture))].sort(), [...selected].sort(),
     'All selected fixtures must be covered');
   const keys = results.map(row => JSON.stringify([row.fixture, row.width, row.theme, row.touch]));
@@ -153,7 +176,8 @@ async function main() {
   fs.writeFileSync('ci-output/browser-results.json', JSON.stringify({
     passed: true, scope, fixtures: selected.length, totalFixtures: fixtures.length, jobs, timings, results
   }));
-  console.log('Browser acceptance passed: ' + selected.length + ' fixtures, ' + results.length + ' cases');
+  console.log('Browser acceptance passed: ' + selected.length + ' fixtures, ' + results.length +
+    ' cases, peak ' + jobs + ' concurrent contexts');
 }
 
 if (require.main === module) C.cli(main);

@@ -91,12 +91,13 @@ function orderFixtures(fixtures) {
 }
 
 const mib = 1024 ** 2;
-function browserJobs({cpus, memoryLimit, availableMemory, requested}) {
+function browserJobs({cpus, memoryLimit, availableMemory, jobHeadroom, requested}) {
   const limit = memoryLimit || Infinity;
   const available = availableMemory ?? Infinity;
+  const headroom = jobHeadroom ?? Infinity;
   let memorySlots = 4;
-  if (limit < 1408 * mib || available < 950 * mib) memorySlots = 3;
-  if (limit < 1152 * mib || available < 600 * mib) memorySlots = 2;
+  if (limit < 1408 * mib || available < 950 * mib || headroom < 250 * mib) memorySlots = 3;
+  if (limit < 1152 * mib || available < 600 * mib || headroom < 140 * mib) memorySlots = 2;
   if (limit < 768 * mib) memorySlots = 1;
   return Math.max(1, Math.min(cpus, memorySlots, requested));
 }
@@ -110,6 +111,8 @@ function readLinuxFile(file) {
 function detectBrowserJobs(requested = 4) {
   let cpus = os.availableParallelism();
   let availableMemory = os.freemem();
+  const memoryLimit = process.constrainedMemory();
+  let jobHeadroom;
   if (process.platform === 'linux') {
     const [quota, period] = readLinuxFile('/sys/fs/cgroup/cpu.max').split(' ').map(Number);
     const legacyQuota = Number(readLinuxFile('/sys/fs/cgroup/cpu/cpu.cfs_quota_us'));
@@ -118,10 +121,15 @@ function detectBrowserJobs(requested = 4) {
     if (ratio > 0 && Number.isFinite(ratio)) cpus = Math.min(cpus, Math.max(1, Math.floor(ratio)));
     const availableKb = /^MemAvailable:\s+(\d+) kB$/m.exec(readLinuxFile('/proc/meminfo'))?.[1];
     if (availableKb) availableMemory = Number(availableKb) * 1024;
+    const current = Number(readLinuxFile('/sys/fs/cgroup/memory.current') ||
+      readLinuxFile('/sys/fs/cgroup/memory/memory.usage_in_bytes'));
+    const memoryStats = readLinuxFile('/sys/fs/cgroup/memory.stat') || readLinuxFile('/sys/fs/cgroup/memory/memory.stat');
+    const inactiveFiles = Number(/^(?:total_)?inactive_file (\d+)$/m.exec(memoryStats)?.[1] || 0);
+    if (memoryLimit && current) jobHeadroom = Math.max(0, memoryLimit - Math.max(0, current - inactiveFiles));
   }
-  const memoryLimit = process.constrainedMemory();
-  const jobs = browserJobs({cpus, memoryLimit, availableMemory, requested});
-  return {jobs, cpus, memoryLimit, availableMemory};
+  const jobs = browserJobs({cpus, memoryLimit, availableMemory, jobHeadroom, requested});
+  const maximum = browserJobs({cpus, memoryLimit, requested});
+  return {jobs, maximum, cpus, memoryLimit, availableMemory, jobHeadroom};
 }
 
 module.exports = {belongsTo, targetedFixtures, orderFixtures, browserJobs, detectBrowserJobs};

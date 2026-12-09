@@ -19,8 +19,10 @@ test('每个发布入口在构建和发布前运行回归与实际产物验证',
         const source = fs.readFileSync(path.join(__dirname, '../.forgejo/workflows', file), 'utf8');
         assert.match(source, /run: node (?:scripts\/ci\/build\.cjs|"\$CI_TOOLS\/scripts\/ci\/build\.cjs")/);
         if (file === 'ci.yml') {
-            assert.match(source, /github.event.pull_request.base.sha \|\| github.sha/);
-            assert.match(source, /bootstrap\.cjs prepare tools/);
+            assert.match(source, /name: Checkout trusted source\s+if: \$\{\{ github.event_name != 'pull_request' \}\}/);
+            assert.match(source, /name: Checkout trusted PR tools\s+if: \$\{\{ github.event_name == 'pull_request' \}\}[\s\S]*?ref: \$\{\{ github.event.pull_request.base.sha \}\}/);
+            assert.match(source, /bootstrap\.cjs" prepare "\$CI_CHECKOUT_PATH"/);
+            assert.match(source, /name: Checkout source revision\s+if: \$\{\{ github.event_name == 'pull_request' \}\}/);
             assert.match(source, /ref: \$\{\{ env.CI_SOURCE_COMMIT \}\}/);
         }
         assert.match(source, /needs: build/);
