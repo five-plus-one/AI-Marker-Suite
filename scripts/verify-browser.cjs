@@ -64,7 +64,8 @@ async function connect(url) {
             'ameqp-multi', 'ameqp-fill-palette', 'ameqp-fill-keyboard', 'ameqp-fill-single', 'ameqp-unknown', 'ameqp-prefixed', 'ameqp-query', 'ameqp-unknown-multi', 'ameqp-mixed', 'qiguang-zhenxue-deployment',
             'qiguang-zhenxue-late', 'qiguang-zhenxue-module-negative',
             'jzsmartedu-ready', 'jzsmartedu-scoreboard', 'jzsmartedu-late', 'jzsmartedu-spa', 'jzsmartedu-foreign-route',
-            'dongni-scoreboard', 'dongni-keyboard', 'dongni-spa', 'dongni-foreign-route', 'dameijia', 'kaow', 'txdat', 'txdat-trial', 'bolexue', 'bolexue-multi', 'bolexue-trial', 'bolexue-review',
+            'dongni-scoreboard', 'dongni-keyboard', 'dongni-spa', 'dongni-foreign-route',
+            'dongni-nice-scoreboard', 'dongni-nice-keyboard', 'dongni-nice-adjust', 'dongni-nice-single-flow', 'dongni-multi-paper', 'dongni-multi-paper-keyboard', 'dameijia', 'kaow', 'txdat', 'txdat-trial', 'bolexue', 'bolexue-multi', 'bolexue-trial', 'bolexue-review',
             'jiukexing-ready', 'jiukexing-multi', 'jiukexing-late', 'jiukexing-spa', 'zhixue', 'zhixue-homework',
             'zhixue-continuity-exam', 'zhixue-continuity-homework', 'haofenshu', 'yuandingbang',
             'hanhan', 'xinjiaoyu', 'wzedu-ready', 'wzedu-keyboard', 'wzedu-late', 'wzedu-spa', 'wzedu-bound', 'wzedu-review', 'youfen-ready', 'xiaoleyouyue-ready', 'xiaoleyouyue-multi', 'xiaoleyouyue-late', 'xiaoxianai-ready', 'xiaoxianai-late', 'xiaoxianai-spa', 'xiaoxianai-exam', 'huixue-ready', 'huixue-late', 'huixue-spa', 'huizhou-ready', 'huizhou-late', 'huizhou-spa', 'xiangshangxue-ready', 'xiangshangxue-multi', 'xiangshangxue-late']
@@ -76,6 +77,7 @@ async function connect(url) {
         const deploymentHtml = fs.readFileSync(path.join(root, 'tests/fixtures/qiguang-deployment.html'), 'utf8');
         const ameqpHtml = fs.readFileSync(path.join(root, 'tests/fixtures/ameqp.html'), 'utf8');
         const jzsmarteduHtml = fs.readFileSync(path.join(root, 'tests/fixtures/jzsmartedu.html'), 'utf8');
+        const dongniMultiPaperHtml = fs.readFileSync(path.join(root, 'tests/fixtures/dongni-multi-paper.html'), 'utf8');
         const dameijiaHtml = fs.readFileSync(path.join(root, 'tests/fixtures/dameijia.html'), 'utf8');
         const kaowHtml = fs.readFileSync(path.join(root, 'tests/fixtures/kaow.html'), 'utf8');
         const txdatHtml = fs.readFileSync(path.join(root, 'tests/fixtures/txdat.html'), 'utf8');
@@ -305,6 +307,12 @@ async function connect(url) {
                 } else if (url.host === '116.204.47.45:9999' && url.pathname === '/edei/imageAction!getTeacherAppScoreImage.action') {
                     body = '<svg xmlns="http://www.w3.org/2000/svg" width="480" height="80"><rect width="480" height="80" fill="white"/><text x="10" y="48">合成答卷：任用贤人，减轻徭役和赋税</text></svg>';
                     type = 'image/svg+xml; charset=utf-8'; status = 200;
+                } else if (url.hostname === 'cdn.dongni100.com' && /^\/upload\/answerCard\/fixture\/\d+\.svg$/.test(url.pathname)) {
+                    body = '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="190"><text x="7" y="50">合成作答</text></svg>';
+                    type = 'image/svg+xml'; status = 200;
+                } else if (url.hostname === 'nicezhuanye.dongni100.com' && url.pathname === '/v2/read-paper') {
+                    body = url.searchParams.get('mode')?.startsWith('multi-paper') ? dongniMultiPaperHtml : jzsmarteduHtml;
+                    type = 'text/html; charset=utf-8'; status = 200;
                 } else if ((url.hostname === 'jzjx.jzsmartedu.cn' && url.pathname === '/dnpc/')
                     || (url.hostname === 'www.dongni100.com' && ['/home', '/v2/read-paper', '/v2/read-paper/question-block'].includes(url.pathname))) {
                     body = jzsmarteduHtml; type = 'text/html; charset=utf-8'; status = 200;
@@ -360,7 +368,7 @@ async function connect(url) {
                 interceptionError = new Error(`${error.message} (${event.params.request.url}; request ${event.params.networkId}; navigation ${requestNavigation}/${navigation})`);
             });
         });
-        for (const fixture of fixtures) for (const width of [1280, 420]) for (const theme of ['light', 'dark']) for (const touch of ['embedded-ui', 'diagnostic-export', 'api-endpoints', 'qiwang', 'marking-oss-xinkao', 'txdat-trial'].includes(fixture) ? [false, true] : [false]) {
+        for (const fixture of fixtures) for (const width of [1280, 420]) for (const theme of ['light', 'dark']) for (const touch of ['embedded-ui', 'diagnostic-export', 'api-endpoints', 'dongni-multi-paper', 'dongni-multi-paper-keyboard', 'qiwang', 'marking-oss-xinkao', 'txdat-trial'].includes(fixture) ? [false, true] : [false]) {
             consoleMessages = [];
             await client.send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
             await client.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }] });
@@ -433,9 +441,11 @@ async function connect(url) {
                 }
                 if (dongni) {
                     const dongniMode = fixture.slice('dongni-'.length);
+                    const tenant = dongniMode.startsWith('nice-') || dongniMode.startsWith('multi-paper');
                     const route = dongniMode === 'spa' ? '/home'
                         : dongniMode === 'foreign-route' ? '/v2/read-paper/question-block' : '/v2/read-paper';
-                    url = 'https://www.dongni100.com' + route + '?run=' + runId + '&mode=' + dongniMode
+                    url = 'https://' + (tenant ? 'nicezhuanye.dongni100.com' : 'www.dongni100.com') + route
+                        + '?run=' + runId + '&mode=' + dongniMode.replace(/^nice-/, '')
                         + '&examPaperId=exam&readBlockId=9007199254740993&readPaperType=1';
                 }
                 if (jiukexing) url = 'https://marking.jkxjxw.com/' + (fixture === 'jiukexing-spa' ? 'task/taskDetail' : 'marking')
@@ -471,7 +481,7 @@ async function connect(url) {
             if (youfen) url = 'http://liankao.1000cb.com/Home/Mark?run=' + runId;
             if (xiaoleyouyue) url = 'https://yy.eduer.co/pages/exam/review/review.aspx?subjectid=10&blockid=20&id=30&type=0&run=' + runId + '&mode=' + fixture.slice(13);
             if (xiaoxianai) url = 'https://ls.xiaoxianai.cn/webPaper/newMarkPaper?run=' + runId + '&mode=' + fixture.slice(11);
-            await client.send('Emulation.setFocusEmulationEnabled', { enabled: fixture === 'embedded-ui' });
+            await client.send('Emulation.setFocusEmulationEnabled', { enabled: fixture === 'embedded-ui' || fixture.startsWith('dongni-multi-paper') });
             navigation++;
             if (interceptionEnabled && url.startsWith('file:')) {
                 await client.send('Fetch.disable');
@@ -479,7 +489,7 @@ async function connect(url) {
             }
             await client.send('Page.navigate', { url });
             let result;
-            for (let count = 0; count < (ameqp || zhixue ? 650 : startup || eiduo ? 400 : 200); count++) {
+            for (let count = 0; count < (ameqp || zhixue || fixture.startsWith('dongni-multi-paper') ? 650 : startup || eiduo ? 400 : 200); count++) {
                 if (interceptionError) throw interceptionError;
                 const reply = await client.send('Runtime.evaluate', { expression: "document.getElementById('result')?.textContent || ''", returnByValue: true });
                 if (reply.result?.value) {
