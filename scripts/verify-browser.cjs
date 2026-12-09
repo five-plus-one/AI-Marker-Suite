@@ -58,6 +58,55 @@ async function connect(url) {
     };
 }
 
+async function verifyIsolatedStorage(browserClient, browserContextId, client, fixture) {
+    const { browserContextId: seedContextId } = await browserClient.send('Target.createBrowserContext');
+    let seedClient;
+    try {
+        const key = 'aimarker-ci-isolation';
+        if (fixture === 'browser-context-cookies') {
+            await browserClient.send('Storage.setCookies', {
+                browserContextId: seedContextId,
+                cookies: [{ name: key, value: 'seeded', url: 'https://isolation.fixture.invalid/' }]
+            });
+            const seed = await browserClient.send('Storage.getCookies', { browserContextId: seedContextId });
+            const current = await browserClient.send('Storage.getCookies', { browserContextId });
+            if (!seed.cookies.some(cookie => cookie.name === key && cookie.value === 'seeded') ||
+                current.cookies.some(cookie => cookie.name === key)) throw Error('Browser contexts must isolate cookies');
+            return;
+        }
+
+        const url = pathToFileURL(path.join(__dirname, 'ci/browser-context-isolation.html')).href;
+        const { targetId } = await browserClient.send('Target.createTarget', { url: 'about:blank', browserContextId: seedContextId });
+        const { sessionId } = await browserClient.send('Target.attachToTarget', { targetId, flatten: true });
+        seedClient = browserClient.session(sessionId);
+        for (const target of [seedClient, client]) {
+            await target.send('Page.navigate', { url });
+            for (let attempt = 0; ; attempt++) {
+                const { result } = await target.send('Runtime.evaluate', {
+                    expression: "document.title === 'Browser context storage isolation'", returnByValue: true
+                });
+                if (result.value) break;
+                if (attempt === 100) throw Error('Browser context isolation page did not load');
+                await pause(25);
+            }
+        }
+        const storageKey = JSON.stringify(key);
+        const seeded = await seedClient.send('Runtime.evaluate', {
+            expression: "localStorage.setItem(" + storageKey + ", 'seeded'); localStorage.getItem(" + storageKey + ")",
+            returnByValue: true
+        });
+        const current = await client.send('Runtime.evaluate', {
+            expression: 'localStorage.getItem(' + storageKey + ')', returnByValue: true
+        });
+        if (seeded.result.value !== 'seeded' || current.result.value !== null) {
+            throw Error('Browser contexts must isolate local storage');
+        }
+    } finally {
+        seedClient?.close();
+        await browserClient.send('Target.disposeBrowserContext', { browserContextId: seedContextId });
+    }
+}
+
 async function verifyGroup(browserClient, selected, bundle, exact = false) {
     async function verifyFixtures(client) {
         const results = [];
@@ -109,6 +158,7 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
         const markviewHosts = Object.values(markviewOrigins).map(origin => new URL(origin).hostname);
         const markviewPath = '/mark/v6/view/fixture';
         const fixtures = ['embedded-ui', 'diagnostic-export', 'workflow', 'api-endpoints', 'renderer', 'bundle', 'output-mode', 'subscore', 'xinkao-cloud', 'xinkao-campus', 'xinkao-intranet', 'xinkao-public', 'qiwang', 'marking-oss-xinkao', 'yunhen', 'willclass', 'qitian', 'taowei', 'yuejuantong', 'bfzks', 'mxlm', 'baishi', 'xkw-cloud', 'eiduo', 'dcesa', 'review-evidence', 'question-guard', 'startup', 'startup-registration', 'startup-navigation', 'qiguang',
+            'browser-context-cookies', 'browser-context-local-storage',
             'qiguang-original-deployment', 'qiguang-public-deployment', 'qiguang-private-deployment', 'qiguang-domain-deployment',
             'qiguang-late-deployment', 'qiguang-module-negative', 'qiguang-form-negative', 'ameqp-fast', 'ameqp-slow',
             'ameqp-multi', 'ameqp-fill-palette', 'ameqp-fill-keyboard', 'ameqp-unknown', 'ameqp-prefixed', 'ameqp-query', 'ameqp-unknown-multi', 'ameqp-mixed', 'qiguang-zhenxue-deployment',
@@ -429,6 +479,15 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
             await client.send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
             await client.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }] });
             await client.send('Emulation.setTouchEmulationEnabled', { enabled: touch, maxTouchPoints: 1 });
+            if (fixture.startsWith('browser-context-')) {
+                if (interceptionEnabled) {
+                    await client.send('Fetch.disable');
+                    interceptionEnabled = false;
+                }
+                await verifyIsolatedStorage(browserClient, browserContextId, client, fixture);
+                results.push({ fixture, width, theme, touch, passed: true });
+                continue;
+            }
             const runId = `${fixture}-${width}-${theme}-${Date.now()}`;
             const startup = fixture.startsWith('startup');
             const mode = fixture === 'startup-registration' ? 'late-registration' : fixture === 'startup-navigation' ? 'spa-entry' : 'late-dom';

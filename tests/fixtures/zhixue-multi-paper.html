@@ -160,6 +160,11 @@ showPapers(['A', 'B', 'C'].map(newPaper));
     const adapter = window.__AI_MARKER_ADAPTER__;
     assert(adapter.isMultiPaperMode() && adapter.getPaperIdentity() === null, '识别同屏页与单卷读取边界');
     assert((grid.ownerDocument === document) === !location.pathname.startsWith('/htm-container-web/'), '使用阅卷页所在页面容器');
+    // Settings open on the next animation frame after the grading entry is created.
+    const settings = byId('ai-grading-settings');
+    await until(() => settings?.classList.contains('open'));
+    settings.querySelector('.close-btn').click();
+    assert(byId('ai-settings-overlay').style.pointerEvents === 'none', '开始批改前关闭初始设置面板');
     document.querySelector('.ai-grade-btn').click();
     await until(() => requests.length === 3);
     assert(requests.map(item => item.key).sort().join(',') === 'A,B,C', '三份答卷各自读取并发评分');

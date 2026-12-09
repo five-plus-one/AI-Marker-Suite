@@ -59,7 +59,7 @@ test('push compares the previous tip and PR compares the merge base', () => {
 
 test('targeted checks retain common coverage and include each changed platform', () => {
   const common = ['embedded-ui', 'workflow', 'bundle', 'startup', 'startup-registration',
-    'startup-navigation', 'question-guard'];
+    'startup-navigation', 'question-guard', 'browser-context-cookies', 'browser-context-local-storage'];
   const dongni = ['dongni-scoreboard', 'dongni-multi-paper', 'dongni-multi-paper-keyboard'];
   const representative = ['api-endpoints', 'mxlm', 'xinkao-cloud', 'dongni-nice-scoreboard'];
   const fixtures = [...common, ...dongni, 'eiduo', 'qiwang', 'marking-oss-xinkao', ...representative];

@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 
 const coreSmoke = ['embedded-ui', 'workflow', 'bundle', 'startup', 'startup-registration',
-  'startup-navigation', 'question-guard'];
+  'startup-navigation', 'question-guard', 'browser-context-cookies', 'browser-context-local-storage'];
 const sharedSmoke = ['diagnostic-export', 'api-endpoints', 'renderer', 'output-mode',
   'review-evidence', 'xinkao-cloud', 'ameqp-fast', 'mxlm', 'zhixue', 'dongni-nice-scoreboard'];
 const relatedPlatforms = {
@@ -51,19 +51,22 @@ function targetedFixtures(fixtures, files, platforms) {
 
 // Priorities are wall-time estimates. They only determine the order of the jobs.
 const fixtureEstimates = {
-  'api-endpoints': 54,
+  'api-endpoints': 57,
   startup: 38,
   'startup-registration': 44,
   'startup-navigation': 38,
-  'dongni-multi-paper-retry': 106,
-  'dongni-multi-paper-unattended': 100,
-  'dongni-multi-paper': 79,
-  'dongni-multi-paper-keyboard': 34,
-  'dongni-multi-paper-spa': 64,
+  'dongni-multi-paper-retry': 63,
+  'dongni-multi-paper-unattended': 29,
+  'dongni-multi-paper': 125,
+  'dongni-multi-paper-keyboard': 53,
+  'dongni-multi-paper-spa': 83,
   'dongni-multi-paper-trial': 37,
-  'zhixue-multi-paper': 75,
-  'zhixue-multi-paper-container': 75,
-  'zhixue-continuity-exam': 45,
+  'dongni-multi-paper-conflict': 62,
+  'dongni-multi-paper-slow-load': 98,
+  zhixue: 98,
+  'zhixue-multi-paper': 29,
+  'zhixue-multi-paper-container': 28,
+  'zhixue-continuity-exam': 70,
   'zhixue-continuity-homework': 45,
   'txdat-trial': 41,
   'ameqp-fast': 49,
@@ -73,6 +76,8 @@ const fixtureEstimates = {
   'ameqp-fill-keyboard': 49,
   'ameqp-prefixed': 49,
   'ameqp-query': 49,
+  'ameqp-unknown': 49,
+  'ameqp-unknown-multi': 26,
   'qiguang-late-deployment': 28,
   'qiguang-zhenxue-late': 28
 };
@@ -88,7 +93,7 @@ function orderFixtures(fixtures) {
 const mib = 1024 ** 2;
 function browserJobs({cpus, memoryLimit, availableMemory, requested}) {
   const limit = memoryLimit || Infinity;
-  const available = availableMemory || Infinity;
+  const available = availableMemory ?? Infinity;
   let memorySlots = 4;
   if (limit < 1408 * mib || available < 950 * mib) memorySlots = 3;
   if (limit < 1152 * mib || available < 600 * mib) memorySlots = 2;
@@ -98,7 +103,7 @@ function browserJobs({cpus, memoryLimit, availableMemory, requested}) {
 function readLinuxFile(file) {
   try { return fs.readFileSync(file, 'utf8').trim(); }
   catch (error) {
-    if (error.code !== 'ENOENT') throw error;
+    if (!['ENOENT', 'EACCES'].includes(error.code)) throw error;
     return '';
   }
 }
@@ -110,7 +115,7 @@ function detectBrowserJobs(requested = 4) {
     const legacyQuota = Number(readLinuxFile('/sys/fs/cgroup/cpu/cpu.cfs_quota_us'));
     const legacyPeriod = Number(readLinuxFile('/sys/fs/cgroup/cpu/cpu.cfs_period_us'));
     const ratio = quota > 0 && period > 0 ? quota / period : legacyQuota / legacyPeriod;
-    if (ratio > 0 && Number.isFinite(ratio)) cpus = Math.min(cpus, Math.floor(ratio));
+    if (ratio > 0 && Number.isFinite(ratio)) cpus = Math.min(cpus, Math.max(1, Math.floor(ratio)));
     const availableKb = /^MemAvailable:\s+(\d+) kB$/m.exec(readLinuxFile('/proc/meminfo'))?.[1];
     if (availableKb) availableMemory = Number(availableKb) * 1024;
   }
