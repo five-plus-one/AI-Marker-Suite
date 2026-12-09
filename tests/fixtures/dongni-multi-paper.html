@@ -30,6 +30,7 @@ const spa = mode.endsWith('spa');
 const retry = mode.endsWith('retry');
 const interaction = mode.endsWith('interactions');
 const selectConflict = mode.endsWith('conflict');
+const slowLoad = mode.endsWith('slow-load');
 const gradingMode = mode.endsWith('trial') ? 'trial' : mode.endsWith('unattended') || retry ? 'unattended' : 'normal';
 const keyboard = mode.endsWith('keyboard');
 const answer = '山河破碎风飘絮';
@@ -151,7 +152,8 @@ function showBank(keys, select = false) {
         wrap.className = 'single-img-wrap';
         const image = document.createElement('img');
         image.className = 'js-image img-item';
-        image.src = item.saveFileUrl;
+        if (slowLoad && item.examResultItemId === '16') setTimeout(() => { image.src = item.saveFileUrl; }, 1000);
+        else image.src = item.saveFileUrl;
         const info = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
         const value = document.createElementNS('http://www.w3.org/2000/svg', 'text');
         value.setAttribute('y', '15');
@@ -203,7 +205,7 @@ document.getElementById('submit').onclick = () => {
                 showBank(['16'], true);
                 parent.loading = false;
                 grid.style.display = '';
-            }, 750);
+            }, slowLoad ? 8800 : 750);
         } else if (parent.readProgressInfo.myselfReadCount === sequence.length) {
             parent.isReadComplete = true;
         }
@@ -404,7 +406,12 @@ if (spa) {
             await until(() => dialog().textContent.includes('正在加载下一屏答卷'), '下一屏状态未显示');
             assert(!action('asd-batch-unlock-previous') && !action('asd-batch-resume'), '换批期间仅显示适用的控制项');
             await capture('between-batches');
-            await until(() => modelRequests.includes('16') && grid.style.display !== 'none', '短暂隐藏后未继续第 16 份答卷');
+            if (slowLoad) {
+                await until(() => grid.style.display !== 'none' && grid.querySelector('img') && !grid.querySelector('img').naturalWidth,
+                    '下一屏未进入等待图片的阶段', 16000);
+                assert(dialog().querySelectorAll('[data-status="saved"]').length === 15, '长时间换屏后等候第 16 份答卷图片');
+            }
+            await until(() => modelRequests.includes('16') && grid.style.display !== 'none', '换屏后未继续第 16 份答卷', 16000);
             assert(loadingSeen, '换屏加载时仍识别为同屏阅卷');
             if (gradingMode === 'trial') {
                 await until(() => !action('confirm-submit-btn').disabled, '下一批试改未就绪');

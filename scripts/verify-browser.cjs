@@ -118,6 +118,7 @@ async function verifyGroup(browserClient, selected, bundle) {
             'dongni-nice-scoreboard', 'dongni-nice-keyboard', 'dongni-nice-adjust', 'dongni-nice-single-flow',
             'dongni-multi-paper', 'dongni-multi-paper-keyboard', 'dongni-multi-paper-trial', 'dongni-multi-paper-unattended',
             'dongni-multi-paper-spa', 'dongni-multi-paper-retry', 'dongni-multi-paper-interactions', 'dongni-multi-paper-conflict',
+            'dongni-multi-paper-slow-load',
             'dongni-point-scores-1', 'dongni-point-scores-3', 'dongni-point-scores-4',
             'dameijia', 'kaow', 'txdat', 'txdat-trial', 'bolexue', 'bolexue-multi', 'bolexue-trial', 'bolexue-review',
             'jiukexing-ready', 'jiukexing-multi', 'jiukexing-late', 'jiukexing-spa', 'zhixue', 'zhixue-homework',

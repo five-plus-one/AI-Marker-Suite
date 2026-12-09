@@ -802,7 +802,7 @@ async function openMultiPaperReview(adapter) {
                     nextBatchWait ??= Date.now();
                     const delayed = Date.now() - nextBatchWait >= 8000;
                     notice = delayed ? '下一屏答卷还在加载，可以查看原站进度' : '正在加载下一屏答卷';
-                    if (review.nextBatch(quota(), delayed)) { notice = ''; nextBatchWait = undefined; }
+                    if (review.nextBatch(quota())) { notice = ''; nextBatchWait = undefined; }
                 }
             }
             if (mode === 'unattended' && !hidden && !state.paused && !finished) {
