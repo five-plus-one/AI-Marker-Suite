@@ -201,6 +201,9 @@ function loadOne(sb, dir, opts = {}) {
     if (dir === 'dongni' || dir === 'jzsmartedu') {
         runFile(sb, 'src/adapters/dongni/read-paper.js', opts.mutations, errors);
     }
+    if (dir === 'dongni') {
+        runFile(sb, 'src/adapters/dongni/multi-paper.js', opts.mutations, errors);
+    }
     if (dir === 'guangda-2') {
         runFile(sb, 'src/adapters/guangda/selectors.js', opts.mutations, errors);
     }
@@ -454,6 +457,7 @@ const ADAPTERS = [
       own: { host: 'www.dongni100.com', path: '/v2/read-paper', search: '?examPaperId=exam&readBlockId=block&readPaperType=1' },
       near: [{ label: '裸域 dongni100.com 不算 www 精确匹配', form: { host: 'dongni100.com', path: '/v2/exam/p1' } },
              { label: '懂你题块列表不注册', form: { host: 'www.dongni100.com', path: '/v2/read-paper/question-block' } },
+             { label: '精准教学题块列表不注册', form: { host: 'nicezhuanye.dongni100.com', path: '/v2/read-paper/question-block' } },
              { label: '路径缺 /v2/exam/ 不注册', form: { host: 'www.dongni100.com', path: '/other/' } }] },
     { dir: 'huixue', id: 'huixue', name: '惠州市智慧教育平台',
       own: { host: 'hx-webscan.hzjy.edu.cn', path: '/web-reviewer/', hash: '#/generalReview' },

@@ -1,10 +1,13 @@
+const DONGNI_READ_HOSTS = ['www.dongni100.com', 'nicezhuanye.dongni100.com'];
+
 const DongniScoreBoard = {
     ...DongniReadPaper,
+    nativeScoreChange: true,
     _query() {
         return new URLSearchParams(window.location.search);
     },
     shouldInitialize() {
-        return window.location.hostname === 'www.dongni100.com'
+        return DONGNI_READ_HOSTS.includes(window.location.hostname)
             && /^\/v2\/read-paper\/?$/.test(window.location.pathname);
     },
     getTaskIdentifier() {
@@ -17,17 +20,45 @@ const DongniScoreBoard = {
 const DongniAdapter = {
     name: '懂你系统',
     id: 'dongni',
-    urlPatterns: ['*://www.dongni100.com/*'],
+    urlPatterns: ['*://www.dongni100.com/*', 'https://nicezhuanye.dongni100.com/v2/read-paper*'],
     iconUrl: '',
 
     shouldInitialize() {
-        return window.location.hostname === 'www.dongni100.com'
-            && (DongniScoreBoard.shouldInitialize() || window.location.pathname.includes('/v2/exam/'));
+        return DongniScoreBoard.shouldInitialize()
+            || (window.location.hostname === 'www.dongni100.com' && window.location.pathname.includes('/v2/exam/'));
+    },
+
+    _multiPaperRoot() {
+        if (!DongniScoreBoard.shouldInitialize() || DongniScoreBoard._query().get('readPaperType') !== '1') return null;
+        const roots = Array.from(DongniScoreBoard._document().querySelectorAll('.batch-img-wrap'))
+            .filter(root => DongniScoreBoard._visible(root));
+        return roots.length === 1 ? roots[0] : null;
+    },
+
+    isMultiPaperMode() {
+        return !!this._multiPaperRoot();
+    },
+
+    readMultiPaperSnapshot() {
+        const state = readDongniBatch(DongniScoreBoard, this._multiPaperRoot());
+        if (!state) return null;
+        const { unit, task, papers } = state;
+        return {
+            taskKey: task, question: unit.label, maxScore: unit.maxScore,
+            step: unit.step || 0.01, allowedScores: unit.options.length ? unit.options : null,
+            allowMaxScore: true, submissionReady: dongniBatchReady(state),
+            papers: papers.map(({ key, label, revision, imageUrls }) => ({ key, label, revision, imageUrls }))
+        };
+    },
+
+    submitMultiPaperGroup(group) {
+        return submitDongniBatchGroup(DongniScoreBoard,
+            () => readDongniBatch(DongniScoreBoard, this._multiPaperRoot()), group);
     },
 
     // 快速页面检查（不等待 DOM），供 URL 变化监听器使用
     isMarkingPage() {
-        if (DongniScoreBoard.shouldInitialize()) return DongniScoreBoard.isMarkingPage();
+        if (DongniScoreBoard.shouldInitialize()) return this.isMultiPaperMode() || DongniScoreBoard.isMarkingPage();
         return this.shouldInitialize() && !!document.querySelector(DONGNI_SELECTORS.ANSWER_IMAGE);
     },
 
@@ -38,7 +69,7 @@ const DongniAdapter = {
             const deadline = Date.now() + 8000;
             do {
                 if (!DongniScoreBoard.shouldInitialize() || DongniScoreBoard.getTaskIdentifier() !== task) return false;
-                if (DongniScoreBoard.isMarkingPage()) return true;
+                if (this.isMarkingPage()) return true;
                 await new Promise(resolve => setTimeout(resolve, 200));
             } while (Date.now() < deadline);
             return false;
@@ -63,6 +94,11 @@ const DongniAdapter = {
     questionContextOptional: true,
 
     getQuestionContext() {
+        if (this.isMultiPaperMode()) {
+            const snapshot = this.readMultiPaperSnapshot();
+            return snapshot ? nativeQuestionContext([{ label: snapshot.question, maxScore: snapshot.maxScore }],
+                snapshot.taskKey) : null;
+        }
         if (DongniScoreBoard.shouldInitialize()) return DongniScoreBoard.getQuestionContext();
         const params = new URLSearchParams(window.location.search);
         const question = DONGNI_SELECTORS.TASK_QID_QUERY_KEYS.map(key => params.get(key)).find(Boolean);
@@ -124,8 +160,8 @@ const DongniAdapter = {
         return [];
     },
 
-    async fetchImageAsBase64(url, signal) {
-        if (DongniScoreBoard.shouldInitialize()) return DongniScoreBoard.fetchImageAsBase64(url, signal);
+    async fetchImageAsBase64(url, signal, options) {
+        if (DongniScoreBoard.shouldInitialize()) return DongniScoreBoard.fetchImageAsBase64(url, signal, options);
         // cdn.dongni100.com 跨域，走 GM_xmlhttpRequest（#297 形态：2xx/空数据/超时显式拒绝）
         return new Promise((resolve, reject) => {
             GM_xmlhttpRequest({
@@ -419,7 +455,7 @@ const DongniAdapter = {
 };
 
 (function registerDongniAdapter() {
-    if (window.location.hostname !== 'www.dongni100.com') return;
+    if (!DONGNI_READ_HOSTS.includes(window.location.hostname)) return;
     let observer;
     function register() {
         if (!DongniAdapter.shouldInitialize()) return false;
