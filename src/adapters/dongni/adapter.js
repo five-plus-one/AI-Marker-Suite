@@ -541,7 +541,7 @@ const DongniAdapter = {
         dismissIfPresent();
         try {
             const obs = new MutationObserver(() => dismissIfPresent());
-            obs.observe(document.body || document.documentElement, { childList: true, subtree: true, attributes: true });
+            obs.observe(document, { childList: true, subtree: true, attributes: true });
         } catch (e) { /* 观察失败不阻塞：dismissIfPresent 仍可被调用方触发 */ }
     },
 
@@ -566,6 +566,6 @@ const DongniAdapter = {
     }
     if (register()) return;
     observer = new MutationObserver(register);
-    observer.observe(document.documentElement || document.body, { childList: true, subtree: true });
+    observer.observe(document, { childList: true, subtree: true });
     window.addEventListener('popstate', register);
 })();

@@ -4,7 +4,7 @@ const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
 
-function fixture() {
+function fixture({ startsAtCenter = false } = {}) {
     const visible = { getClientRects: () => [{}] };
     const read = { scoreValue: 1, step: '0.000', scoreOptions: [] };
     const block = { readBlockId: 'block', paperRead: [read] };
@@ -58,18 +58,43 @@ function fixture() {
     };
     root.ownerDocument = document;
     const stored = new Map();
-    const window = { removeEventListener() {},
+    const readPage = 'https://nicezhuanye.dongni100.com/v2/read-paper?examPaperId=paper&readBlockId=block&readPaperType=1';
+    const window = { addEventListener() {}, removeEventListener() {},
         sessionStorage: { getItem: key => stored.get(key), setItem: (key, value) => stored.set(key, value),
             removeItem: key => stored.delete(key) },
-        location: new URL('https://nicezhuanye.dongni100.com/v2/read-paper?examPaperId=paper&readBlockId=block&readPaperType=1') };
+        location: new URL(startsAtCenter ? '/v2/center' : readPage, readPage) };
     const source = ['read-paper.js', 'multi-paper.js', 'adapter.js'].map(file =>
         fs.readFileSync(path.join(__dirname, '../src/adapters/dongni', file), 'utf8')).join('\n');
+    let routeObserver;
+    class Observer {
+        constructor(callback) { this.callback = callback; }
+        observe(target) {
+            assert.ok(target, '页面根元素建立前可以观察文档');
+            routeObserver ||= this;
+        }
+        disconnect() {}
+    }
+    if (!startsAtCenter) document.body = {};
     vm.runInNewContext(source, { window, document, URLSearchParams, URL, getComputedStyle: () => ({}),
-        setTimeout: queueMicrotask, MutationObserver: class { observe() {} disconnect() {} } });
+        setTimeout: queueMicrotask, MutationObserver: Observer });
     const adapter = window.__AI_MARKER_ADAPTER__;
     return { adapter, read, cards, entry, block, parent, vmBoard, saves, window,
+        enterReading: () => {
+            window.location = new URL(readPage);
+            document.body = {};
+            routeObserver.callback();
+            return window.__AI_MARKER_ADAPTER__;
+        },
         refuseReceipt: () => { receipt = 'toast-only'; } };
 }
+
+test('懂你在页面根元素建立前等待页内导航并注册阅卷台', async () => {
+    const { adapter, enterReading } = fixture({ startsAtCenter: true });
+    assert.equal(adapter, undefined);
+    const reading = enterReading();
+    assert.equal(reading.id, 'dongni');
+    assert.equal(await reading.detectMarkingPage(), true);
+});
 
 test('懂你在答卷图片加载前读取题号和分数，同屏答卷逐张读取', async () => {
     const { adapter, cards, block, parent } = fixture();
