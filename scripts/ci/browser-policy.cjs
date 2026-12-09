@@ -5,7 +5,7 @@ const os = require('node:os');
 const coreSmoke = ['embedded-ui', 'workflow', 'bundle', 'startup', 'startup-registration',
   'startup-navigation', 'question-guard', 'browser-context-cookies', 'browser-context-local-storage'];
 const sharedSmoke = ['diagnostic-export', 'api-endpoints', 'renderer', 'output-mode',
-  'review-evidence', 'xinkao-cloud', 'ameqp-fast', 'mxlm', 'zhixue', 'dongni-nice-scoreboard'];
+  'review-evidence', 'xinkao-cloud', 'ameqp-fast', 'mxlm', 'zhixue-homework', 'dongni-nice-scoreboard'];
 const relatedPlatforms = {
   huixue: ['huizhou'],
   'jiukexing-homework': ['jiukexing'],
