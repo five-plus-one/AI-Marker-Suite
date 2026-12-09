@@ -25,7 +25,7 @@ test('无法辨认始终暂停；默认关闭选项时沿用证据保护', async
         const e = scene(enabled, mode);
         if (enabled === undefined) delete e.cfg.answerReview;
         await e.sb.startAutoGrading();
-        assert.equal(e.requests(), mode === 'unattended' ? 6 : 1);
+        assert.equal(e.requests(), ({ unattended: 6, normal: 4, trial: 1 })[mode]);
         assert.equal(e.calls.fill.length, 0); assert.equal(e.calls.submit.length, 0);
         assert.equal(e.records().length, 0); assert.equal(e.state.isPaused, true);
     }
@@ -35,7 +35,7 @@ test('开启后原图与方案保存待核对，无人模式用完重试预算�
     for (const mode of ['normal', 'trial', 'unattended']) {
         const e = scene(true, mode); e.cfg.apiKey = 'private-test-key';
         await e.sb.startAutoGrading();
-        assert.equal(e.requests(), mode === 'unattended' ? 6 : 1);
+        assert.equal(e.requests(), ({ unattended: 6, normal: 4, trial: 1 })[mode]);
         assert.equal(e.calls.fill.length, 0); assert.equal(e.calls.submit.length, 0);
         assert.equal(e.state.isPaused, true);
         const [record] = e.records();
@@ -158,7 +158,7 @@ test('立即暂停策略保留待复核记录并跳过无人复查和重评', as
 });
 
 test('无人重试按方案次数执行，成功即停止，耗尽时暂停', async () => {
-    for (const [policy, succeeds, expectedChecks] of [['retry', true, 0], ['recover', false, 3]]) {
+    for (const [policy, succeeds, expectedChecks] of [['retry', true, 0], ['recover', false, 1]]) {
         const e = scene();
         e.cfg.retryPolicy = { unattendedAnswerFailure: policy, unattendedAnswerRetries: 3 };
         let attempts = 0, checks = 0;
@@ -175,7 +175,7 @@ test('无人重试按方案次数执行，成功即停止，耗尽时暂停', as
     }
 });
 
-test('直接重试仅在无人模式使用，换卷或取消后停止请求和填分', async () => {
+test('普通模式自动重评，换卷、试改核对或取消时停止请求和填分', async () => {
     for (const scenario of ['normal', 'trial', 'paper-changed', 'cancelled']) {
         const e = scene(false, ['normal', 'trial'].includes(scenario) ? scenario : 'unattended');
         e.cfg.retryPolicy = { unattendedAnswerFailure: 'retry', unattendedAnswerRetries: 5 };
@@ -187,7 +187,7 @@ test('直接重试仅在无人模式使用，换卷或取消后停止请求和�
             return { score: 0, answerStatus: '无法辨认' };
         };
         await e.sb.startAutoGrading();
-        assert.equal(attempts, 1, scenario);
+        assert.equal(attempts, scenario === 'normal' ? 4 : 1, scenario);
         assert.equal(e.calls.fill.length, 0, scenario);
         assert.equal(e.calls.submit.length, 0, scenario);
     }

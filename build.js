@@ -88,6 +88,7 @@ const BUILD_CONFIGS = [
         adapterModules: [
             'adapters/zhixue/selectors.js',
             'adapters/zhixue/homework.js',
+            'adapters/zhixue/multi-paper.js',
             'adapters/zhixue/adapter.js',
             'adapters/qitian/selectors.js',
             'adapters/qitian/adapter.js',
@@ -108,6 +109,7 @@ const BUILD_CONFIGS = [
             'adapters/huahanyun/selectors.js',
             'adapters/huahanyun/adapter.js',
             'adapters/dongni/selectors.js',
+            'adapters/dongni/score-points.js',
             'adapters/dongni/read-paper.js',
             'adapters/dongni/multi-paper.js',
             'adapters/dongni/adapter.js',

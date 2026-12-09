@@ -53,7 +53,7 @@ try {
  const panel=document.getElementById('ai-grading-settings');
  panel.style.setProperty('transition','none','important');
  openSettingsPanel();await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
- panel.querySelector('.settings-nav-item[data-page=grading]').click();
+ panel.querySelector('.settings-nav-item[data-page=automation]').click();
  assert(!document.getElementById('question-guard-enabled').checked,'选项默认关闭');
  document.getElementById('question-guard-enabled').focus();assert(document.activeElement.id==='question-guard-enabled','选项可键盘聚焦');
  assert(document.querySelector('label[for="question-guard-enabled"]').getBoundingClientRect().height>=44,'选项标签可触屏点击');

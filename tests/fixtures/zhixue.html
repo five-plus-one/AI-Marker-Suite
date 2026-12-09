@@ -160,11 +160,11 @@ document.getElementById('bnt_save').onclick=()=>effects.submits++;
   await openAutomation();
   const quotaHeader = quotaSetting.querySelector('button.section-header');
   const quotaOptions = document.getElementById(quotaHeader.getAttribute('aria-controls'));
-  assert(quotaSetting.parentElement.matches('.settings-page[data-page="automation"]')
+  assert(quotaSetting.closest('.settings-page[data-page="automation"]')
       && quotaHeader.textContent.trim() === '智学网'
-      && quotaInput.closest('.form-section') === quotaSetting
-      && document.getElementById('retry-max-retries').closest('.form-section') !== quotaSetting,
-      '自动化中的智学网折叠区独立于自动重试');
+      && quotaInput.closest('.settings-subsection') === quotaSetting
+      && quotaSetting.closest('.form-section').querySelector('h4').textContent.includes('批改节奏'),
+      '自动化中的智学网续批选项归在批改节奏中');
   assert(document.getElementById(quotaInput.getAttribute('aria-describedby')).textContent.includes('考试阅卷的无人批改'),
       '续批选项说明考试阅卷与无人模式的适用范围');
   quotaHeader.focus();

@@ -1,0 +1,211 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>智学网批量批改验收</title>
+<style>body{font:16px system-ui;margin:16px}button{padding:12px;width:auto}#marking_left_content{display:flex;gap:12px}.mult-marking{display:grid;gap:8px;flex:1}.mult-marking img{height:42px;width:auto}.mult-marking [aria-selected=true]{outline:2px solid green}</style>
+<main id="host">
+  <h1 id="currentTopicIndex">第15-6题</h1>
+  <div id="marking_left_content">
+    <div class="mult-marking"></div>
+    <div id="scoreareaDiv">
+      <div id="exam_type"><span class="hd_step">1</span></div>
+      <div id="mult-input"><input placeholder="满分2"></div>
+      <button id="bnt_save">提交分数</button>
+    </div>
+  </div>
+</main>
+<pre id="result" hidden></pre>
+<script>
+const byId = id => document.getElementById(id);
+const storage = {
+  'ai-grading-show-onboarding': false,
+  'ai-grading-hide-question-onboarding': true,
+  'ai-grading-presets': JSON.stringify({ active: 'Fixture', list: { Fixture: {
+    question: '请选择档位', answer: '参考答案', rubric: '按档给分', scoring: { maxScore: 2, roundStep: 1 },
+    gradingMode: 'trial', workflowId: 'fixture', blankDetection: { enabled: false }, answerStatusCheck: false
+  } }, bindings: {} }),
+  'ai-grading-providers-v2': JSON.stringify({ providers: {
+    '5plus1官方': { apiKey: 'fixture' },
+    Fixture: { endpoint: 'https://ai.fixture.invalid/v1/chat/completions', apiKey: 'fixture', models: { fixture: {} } }
+  }, activeProvider: 'Fixture', activeModel: 'fixture' }),
+  'ai-grading-workflows': JSON.stringify({ workflows: { fixture: {
+    id: 'fixture', model: { provider: 'Fixture', model: 'fixture' }, dualEval: null
+  } }, activeWorkflow: 'fixture' })
+};
+window.GM_getValue = (key, fallback) => storage[key] ?? fallback;
+window.GM_setValue = (key, value) => { storage[key] = value; };
+window.GM_registerMenuCommand = () => {};
+window.GM_deleteValue = key => { delete storage[key]; };
+
+const requests = [];
+const writes = [];
+const modelErrors = [];
+let answerDReadable = false;
+let answerDRequests = 0;
+const originalWarn = console.warn;
+console.warn = (...args) => {
+  if (args[0] === '批量批改未完成') modelErrors.push(args[1]?.message);
+  originalWarn(...args);
+};
+const sources = {};
+for (const key of ['A', 'B', 'C', 'D']) {
+  const bitmap = document.createElement('canvas');
+  bitmap.width = 160;
+  bitmap.height = 30;
+  const ctx = bitmap.getContext('2d');
+  ctx.fillStyle = 'white';
+  ctx.fillRect(0, 0, 160, 30);
+  ctx.fillStyle = 'black';
+  ctx.fillText('Sample answer ' + key, 8, 18);
+  sources[key] = bitmap.toDataURL();
+}
+window.GM_xmlhttpRequest = request => {
+  const requestUrl = new URL(request.url);
+  if (request.method === 'GET' && requestUrl.pathname === '/__fixture/answer.svg' && requestUrl.searchParams.get('paper') === 'D') {
+    answerDRequests++;
+    queueMicrotask(() => request.onload(answerDReadable ? {
+      status: 200, response: Uint8Array.from(atob(sources.D.split(',')[1]), char => char.charCodeAt(0)).buffer
+    } : { status: 403 }));
+  } else if (request.method === 'POST' && requestUrl.hostname === 'ai.fixture.invalid') {
+    const key = Object.keys(sources).find(key => request.data.includes(sources[key].split(',')[1]));
+    requests.push({ key, response(score) {
+      const content = '【答案复述】\nSample answer ' + key + '\n【评分依据】\n符合其中的给分点\n【得分】\n' + score;
+      request.onload({ status: 200, responseText: JSON.stringify({ choices: [{ message: { content }, finish_reason: 'stop' }] }) });
+    } });
+  } else {
+    modelErrors.push(request.method + ' ' + requestUrl.origin);
+    queueMicrotask(() => request.onerror?.({message: 'fixture request'}));
+  }
+  return { abort() {} };
+};
+const grid = document.querySelector('.mult-marking'), form = byId('scoreareaDiv');
+const field = form.querySelector('input'), save = byId('bnt_save');
+if (location.pathname.startsWith('/htm-container-web/')) {
+  const frame = document.createElement('iframe');
+  frame.style.cssText = 'width:100%;height:450px;border:0';
+  document.body.prepend(frame);
+  frame.contentDocument.head.append(document.querySelector('style').cloneNode(true));
+  frame.contentDocument.body.append(byId('host'));
+}
+const navigation = { countParams: { teacherMarked: 0 }, currentTopicNum: '15-6' };
+const grading = { $el: form, $nextTick: callback => queueMicrotask(callback), currentTopicTitle: '第15-6题',
+  currentStandardScore: 2, canSave: true, autoCommitIsSelect: false, scoreNumber: '' };
+const parents = { $refs: { navtools: navigation, scorearea: grading }, $route: { query: { markingPaperId: 'fixture-exam' } } };
+const view = grid.__vue__ = { $parent: parents, topicImgTemplete: { multImgaeList: [] }, getReal: src => {
+  const key = new URL(src).searchParams.get('paper');
+  return key === 'D' ? src : sources[key];
+} };
+let saving = false;
+let remaining;
+const newPaper = itemId => ({ itemId, topicNumStr: '15-6', img: location.origin + '/__fixture/answer.svg?paper=' + itemId, isChecked: false, score: '' });
+function showPapers(items) {
+  view.topicImgTemplete.multImgaeList = items;
+  grid.replaceChildren(...items.map((paper, index) => {
+    const card = document.createElement('div');
+    card.setAttribute('name', 'topicImg');
+    card.dataset.num = index;
+    const wrapper = document.createElement('div'), image = document.createElement('img');
+    image.alt = '';
+    image.src = view.getReal(paper.img);
+    wrapper.append(image);
+    card.append(wrapper);
+    card.onclick = () => {
+      paper.isChecked = !paper.isChecked;
+      paper.score = paper.isChecked ? grading.scoreNumber : '';
+      card.setAttribute('aria-selected', String(paper.isChecked));
+      updateActions();
+    };
+    return card;
+  }));
+  updateActions();
+}
+function updateActions() {
+  const selected = view.topicImgTemplete.multImgaeList.filter(paper => paper.isChecked);
+  field.disabled = !selected.length;
+  save.disabled = saving || !selected.length;
+}
+field.onchange = () => {
+  grading.scoreNumber = field.value;
+  for (const paper of view.topicImgTemplete.multImgaeList) if (paper.isChecked) paper.score = field.value;
+};
+save.onclick = () => {
+  const papers = view.topicImgTemplete.multImgaeList.filter(paper => paper.isChecked);
+  if (saving || !papers.length) return;
+  writes.push(papers.map(paper => [paper.itemId, Number(paper.score)]));
+  saving = true;
+  updateActions();
+  setTimeout(() => {
+    remaining = view.topicImgTemplete.multImgaeList.filter(paper => !paper.isChecked);
+    navigation.countParams.teacherMarked += papers.length;
+    grading.scoreNumber = field.value = '';
+    saving = false;
+    if (!remaining.length && papers.every(paper => paper.itemId !== 'D')) remaining = [newPaper('D')];
+    showPapers(remaining);
+  }, 60);
+};
+showPapers(['A', 'B', 'C'].map(newPaper));
+</script>
+<script src="/__fixture/ai_marker.user.js"></script>
+<script>
+(async () => {
+  const runId = new URLSearchParams(location.search).get('run');
+  const checks = [];
+  const assert = (ok, message) => { if (!ok) throw Error(message); checks.push(message); };
+  const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+  async function until(condition) {
+    for (let i = 0; i < 560; i++) { if (condition()) return; await delay(25); }
+    throw Error('等待批量阅卷状态超时 ' + JSON.stringify({ requests: requests.map(r => r.key), writes, modelErrors, panel: pane()?.innerText }));
+  }
+  const pane = () => byId('auto-submit-dialog');
+  const confirm = () => byId('confirm-submit-btn');
+  try {
+    await until(() => document.querySelector('.ai-grade-btn') && [...grid.querySelectorAll('img')].every(img => img.complete));
+    const adapter = window.__AI_MARKER_ADAPTER__;
+    assert(adapter.isMultiPaperMode() && adapter.getPaperIdentity() === null, '识别同屏页与单卷读取边界');
+    assert((grid.ownerDocument === document) === !location.pathname.startsWith('/htm-container-web/'), '使用阅卷页所在页面容器');
+    document.querySelector('.ai-grade-btn').click();
+    await until(() => requests.length === 3);
+    assert(requests.map(item => item.key).sort().join(',') === 'A,B,C', '三份答卷各自读取并发评分');
+    requests.find(item => item.key === 'B').response(0);
+    requests.find(item => item.key === 'C').response(2);
+    await until(() => confirm()?.textContent === '提交已选 2 份' && !confirm().disabled);
+    assert(pane().querySelectorAll('.asd-batch-paper').length === 3 && writes.length === 0, '标准弹窗显示待确认列表');
+    grading.autoCommitIsSelect = true;
+    await until(() => confirm().disabled);
+    assert(writes.length === 0, '平台开启自动提交时阻断写回');
+    grading.autoCommitIsSelect = false;
+    grid.firstElementChild.click();
+    await until(() => confirm().disabled);
+    assert(view.topicImgTemplete.multImgaeList[0].isChecked, '保留教师的原站选卷');
+    grid.firstElementChild.click();
+    await until(() => !confirm().disabled);
+    assert(pane().textContent.includes('2 分 × 1') && pane().textContent.includes('0 分 × 1'), '一步确认展示分组与份数');
+    confirm().click();
+    requests.find(item => item.key === 'A').response(1);
+    await until(() => writes.length === 2 && confirm()?.textContent === '提交已选 1 份' && !confirm().disabled);
+    assert(JSON.stringify(writes) === '[[["C",2]],[["B",0]]]', '一次确认只提交两组已选答卷');
+    assert(grid.children.length === 1 && grid.children[0].querySelector('img').src === sources.A, '保留迟到的未确认答卷');
+    confirm().click();
+    await until(() => writes.length === 3 && pane().querySelector('[data-status="review"] .asd-batch-detail'));
+    assert(answerDRequests === 4 && sessionStorage.getItem('ai-grading-auto-resume') === null, '换屏缺图在本页重试三次，用尽后可手动重试');
+    pane().querySelector('[data-status="review"] .asd-batch-detail').click();
+    answerDReadable = true;
+    byId('asd-batch-retry').click();
+    await until(() => requests.some(item => item.key === 'D'));
+    requests.find(item => item.key === 'D').response(2);
+    await until(() => byId('asd-minimized-bar') && !confirm().disabled);
+    assert(pane().getBoundingClientRect().width <= innerWidth - 15, '标准弹窗随可用宽度缩放');
+    const panelStyle = getComputedStyle(pane());
+    assert(panelStyle.colorScheme.includes('light') && !panelStyle.colorScheme.includes('dark') &&
+        panelStyle.backgroundColor === 'rgb(255, 255, 255)' && panelStyle.color === 'rgb(23, 32, 51)', '深浅系统均使用浅色评分弹窗');
+    byId('minimize-btn').click();
+    assert(!pane().querySelector('.asd-grid').getClientRects().length && document.activeElement.id === 'restore-btn', '最小化后焦点进入底部胶囊');
+    byId('minimized-cancel-btn').click();
+    assert(!pane() && !grid.querySelector('[data-ai-current-paper]'), '取消后回到原阅卷页');
+    byId('result').textContent = btoa(unescape(encodeURIComponent(JSON.stringify({
+      runId, passed: true, width: innerWidth, checks
+    }))));
+  } catch (error) {
+    byId('result').textContent = btoa(unescape(encodeURIComponent(JSON.stringify({
+      runId, passed: false, width: innerWidth, checks, error: error.message
+    }))));
+  }
+})();
+</script></html>

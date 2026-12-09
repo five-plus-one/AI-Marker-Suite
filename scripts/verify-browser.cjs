@@ -64,6 +64,43 @@ async function verifyGroup(browserClient, selected, bundle) {
         await client.send('Page.enable');
         await client.send('Runtime.enable');
         await client.send('Network.enable');
+        const argument = name => process.argv.find(arg => arg.startsWith('--' + name + '='))?.slice(name.length + 3);
+        const captureDir = argument('capture-dir');
+        const widths = argument('width') ? [Number(argument('width'))] : [1280, 420];
+        const themes = argument('theme') ? [argument('theme')] : ['light', 'dark'];
+        if (captureDir) {
+            fs.mkdirSync(captureDir, { recursive: true });
+            await client.send('Page.addScriptToEvaluateOnNewDocument', { source: `
+                window.__captureBrowserFixture = async name => {
+                    if (!['between-batches', 'automatic-answer-retry'].includes(name)) await new Promise(resolve => setTimeout(resolve, 360));
+                    return new Promise(resolve => { window.__fixtureScreenshot = { name, resolve }; });
+                };` });
+        }
+
+        async function captureFixture(runId, touch) {
+            const reply = await client.send('Runtime.evaluate', { returnByValue: true, expression: `
+                (() => {
+                    if (!window.__fixtureScreenshot || top !== window) return null;
+                    const selector = ['#correction-panel .cor-container','#ai-grading-settings.open','#asd-minimized-bar','#auto-submit-dialog']
+                        .find(selector => document.querySelector(selector)?.getClientRects().length);
+                    const rect = selector && document.querySelector(selector).getBoundingClientRect();
+                    return { name: window.__fixtureScreenshot.name, clip: rect && {
+                        x: Math.max(0, rect.left + scrollX), y: Math.max(0, rect.top + scrollY),
+                        width: Math.min(innerWidth, rect.width), height: Math.min(innerHeight, rect.height), scale: 1
+                    } };
+                })()` });
+            const capture = reply.result?.value;
+            if (!capture) return;
+            const prefix = path.join(captureDir, runId.replace(/-\d+$/, '') + (touch ? '-touch-' : '-') + capture.name.replace(/[^a-z0-9-]/gi, ''));
+            const save = async (suffix, options = {}) => {
+                const shot = await client.send('Page.captureScreenshot', { format: 'png', ...options });
+                fs.writeFileSync(prefix + suffix + '.png', Buffer.from(shot.data, 'base64'));
+            };
+            await save('-page');
+            if (capture.clip?.width && capture.clip?.height) await save('-dialog', { clip: capture.clip, captureBeyondViewport: true });
+            await client.send('Runtime.evaluate', { expression: 'if (window.__fixtureScreenshot) { window.__fixtureScreenshot.resolve(); delete window.__fixtureScreenshot; }' });
+        }
+
         const markviewOrigins = {
             yuejuantong: 'http://www.yuejuantong.com',
             bfzks: 'https://www.bfzks.com',
@@ -80,10 +117,15 @@ async function verifyGroup(browserClient, selected, bundle) {
             'dongni-scoreboard', 'dongni-keyboard', 'dongni-spa', 'dongni-foreign-route',
             'dongni-nice-scoreboard', 'dongni-nice-keyboard', 'dongni-nice-adjust', 'dongni-nice-single-flow',
             'dongni-multi-paper', 'dongni-multi-paper-keyboard', 'dongni-multi-paper-trial', 'dongni-multi-paper-unattended',
-            'dongni-multi-paper-spa', 'dongni-multi-paper-retry',
+            'dongni-multi-paper-spa', 'dongni-multi-paper-retry', 'dongni-multi-paper-interactions', 'dongni-multi-paper-conflict',
+            'dongni-multi-paper-slow-load',
+            'dongni-multi-paper-switch-normal', 'dongni-multi-paper-switch-trial', 'dongni-multi-paper-switch-unattended',
+            'dongni-multi-paper-recovery-unattended', 'dongni-multi-paper-recovery-normal', 'dongni-multi-paper-recovery-trial',
+            'dongni-multi-paper-recovery-exhausted',
+            'dongni-point-scores-1', 'dongni-point-scores-3', 'dongni-point-scores-4',
             'dameijia', 'kaow', 'txdat', 'txdat-trial', 'bolexue', 'bolexue-multi', 'bolexue-trial', 'bolexue-review',
             'jiukexing-ready', 'jiukexing-multi', 'jiukexing-late', 'jiukexing-spa', 'zhixue', 'zhixue-homework',
-            'zhixue-continuity-exam', 'zhixue-continuity-homework', 'haofenshu', 'yuandingbang',
+            'zhixue-continuity-exam', 'zhixue-continuity-homework', 'zhixue-multi-paper', 'zhixue-multi-paper-container', 'haofenshu', 'yuandingbang',
             'hanhan', 'xinjiaoyu', 'wzedu-ready', 'wzedu-keyboard', 'wzedu-late', 'wzedu-spa', 'wzedu-bound', 'wzedu-review', 'youfen-ready', 'xiaoleyouyue-ready', 'xiaoleyouyue-multi', 'xiaoleyouyue-late', 'xiaoxianai-ready', 'xiaoxianai-late', 'xiaoxianai-spa', 'xiaoxianai-exam', 'huixue-ready', 'huixue-late', 'huixue-spa', 'huizhou-ready', 'huizhou-late', 'huizhou-spa', 'xiangshangxue-ready', 'xiangshangxue-multi', 'xiangshangxue-late']
             .filter(fixture => !selected || fixture === selected || fixture.startsWith(selected + '-'));
         if (!fixtures.length) throw Error('Unknown browser fixture');
@@ -93,6 +135,7 @@ async function verifyGroup(browserClient, selected, bundle) {
         const deploymentHtml = fs.readFileSync(path.join(root, 'tests/fixtures/qiguang-deployment.html'), 'utf8');
         const ameqpHtml = fs.readFileSync(path.join(root, 'tests/fixtures/ameqp.html'), 'utf8');
         const jzsmarteduHtml = fs.readFileSync(path.join(root, 'tests/fixtures/jzsmartedu.html'), 'utf8');
+        const dongniPointScoresHtml = fs.readFileSync(path.join(root, 'tests/fixtures/dongni-point-scores.html'), 'utf8');
         const dongniMultiPaperHtml = fs.readFileSync(path.join(root, 'tests/fixtures/dongni-multi-paper.html'), 'utf8');
         const dameijiaHtml = fs.readFileSync(path.join(root, 'tests/fixtures/dameijia.html'), 'utf8');
         const kaowHtml = fs.readFileSync(path.join(root, 'tests/fixtures/kaow.html'), 'utf8');
@@ -106,6 +149,7 @@ async function verifyGroup(browserClient, selected, bundle) {
         const zhixueHtml = fs.readFileSync(path.join(root, 'tests/fixtures/zhixue.html'), 'utf8');
         const zhixueHomeworkHtml = fs.readFileSync(path.join(root, 'tests/fixtures/zhixue-homework.html'), 'utf8');
         const zhixueContinuityHtml = fs.readFileSync(path.join(root, 'tests/fixtures/zhixue-continuity.html'), 'utf8');
+        const zhixueMultiPaperHtml = fs.readFileSync(path.join(root, 'tests/fixtures/zhixue-multi-paper.html'), 'utf8');
         const xiangshangxueHtml = fs.readFileSync(path.join(root, 'tests/fixtures/xiangshangxue.html'), 'utf8');
         const huixueHtml = fs.readFileSync(path.join(root, 'tests/fixtures/huixue.html'), 'utf8');
         const youfenHtml = fs.readFileSync(path.join(root, 'tests/fixtures/youfen.html'), 'utf8');
@@ -285,8 +329,11 @@ async function verifyGroup(browserClient, selected, bundle) {
                 } else if (url.hostname === 'yue.haofenshu.com' && url.pathname.startsWith('/v1/baidu-raw/')) {
                     body = '<svg xmlns="http://www.w3.org/2000/svg" width="1494" height="673"><text x="10" y="40">fixture answer</text></svg>';
                     type = 'image/svg+xml'; status = 200;
+                } else if (url.hostname === 'www.zhixue.com' && url.pathname === '/htm-container-web/index.html' && url.searchParams.has('multi-paper')) {
+                    body = zhixueMultiPaperHtml; type = 'text/html; charset=utf-8'; status = 200;
                 } else if (url.hostname === 'www.zhixue.com' && url.pathname === '/webmarking/marking/personal/') {
-                    body = url.searchParams.has('continuity') ? zhixueContinuityHtml : zhixueHtml; type = 'text/html; charset=utf-8'; status = 200;
+                    body = url.searchParams.has('multi-paper') ? zhixueMultiPaperHtml :
+                        url.searchParams.has('continuity') ? zhixueContinuityHtml : zhixueHtml; type = 'text/html; charset=utf-8'; status = 200;
                 } else if (url.hostname === 'www.zhixue.com' && url.pathname === '/tfbWowbookWeb/') {
                     body = url.searchParams.has('continuity') ? zhixueContinuityHtml : zhixueHomeworkHtml; type = 'text/html; charset=utf-8'; status = 200;
                 } else if (url.hostname === 'pyj.zhixue.com' && url.pathname === '/api-dihw-marking/online/sz/marking/modifyScore') {
@@ -326,7 +373,9 @@ async function verifyGroup(browserClient, selected, bundle) {
                     body = '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="190"><text x="7" y="50">合成作答</text></svg>';
                     type = 'image/svg+xml'; status = 200;
                 } else if (url.hostname === 'nicezhuanye.dongni100.com' && ['/v2/center', '/v2/read-paper'].includes(url.pathname)) {
-                    body = url.searchParams.get('mode')?.startsWith('multi-paper') ? dongniMultiPaperHtml : jzsmarteduHtml;
+                    const dongniMode = url.searchParams.get('mode');
+                    body = dongniMode?.startsWith('multi-paper') ? dongniMultiPaperHtml :
+                        dongniMode?.startsWith('point-scores') ? dongniPointScoresHtml : jzsmarteduHtml;
                     if (url.pathname === '/v2/center' && !dongniCenterMatch) {
                         body = body.replace('<script src="/__fixture/ai_marker.user.js"></script>', '');
                     }
@@ -386,7 +435,7 @@ async function verifyGroup(browserClient, selected, bundle) {
                 interceptionError = new Error(`${error.message} (${event.params.request.url}; request ${event.params.networkId}; navigation ${requestNavigation}/${navigation})`);
             });
         });
-        for (const fixture of fixtures) for (const width of [1280, 420]) for (const theme of ['light', 'dark']) for (const touch of ['embedded-ui', 'diagnostic-export', 'api-endpoints', 'dongni-multi-paper', 'dongni-multi-paper-keyboard', 'qiwang', 'marking-oss-xinkao', 'txdat-trial'].includes(fixture) ? [false, true] : [false]) {
+        for (const fixture of fixtures) for (const width of widths) for (const theme of themes) for (const touch of ['embedded-ui', 'diagnostic-export', 'api-endpoints', 'zhixue-multi-paper', 'zhixue-multi-paper-container', 'dongni-multi-paper', 'dongni-multi-paper-keyboard', 'dongni-multi-paper-switch-normal', 'qiwang', 'marking-oss-xinkao', 'txdat-trial'].includes(fixture) ? [false, true] : [false]) {
             consoleMessages = [];
             await client.send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
             await client.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }] });
@@ -419,7 +468,7 @@ async function verifyGroup(browserClient, selected, bundle) {
             const yunhen = fixture === 'yunhen';
             const dcesa = fixture === 'dcesa';
             const xinkao = fixture.startsWith('xinkao-');
-            const zhixue = fixture === 'zhixue' || fixture === 'zhixue-continuity-exam';
+            const zhixue = ['zhixue', 'zhixue-continuity-exam', 'zhixue-multi-paper', 'zhixue-multi-paper-container'].includes(fixture);
             const zhixueHomework = fixture === 'zhixue-homework' || fixture === 'zhixue-continuity-homework';
             const continuity = fixture.startsWith('zhixue-continuity-') ? '&continuity=1' : '';
             const wzedu = fixture.startsWith('wzedu-');
@@ -459,7 +508,7 @@ async function verifyGroup(browserClient, selected, bundle) {
                 }
                 if (dongni) {
                     const dongniMode = fixture.slice('dongni-'.length);
-                    const tenant = dongniMode.startsWith('nice-') || dongniMode.startsWith('multi-paper');
+                    const tenant = /^(nice-|multi-paper|point-scores)/.test(dongniMode);
                     const route = dongniMode === 'multi-paper-spa' ? '/v2/center' : dongniMode === 'spa' ? '/home'
                         : dongniMode === 'foreign-route' ? '/v2/read-paper/question-block' : '/v2/read-paper';
                     url = 'https://' + (tenant ? 'nicezhuanye.dongni100.com' : 'www.dongni100.com') + route
@@ -488,7 +537,10 @@ async function verifyGroup(browserClient, selected, bundle) {
             if (xinjiaoyu) url = 'https://www.xinjiaoyu.com/teacher/grading_center/homework/2/class/3/grading_by_question/17?run=' + runId;
             if (hanhan) url = 'http://wz.yunyuejuan.net/index?run=' + runId + '#/marking/grading?questionId=72';
             if (xinkao) url = 'http://10.30.0.8' + (fixture === 'xinkao-intranet' ? '/biluo/display.jsp' : fixture === 'xinkao-public' ? '/Marking/DisPlay' : '/Marking/NormalReadPaper') + '?mode=' + fixture.slice(7) + '&run=' + runId;
-            if (zhixue) url = 'https://www.zhixue.com/webmarking/marking/personal/?run=' + runId + continuity;
+            if (zhixue) url = 'https://www.zhixue.com/webmarking/marking/personal/?run=' + runId + continuity +
+                (fixture === 'zhixue-multi-paper' ? '&multi-paper=1' : '');
+            if (fixture === 'zhixue-multi-paper-container') url = 'https://www.zhixue.com/htm-container-web/index.html?run=' +
+                runId + '&multi-paper=1&app-1=' + encodeURIComponent(encodeURIComponent('/webmarking/demo/#/marking/personal/'));
             if (zhixueHomework) url = 'https://www.zhixue.com/tfbWowbookWeb/?run=' + runId + continuity + '#/smarthw/?hwId=homework-fixture&classId=fixture-class';
             if (wzedu) url = 'https://yuejuan.wzedu.cn/static-v2/exam/index.html?run=' + runId + '&mode=' + fixture.slice(6)
                 + (fixture === 'wzedu-spa' ? '#/marking/gradingList/list' : '#/marking/grading?questionId=42&choiceIndex=0')
@@ -499,7 +551,7 @@ async function verifyGroup(browserClient, selected, bundle) {
             if (youfen) url = 'http://liankao.1000cb.com/Home/Mark?run=' + runId;
             if (xiaoleyouyue) url = 'https://yy.eduer.co/pages/exam/review/review.aspx?subjectid=10&blockid=20&id=30&type=0&run=' + runId + '&mode=' + fixture.slice(13);
             if (xiaoxianai) url = 'https://ls.xiaoxianai.cn/webPaper/newMarkPaper?run=' + runId + '&mode=' + fixture.slice(11);
-            await client.send('Emulation.setFocusEmulationEnabled', { enabled: fixture === 'embedded-ui' || fixture.startsWith('dongni-multi-paper') });
+            await client.send('Emulation.setFocusEmulationEnabled', { enabled: fixture === 'embedded-ui' || fixture.startsWith('zhixue-multi-paper') || fixture.startsWith('dongni-multi-paper') });
             navigation++;
             if (interceptionEnabled && url.startsWith('file:')) {
                 await client.send('Fetch.disable');
@@ -509,6 +561,7 @@ async function verifyGroup(browserClient, selected, bundle) {
             let result;
             for (let count = 0; count < (ameqp || zhixue || fixture.startsWith('dongni-multi-paper') ? 650 : startup || eiduo ? 400 : 200); count++) {
                 if (interceptionError) throw interceptionError;
+                if (captureDir) await captureFixture(runId, touch);
                 const reply = await client.send('Runtime.evaluate', { expression: "document.getElementById('result')?.textContent || ''", returnByValue: true });
                 if (reply.result?.value) {
                     const candidate = JSON.parse(Buffer.from(reply.result.value, 'base64').toString());
@@ -580,10 +633,14 @@ async function main() {
         let endpoint;
         for (let count = 0; count < 200; count++) {
             if (fs.existsSync(activePort)) {
-                const fields = fs.readFileSync(activePort, 'utf8').trim().split(/\r?\n/);
-                if (/^[1-9]\d*$/.test(fields[0]) && fields[1]?.startsWith('/devtools/browser/')) {
-                    endpoint = fields;
-                    break;
+                try {
+                    const fields = fs.readFileSync(activePort, 'utf8').trim().split(/\r?\n/);
+                    if (/^[1-9]\d*$/.test(fields[0]) && fields[1]?.startsWith('/devtools/browser/')) {
+                        endpoint = fields;
+                        break;
+                    }
+                } catch (error) {
+                    if (!['EBUSY', 'ENOENT', 'EACCES'].includes(error.code)) throw error;
                 }
             }
             await pause(100);
