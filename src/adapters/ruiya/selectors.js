@@ -72,7 +72,8 @@ const RUIYA_SELECTORS = {
     // ---------- 卷面身份 ----------
     PAPER_NO: '#span_mt_pwd',      // 密号，每生一换
     SUBJECT_LABEL: '#lblSub',
-    QUESTION_LABEL: '#lblTSub',    // 与下拉按钮「14（一评）」对应
+    QUESTION_LABEL: '#lblTSub',
+    QUESTION_SELECTION: '#lblTSub + .btn-group > button.dropdown-toggle',
 
     // ---------- 隐藏字段 ----------
     HIDDEN_STEPS_SCORE: '#hndStepsScore',
