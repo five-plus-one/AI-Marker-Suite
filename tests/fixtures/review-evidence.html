@@ -38,7 +38,7 @@ window.getChannelName=window.getBuildChannel=window.getBuildChannelLabel=()=> 'd
   const controls=[['answer-check-unreadable','unattended-answer-recovery'],['scoped-question-evidence','scoped-question-points'],['answer-review-enabled','unattended-review-limit']];
   const hidden=(toggle,field)=>byId(field).disabled && getComputedStyle(byId(byId(toggle).getAttribute('aria-controls'))).display==='none';
   assert(controls.every(([toggle,field])=>hidden(toggle,field)), '未开启核对时收起并禁用子项');
-  const groups = [...document.querySelectorAll('.settings-page[data-page="automation"] .form-section > .section-header :is(h4,.section-title)')].map(node => node.firstChild.textContent);
+  const groups = [...document.querySelectorAll('.settings-page[data-page="automation"] > .form-section > .section-header :is(h4,.section-title)')].map(node => node.firstChild.textContent);
   assert(JSON.stringify(groups) === JSON.stringify(['自动重试','作答防错核对','专项增强核对','批改节奏与防串卷安全锁']), '自动化页按用途分成四组');
   answerCard.scrollIntoView({block:'start'});
   if(window.__captureBrowserFixture) await window.__captureBrowserFixture('answer-options-closed');
