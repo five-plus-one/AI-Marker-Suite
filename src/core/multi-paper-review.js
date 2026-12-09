@@ -2,6 +2,7 @@
 function validMultiPaperScore(score, rules) {
     if (!Number.isFinite(score) || score < 0 || score > rules.maxScore) return false;
     if (rules.allowedScores) return rules.allowedScores.includes(score);
+    if (rules.allowMaxScore && score === rules.maxScore) return true;
     const steps = score / rules.step;
     return Math.abs(steps - Math.round(steps)) < 1e-7;
 }
@@ -47,13 +48,15 @@ function createMultiPaperReview({ readSnapshot, grade, submitGroup, onChange, on
     const rules = Object.freeze({
         maxScore: initial.maxScore,
         step: initial.step,
+        allowMaxScore: Boolean(initial.allowMaxScore),
         allowedScores: initial.allowedScores?.length ? Object.freeze([...initial.allowedScores]) : null
     });
     const controller = new AbortController();
     const rows = new Map();
     const queue = [];
     const slots = Math.max(1, Math.min(4, Math.trunc(concurrency) || 1));
-    const rulesKey = value => JSON.stringify([value.maxScore, value.step, value.allowedScores?.length ? value.allowedScores : null]);
+    const rulesKey = value => JSON.stringify([value.maxScore, value.step, Boolean(value.allowMaxScore),
+        value.allowedScores?.length ? value.allowedScores : null]);
     let working = 0;
     let stopped = false;
     let submitting = false;
