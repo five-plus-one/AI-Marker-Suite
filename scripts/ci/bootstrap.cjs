@@ -43,6 +43,10 @@ async function status(ctx, state) {
 async function prepare() {
   const native = C.context();
   const ctx = await resolve(native);
+  if (ctx.eventName === 'push') {
+    const target = C.targetFor(ctx);
+    if (C.trustedBranch(ctx, target)) await C.currentBranch(ctx, target, C.sha(ctx.sha));
+  }
   const root = path.resolve(process.argv[3] || '.');
   const infrastructureCommit = C.sha(execFileSync('git',['-C',root,'rev-parse','HEAD'],{encoding:'utf8'}).trim());
   C.invariant(infrastructureCommit === C.sha(ctx.infrastructureCommit || ctx.event.pull_request?.base.sha || ctx.sha), 'Checkout differs from trusted infrastructure');
