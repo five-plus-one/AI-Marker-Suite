@@ -190,8 +190,8 @@ function createSettingsPanel(options) {
                 width: 16px; height: 16px; color: #aaa; transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1);
                 flex-shrink: 0;
             }
-            .form-section.collapsed .section-arrow { transform: rotate(-90deg); }
-            .form-section.collapsed .section-body { display: none; }
+            :is(.form-section,.settings-subsection).collapsed > .section-header .section-arrow { transform: rotate(-90deg); }
+            :is(.form-section,.settings-subsection).collapsed > .section-body { display: none; }
             .section-body { padding: 0 24px 16px; }
 
             /* API 密钥警告横幅 */
@@ -1006,8 +1006,12 @@ function createSettingsPanel(options) {
                             <input type="number" id="batch-target-count" min="1" max="9999" placeholder="例如：50" style="width:100%;">
                         </div>
                         <div id="batch-status" style="font-size:12px;color:#86868b;margin-top:8px;"></div>
-                <div id="zhixue-quota-setting" class="answer-check-options" hidden>
-                    <div id="zhixue-quota-options">
+                        <div id="zhixue-quota-setting" class="settings-subsection answer-check-options" hidden>
+                            <button type="button" class="section-header" aria-expanded="true" aria-controls="zhixue-quota-options">
+                                <span class="section-title">智学网</span>
+                                <svg class="section-arrow" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                            </button>
+                            <div class="section-body" id="zhixue-quota-options">
                         <div class="checkbox-group">
                             <input type="checkbox" id="zhixue-continue-quota" aria-describedby="zhixue-continue-quota-desc">
                             <label for="zhixue-continue-quota" style="display:flex;align-items:center;min-height:44px;flex:1;">本题分配量完成后继续多阅（实验性）</label>
