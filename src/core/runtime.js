@@ -144,13 +144,55 @@ function getGradingAnswerStatus(result) {
     return status;
 }
 
-function requireGradingEvidence(result, scores = [result?.score]) {
+const GRADING_MODE_LABELS = Object.freeze({ normal: '普通模式', trial: '试改模式', unattended: '无人模式' });
+
+function applyNextGradingMode(mode, presetName, adapter, taskId) {
+    if (!Object.hasOwn(GRADING_MODE_LABELS, mode) || adapter?.requiresGradingConfirmation?.() ||
+        window.__AI_MARKER_ADAPTER__ !== adapter || PresetManager.data.active !== presetName ||
+        (taskId && taskId !== PresetManager.getTaskIdentifier?.())) return false;
+    const config = PresetManager.getCurrentConfig();
+    const previous = config.gradingMode;
+    config.gradingMode = mode;
+    let saved = false;
+    try {
+        saved = PresetManager.save() === true;
+    } catch (error) {
+        console.warn('[批改模式] 无法保存设置', error);
+    }
+    if (!saved) {
+        if (previous === undefined) delete config.gradingMode;
+        else config.gradingMode = previous;
+        showToast('模式未保存，下一份将沿用当前模式');
+        return false;
+    }
+    window.aiGradingState.gradingMode = mode;
+    const button = document.querySelector('.ai-grade-btn');
+    if (button && window.aiGradingState.isRunning && !window.aiGradingState.isPaused) {
+        button.classList.remove('trial', 'unattended');
+        if (mode !== 'normal') button.classList.add(mode);
+        button.textContent = { normal: '暂停', trial: '试改中…', unattended: '自动批改中…' }[mode];
+    }
+    return true;
+}
+
+const ANSWER_CHECK_RULES = Object.freeze(['blankPositive', 'unreadable', 'conflict']);
+
+function getAnswerChecks(config) {
+    const rules = config?.answerChecks;
+    const hasRules = rules && typeof rules === 'object' && !Array.isArray(rules);
+    return Object.fromEntries(ANSWER_CHECK_RULES.map(rule => [
+        rule, hasRules ? rules[rule] === true : config?.answerStatusCheck === true
+    ]));
+}
+
+function requireGradingEvidence(result, scores = [result?.score], config) {
+    const rules = config === undefined ? getAnswerChecks({ answerStatusCheck: true }) : getAnswerChecks(config);
     const status = getGradingAnswerStatus(result);
     const positive = scores.some(score => Number.isFinite(score) && score > 0);
     let message;
-    if (status === 'conflict') message = 'AI 对作答是否可辨认的说明相互矛盾，请核对本卷';
-    else if (status === 'unreadable') message = 'AI 无法辨认本卷作答，请核对原图后评分';
-    else if (status === 'blank' && positive) message = 'AI 将答卷识别为未作答，却给出了正分，请核对本卷后继续';
+    if (status === 'conflict' && rules.conflict) message = 'AI 对作答是否可辨认的说明相互矛盾，请核对本卷';
+    else if (status === 'unreadable' && rules.unreadable) message = 'AI 无法辨认本卷作答，请核对原图后评分';
+    else if (status === 'blank' && positive && rules.blankPositive) message = 'AI 将答卷识别为未作答，却给出了正分，请核对本卷后继续';
     if (message) {
         const error = new Error(message);
         error.code = 'GRADING_EVIDENCE_REVIEW';
@@ -160,8 +202,11 @@ function requireGradingEvidence(result, scores = [result?.score]) {
     }
 }
 
-function requireCompatibleGradingEvidence(resultA, resultB) {
-    for (const result of [resultA, resultB]) requireGradingEvidence(result, [result?.score, ...(result?.subScores || []).map(unit => unit.score)]);
+function requireCompatibleGradingEvidence(resultA, resultB, config) {
+    for (const result of [resultA, resultB]) {
+        requireGradingEvidence(result, [result?.score, ...(result?.subScores || []).map(unit => unit.score)], config);
+    }
+    if (config !== undefined && !getAnswerChecks(config).conflict) return;
     const a = getGradingAnswerStatus(resultA), b = getGradingAnswerStatus(resultB);
     if ((a === 'blank' && b !== 'blank' && b !== 'unknown') || (b === 'blank' && a !== 'blank' && a !== 'unknown') ||
         (a === 'blank' && resultB?.score > 0) || (b === 'blank' && resultA?.score > 0)) {
@@ -181,7 +226,7 @@ function getPendingReviewLimit(config) {
 }
 
 function isAnswerStatusCheckEnabled(config) {
-    return config?.answerStatusCheck === true;
+    return Object.values(getAnswerChecks(config)).some(Boolean);
 }
 
 function getUnattendedAnswerFailure(config) {
@@ -198,8 +243,61 @@ function getUnattendedRetryLimit(config) {
         ? legacy : 5;
 }
 
+function getRetryPolicy(config) {
+    const p = (config && config.retryPolicy) || {};
+    const mr = Number(p.maxRetries);
+    return {
+        retryOnEmpty: p.retryOnEmpty !== false,
+        retryOnTimeout: p.retryOnTimeout !== false,
+        maxRetries: Number.isInteger(mr) ? Math.min(Math.max(mr, 0), 5) : 3,
+        backoffBaseMs: Number(p.backoffBaseMs) > 0 ? Number(p.backoffBaseMs) : 5000
+    };
+}
+
+function gradingAnswerFailureAction(config, mode, error) {
+    if (error?.code === 'GRADING_SCORE_INVALID') return 'retry';
+    if (error?.code !== 'GRADING_EVIDENCE_REVIEW' || mode === 'trial') return 'review';
+    if (mode !== 'unattended' || error.missingScore || !isAnswerStatusCheckEnabled(config)) return 'retry';
+    const action = getUnattendedAnswerFailure(config);
+    return action === 'pause' ? 'review' : action;
+}
+
+function requireGradingAnswerResult(result, config, mode, calculated) {
+    const score = calculated ? calculated.finalScore : result?.score;
+    const units = calculated ? calculated.finalUnitScores : result?.subScores;
+    const scores = [score, ...(units || []).map(unit => unit.score)];
+    const status = getGradingAnswerStatus(result);
+    const missing = !hasUsableGradingScores(result);
+    if (missing && isAnswerReviewEnabled(config) && status === 'unreadable' && !getAnswerChecks(config).unreadable) {
+        try {
+            requireGradingEvidence(result, scores, { answerChecks: { unreadable: true } });
+        } catch (error) {
+            error.missingScore = true;
+            throw error;
+        }
+    }
+    requireGradingEvidence(result, scores, config);
+    if (missing) throw missingGradingScore();
+    if (mode === 'trial' && status === 'partial' && isAnswerStatusCheckEnabled(config)) {
+        const error = new Error('部分作答不清，请核对原卷');
+        error.code = 'GRADING_EVIDENCE_REVIEW';
+        error.answerStatus = status;
+        error.gradingResult = result;
+        throw error;
+    }
+}
+
+async function checkOriginalForBlank(confirmStatus, signal) {
+    try {
+        return (await confirmStatus()) === 'blank' && !signal.aborted;
+    } catch (error) {
+        if (!signal.aborted) console.warn('[答卷复查] 无法确认作答状态:', error);
+        return false;
+    }
+}
+
 function isUnattendedRun(context) {
-    return !!context && !context.manual && window.aiGradingState.gradingMode === 'unattended';
+    return !!context && !context.manual && (context.gradingMode || window.aiGradingState.gradingMode) === 'unattended';
 }
 
 function createUnattendedRetryBudget(context, stage, verify = checkGradingRetryTarget) {
@@ -360,52 +458,46 @@ function getScopedQuestionPlan(config) {
     return { questions, totalOnly };
 }
 
-async function requestGradingWithAnswerRecovery(context, request, recoverAnswerStatus, retryUnreadable = false) {
-    const unattended = isUnattendedRun(context);
-    const policy = unattended ? getUnattendedAnswerFailure(context.configuration) : 'pause';
-    const configuredPolicy = context.configuration.retryPolicy?.unattendedAnswerFailure;
-    const checkEvidence = isAnswerStatusCheckEnabled(context.configuration)
-        || (unattended && (configuredPolicy === 'recover' || configuredPolicy === 'retry'));
-    const budget = unattended ? createUnattendedRetryBudget(context, 'score') : null;
+async function requestGradingWithAnswerRecovery(context, request, recoverAnswerStatus) {
+    const config = context.configuration;
+    const mode = context.adapter?.requiresGradingConfirmation?.() ? 'trial' :
+        (context.gradingMode || window.aiGradingState.gradingMode);
+    const budget = isUnattendedRun(context) ? createUnattendedRetryBudget(context, 'score') : null;
+    const policy = getRetryPolicy(config);
+    let remaining = policy.maxRetries;
+    let checkedOriginal = false;
     for (;;) {
         requireCurrentGradingContext(context);
         try {
             const result = await request(budget);
             requireCurrentGradingContext(context);
-            if (checkEvidence || (retryUnreadable && getGradingAnswerStatus(result) === 'unreadable')) {
-                requireGradingEvidence(result, [result?.score, ...(result?.subScores || []).map(unit => unit.score)]);
+            requireGradingAnswerResult(result, config, mode);
+            if (isAnswerStatusCheckEnabled(config)) {
+                const calculated = calculateGradingResult(result, config.scoring, config.scoring.maxScore);
+                requireGradingAnswerResult(result, config, mode, calculated);
             }
-            if (unattended && !hasUsableGradingScores(result)) throw missingGradingScore();
             return result;
         } catch (error) {
             requireCurrentGradingContext(context);
-            if (!budget?.remaining) throw error;
-            if (error.code === 'GRADING_SCORE_INVALID') {
-                if (await budget.retry(undefined, error.code)) continue;
-                throw error;
-            }
-            if (policy === 'pause' || error.code !== 'GRADING_EVIDENCE_REVIEW') throw error;
-            if (policy === 'retry') {
-                if (await budget.retry(undefined, error.code)) continue;
-                throw error;
-            }
-            let status;
-            if (recoverAnswerStatus) {
+            const action = gradingAnswerFailureAction(config, mode, error);
+            if (action === 'review' || (budget ? !budget.remaining : !remaining)) throw error;
+            if (action === 'recover' && recoverAnswerStatus && !checkedOriginal) {
+                checkedOriginal = true;
                 await verifyGradingContext(context);
                 requireGradingContextTarget(context);
-                try {
-                    status = await recoverAnswerStatus();
-                } catch (recoveryError) {
-                    console.warn('[答卷复查] 无法确认作答状态:', recoveryError);
-                }
+                const blank = await checkOriginalForBlank(recoverAnswerStatus, context.controller.signal);
                 requireCurrentGradingContext(context);
                 await verifyGradingContext(context);
                 requireGradingContextTarget(context);
-                if (status === 'blank') return makeBlankGradingResult(context.configuration);
+                if (blank) return makeBlankGradingResult(config);
             }
-            if (status !== 'written' && status !== undefined && status !== 'unknown'
-                && !(retryUnreadable && error.answerStatus === 'unreadable')) throw error;
-            if (!await budget.retry(undefined, error.code)) throw error;
+            if (budget) {
+                if (!await budget.retry(undefined, error.code)) throw error;
+            } else {
+                const attempt = policy.maxRetries - --remaining;
+                await abortableGradingDelay(policy.backoffBaseMs * attempt, context.controller.signal);
+                await checkGradingRetryTarget(context);
+            }
         }
     }
 }
@@ -413,7 +505,7 @@ async function requestGradingWithAnswerRecovery(context, request, recoverAnswerS
 async function requestGradingWithRecognitionRetry(context, request, recoverAnswerStatus) {
     const enabled = isAnswerReviewEnabled(context.configuration);
     try {
-        return await requestGradingWithAnswerRecovery(context, request, recoverAnswerStatus, enabled);
+        return await requestGradingWithAnswerRecovery(context, request, recoverAnswerStatus);
     } catch (error) {
         requireCurrentGradingContext(context);
         if (error.code === 'GRADING_EVIDENCE_REVIEW' && error.answerStatus === 'unreadable') {
@@ -445,7 +537,7 @@ function createGradingContext(manual = false) {
         state.questionGuardSession = { adapter, presetName: PresetManager.data.active, snapshot: observedQuestion };
     }
     const context = {
-        controller: new AbortController(), adapter, manual, configuration,
+        controller: new AbortController(), adapter, manual, configuration, gradingMode: state.gradingMode,
         questionGuardEnabled, questionBaseline,
         taskId: readGradingTaskIdentifier(), presetName: PresetManager.data.active,
         pageUrl: (window.location?.pathname || '') + (window.location?.hash || ''),

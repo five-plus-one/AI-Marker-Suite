@@ -719,7 +719,8 @@ function stopAutoGrading() {
     window.aiGradingState.gradingTaskId = null;
     window.aiGradingState.isRunning = false;
     window.aiGradingState.isPaused = false;
-    window.aiGradingState.gradingMode = 'normal';
+    window.aiGradingState.gradingMode = window.__AI_MARKER_ADAPTER__?.requiresGradingConfirmation?.()
+        ? 'trial' : PresetManager.getCurrentConfig()?.gradingMode || 'normal';
     window.aiGradingState.errorRetryCount = 0;
     window.aiGradingState.outputLimitPolicy = null;
     if (window.aiGradingState.abortController) window.aiGradingState.abortController.abort();

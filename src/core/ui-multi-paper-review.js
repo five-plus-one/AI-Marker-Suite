@@ -308,23 +308,55 @@ async function openMultiPaperReview(adapter) {
     let source = JSON.stringify(preset);
     const configMatches = () => source === JSON.stringify(PresetManager.getCurrentConfig()) &&
         presetName === PresetManager.data.active && sourceWorkflow === workflow() && !window.aiGradingState.hasUnsavedChanges;
-    const mode = adapter.requiresGradingConfirmation?.() ? 'trial' :
+    const forcedTrial = adapter.requiresGradingConfirmation?.();
+    let mode = forcedTrial ? 'trial' :
         (MULTI_PAPER_MODES[preset.gradingMode] ? preset.gradingMode : 'normal');
+    let pendingMode, committedMode;
     const taskIdentifier = PresetManager.getTaskIdentifier();
+    window.aiGradingState.gradingMode = mode;
     const receipts = createMultiPaperReceipts(ready.taskKey, window.sessionStorage);
     const excluded = new Set();
-    const retries = new Map();
+    const retryPolicy = getRetryPolicy(config);
+    const pendingReviewIds = new Map();
+    let pendingReviewWrites = Promise.resolve();
     let marker, dialog, mountedOverview, mountedRow, poll, activeKey, pendingFocusKey, nextFocusId;
     let hidden = false, minimized = false, correcting = false, disposed = false, submitting = false;
     let finished = false;
     let notice = startError || '';
-    let countdownEnd = null, countdownSeconds = 0, nextBatchWait;
+    let countdownEnd = null, countdownSeconds = 0, nextBatchWait, restCount = 0, resting = false;
     const quota = () => {
         const progress = window.aiGradingState.batchProgress;
         return progress.enabled && !progress.limitExempt && progress.targetCount > 0 ?
             Math.max(0, progress.targetCount - progress.currentCount) : Infinity;
     };
     const read = () => configMatches() && pageUrl === window.location.href ? adapter.readMultiPaperSnapshot() : null;
+
+    function preservePendingReview(row) {
+        const result = row.result;
+        if (!isAnswerReviewEnabled(config) || result?.answerStatus !== 'unreadable' || !result.images?.length) return;
+        const isCurrent = () => {
+            const current = review.view().rows.find(paper => paper.key === row.key);
+            return !disposed && current?.status === 'review' && current.result === result &&
+                read()?.papers.some(paper => paper.key === row.key && paper.revision === row.revision);
+        };
+        const validate = () => {
+            if (!isCurrent()) throw new Error('答卷状态已变更');
+        };
+        pendingReviewWrites = pendingReviewWrites.then(async () => {
+            if (!isCurrent()) return;
+            const context = { adapter, taskId: taskIdentifier, paperId: row.key, pageUrl, presetName,
+                configuration: config, gradingMode: mode, base64DataArray: result.images, imageUrls: row.imageUrls };
+            const id = await HistoryManager.savePendingReview(context,
+                { score: result.aiScore, comment: result.comment, studentAnswer: result.studentAnswer, _sections: result.scoringDetails },
+                validate, validate);
+            pendingReviewIds.set(row.key, id);
+        }).catch(error => {
+            if (!isCurrent()) return;
+            console.warn('[待复核] 同屏答卷保存失败:', error);
+            row.message = '待复核记录暂未保存，请在此核对原卷';
+            render(review.view());
+        });
+    }
 
     async function saveHistory(rows) {
         let failed = false;
@@ -341,22 +373,73 @@ async function openMultiPaperReview(adapter) {
                 aiScore: answer.aiScore ?? row.score, aiComment: answer.comment || answer.basis || '',
                 finalScore: row.score, subScores: multiPaperSubScores(row, units),
                 isCorrected: answer.correction?.isCorrected || false, correctionReason: answer.correction?.correctionReason || '',
-                dualEval: answer.dualEval || null, isBlankCard: !!answer.blank
+                dualEval: answer.dualEval || null, isBlankCard: !!answer.blank,
+                durationMs: row.startedAt && config.humanPacing?.recordDuration !== false ? Date.now() - row.startedAt : null,
+                pacingDelayMs: row.pacingDelayMs || 0
             });
             if (answer.blank) window.aiGradingState.blankDetection.blankCount++;
             if (!saved) failed = true;
+            const pendingId = pendingReviewIds.get(row.key);
+            if (pendingId && saved) {
+                try {
+                    HistoryManager.markReviewed(pendingId);
+                    pendingReviewIds.delete(row.key);
+                } catch (error) {
+                    console.warn('[待复核] 未能更新已提交答卷的复核状态:', error);
+                }
+            }
             added++;
         }
-        if (added) updateBatchProgress(added);
+        if (added) {
+            updateBatchProgress(added);
+            if (mode !== 'trial') restCount += added;
+        }
         if (failed) {
             notice = '分数已提交，评阅历史暂未保存';
             throw new Error(notice);
         }
     }
 
-    const grade = createMultiPaperGrader(adapter, config);
+    let grade = createMultiPaperGrader(adapter, config, mode);
+    const reviewRetryPolicy = nextMode => ({
+        unattended: nextMode === 'unattended',
+        retryLimit: nextMode === 'unattended' ? getUnattendedRetryLimit(config) : retryPolicy.maxRetries
+    });
+
+    function commitNextMode(state) {
+        if (!pendingMode || !state.rows.length || state.rows.some(row => row.status !== 'saved')) return;
+        const nextMode = pendingMode;
+        pendingMode = null;
+        if (applyNextGradingMode(nextMode, presetName, adapter, taskIdentifier)) {
+            source = JSON.stringify(PresetManager.getCurrentConfig());
+            committedMode = nextMode;
+        }
+        closeDialog();
+    }
+
+    function prepareNextBatch() {
+        if (resting) return false;
+        if (restCount && config.humanPacing?.enabled && config.humanPacing.rest?.enabled) {
+            resting = true;
+            const count = restCount;
+            restCount = 0;
+            void pacingRestIfNeeded(count, () => !disposed && !hidden && !review.view().paused)
+                .catch(error => console.warn('[批改节奏] 休息已结束', error))
+                .finally(() => { resting = false; });
+            return false;
+        }
+        if (!committedMode) return true;
+        mode = committedMode;
+        committedMode = null;
+        grade = createMultiPaperGrader(adapter, config, mode);
+        review.setRetryPolicy(reviewRetryPolicy(mode));
+        closeDialog();
+    }
     const review = createMultiPaperReview({
-        readSnapshot: read, grade, receipts, onSaved: saveHistory, startPaused: !!startError,
+        readSnapshot: read, grade: (...args) => grade(...args), receipts,
+        onSaved: saveHistory, onReview: preservePendingReview, startPaused: !!startError,
+        ...reviewRetryPolicy(mode),
+        retryDelay: Math.min(1000, retryPolicy.backoffBaseMs),
         submitGroup: group => adapter.submitMultiPaperGroup(group),
         onError(error) { console.warn('[阅卷] 同屏批改异常', error); },
         onChange: render
@@ -443,6 +526,9 @@ async function openMultiPaperReview(adapter) {
         const keys = selectedRows(state).map(row => row.key);
         if (!keys.length) return;
         const plan = review.prepareConfirmation(keys);
+        const pacingDelayMs = config.humanPacing?.enabled && countdownEnd !== null
+            ? Math.min(countdownSeconds * 1000, Math.max(0, Date.now() - countdownEnd + countdownSeconds * 1000))
+            : 0;
         cancelCountdown();
         if (!plan) {
             notice = read()?.startError || '请核对当前答卷和评分板后继续';
@@ -452,8 +538,9 @@ async function openMultiPaperReview(adapter) {
         submitting = true;
         marker = focusMultiPaperCard(null, marker);
         try {
-            const status = await review.submit(plan);
+            const status = await review.submit(plan, pacingDelayMs);
             if (disposed) return;
+            commitNextMode(review.view());
             if (status === 'unknown') {
                 notice = '部分提交结果待确认。请先查看懂你的“阅卷历史”，再确认对应答卷的结果。';
                 if (adapter.id !== 'dongni') notice = '部分提交结果待确认。请先查看阅卷平台的提交记录。';
@@ -491,6 +578,7 @@ async function openMultiPaperReview(adapter) {
         if (await review.reconcile(row.key, saved)) {
             activeKey = null;
             notice = saved ? '已登记原站的提交结果' : '可重新核对和提交这份答卷';
+            if (saved) commitNextMode(review.view());
         } else notice = '请打开对应答卷后再确认';
         render(review.view());
     }
@@ -498,7 +586,6 @@ async function openMultiPaperReview(adapter) {
     function retry(row, skipBlank = false) {
         if (submitting) return;
         cancelCountdown();
-        retries.delete(row.key);
         if (!review.retry(row.key, { skipBlank })) {
             notice = '请核对原卷后再重试';
             render(review.view());
@@ -565,6 +652,11 @@ async function openMultiPaperReview(adapter) {
         const modeBadge = document.createElement('small');
         modeBadge.textContent = MULTI_PAPER_MODES[mode];
         heading.append(modeBadge);
+        if (!forcedTrial && !review.view().rows.every(paper => paper.status === 'saved')) {
+            mountNextGradingMode(node, mode, 'batch', () => pendingMode, nextMode => {
+                if (!submitting && !review.view().submitting) pendingMode = nextMode;
+            });
+        }
         const windowControls = node.querySelector('.asd-window-controls');
         const settings = multiPaperButton('asd-batch-settings', '', () => {
             openSettingsPanel();
@@ -794,6 +886,7 @@ async function openMultiPaperReview(adapter) {
             review.refresh();
             if (!hidden && !state.paused && !state.needsVerification && state.rows.length &&
                 state.rows.every(row => row.status === 'saved')) {
+                commitNextMode(state);
                 if (adapter.isGradingTaskComplete?.()) {
                     finished = true;
                     notice = '本题已完成';
@@ -802,20 +895,7 @@ async function openMultiPaperReview(adapter) {
                     nextBatchWait ??= Date.now();
                     const delayed = Date.now() - nextBatchWait >= 8000;
                     notice = delayed ? '下一屏答卷还在加载，可以查看原站进度' : '正在加载下一屏答卷';
-                    if (review.nextBatch(quota())) { notice = ''; nextBatchWait = undefined; }
-                }
-            }
-            if (mode === 'unattended' && !hidden && !state.paused && !finished) {
-                const allowReviewRetry = getUnattendedAnswerFailure(config) === 'retry';
-                for (const row of state.rows) {
-                    if (row.status !== 'failed' && !(allowReviewRetry && row.status === 'review')) continue;
-                    const attempts = retries.get(row.key) || { count: 0, at: Date.now() + 600 };
-                    if (attempts.count >= getUnattendedRetryLimit(config)) continue;
-                    if (Date.now() >= attempts.at && review.retry(row.key)) {
-                        attempts.count++;
-                        attempts.at = Date.now() + 900;
-                    }
-                    retries.set(row.key, attempts);
+                    if (review.nextBatch(quota(), prepareNextBatch)) { notice = ''; nextBatchWait = undefined; }
                 }
             }
         }

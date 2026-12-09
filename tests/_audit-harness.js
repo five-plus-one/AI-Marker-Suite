@@ -17,6 +17,8 @@ function env() {
             style: { setProperty() {}, removeProperty() {} }, classList: { add() {}, remove() {}, toggle() {} },
             listeners: {}, setAttribute() {}, getAttribute() { return null; },
             appendChild(n) { n.parentNode = this; if (n.id) ids.set(n.id, n); },
+            append(...nodes) { for (const child of nodes) this.appendChild(child); },
+            before(n) { this.beforeNode = n; },
             remove() { this.removed = true; ids.delete(this.id); this.parentNode = null; },
             querySelector(s) { if (!children.has(s)) children.set(s, node()); return children.get(s); },
             querySelectorAll() { return []; },

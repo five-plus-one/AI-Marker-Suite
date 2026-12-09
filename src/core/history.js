@@ -313,8 +313,8 @@ const HistoryManager = {
         return new Set(this._readReviewRecords().filter(r => r.reviewStatus === 'pending').map(r => r.id)).size;
     },
 
-    async savePendingReview(context, result) {
-        requireCurrentGradingContext(context);
+    async savePendingReview(context, result, validate = requireCurrentGradingContext, validateTarget = requireGradingContextTarget) {
+        validate(context);
         const images = context.base64DataArray.slice();
         if (!images.length || images.some(image => typeof image !== 'string' || !image.trim())) throw new Error('待复核答卷图片未保存，请核对本卷');
         const prefix = JSON.stringify([location.origin, context.adapter?.id || '', context.taskId]);
@@ -325,7 +325,7 @@ const HistoryManager = {
             for (const record of records.filter(r => r.reviewOrigin === location.origin && r.taskIdentifier === context.taskId && r.reviewStatus === 'pending'
                 && (!context.paperId || r.paperId === context.paperId))) {
                 const saved = await ImageStore.get(record.id);
-                requireCurrentGradingContext(context);
+                validate(context);
                 if (JSON.stringify(saved) === JSON.stringify(images)) { existing = record; break; }
             }
         }
@@ -340,7 +340,7 @@ const HistoryManager = {
         if (bytes > 8 * 1024 * 1024 || (await ImageStore.getSize()).totalBytes + bytes > 50 * 1024 * 1024) {
             throw new Error('答卷图片缓存空间不足，请先导出并清理已复核记录');
         }
-        requireCurrentGradingContext(context);
+        validate(context);
         try {
             await ImageStore.save(id, images);
             if (JSON.stringify(await ImageStore.get(id)) !== JSON.stringify(images)) throw new Error('image readback mismatch');
@@ -348,8 +348,8 @@ const HistoryManager = {
             console.error('[待复核] 保存答卷图片失败:', error);
             throw new Error('待复核答卷图片尚未保存，请恢复后继续批改');
         }
-        requireCurrentGradingContext(context);
-        requireGradingContextTarget(context);
+        validate(context);
+        validateTarget(context);
         records = this._readReviewRecords();
         checkCapacity(records);
         const record = {
@@ -362,7 +362,7 @@ const HistoryManager = {
             reviewKey: context.paperId ? prefix + ':' + context.paperId : existing?.reviewKey || prefix + ':' + id,
             reviewOrigin: location.origin, paperId: context.paperId, platformName: context.adapter?.name || '',
             taskIdentifier: context.taskId, pageUrl: context.pageUrl, presetName: context.presetName,
-            gradingMode: window.aiGradingState.gradingMode, outputMode: getGradingOutputMode(context.configuration), scriptVersion: SCRIPT_CONFIG.VERSION,
+            gradingMode: context.gradingMode || window.aiGradingState.gradingMode, outputMode: getGradingOutputMode(context.configuration), scriptVersion: SCRIPT_CONFIG.VERSION,
             imageUrls: context.imageUrls.slice(),
             configurationSnapshot: JSON.parse(JSON.stringify({ question: context.configuration.question, answer: context.configuration.answer,
                 rubric: context.configuration.rubric, scoring: context.configuration.scoring, outputMode: context.configuration.outputMode }))

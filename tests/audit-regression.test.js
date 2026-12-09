@@ -13,6 +13,52 @@ function flow() {
     return e;
 }
 
+test('评分弹窗六种模式切换均从已确认提交的下一份生效', async () => {
+    for (const mode of ['normal', 'trial', 'unattended']) {
+        for (const next of ['normal', 'trial', 'unattended'].filter(value => value !== mode)) {
+            const e = flow();
+            let persisted = mode;
+            e.state.gradingMode = e.cfg.gradingMode = mode;
+            e.sb.PresetManager.save = () => { persisted = e.cfg.gradingMode; return true; };
+            e.adapter.submitGrade = async () => {
+                assert.equal(e.state.gradingMode, mode);
+                assert.equal(persisted, mode);
+                e.calls.submit.push('A');
+                return true;
+            };
+            e.adapter.waitForNextPaper = async () => {
+                assert.equal(e.state.gradingMode, next);
+                assert.equal(persisted, next);
+                return true;
+            };
+            const dialog = e.sb.showAutoSubmitDialog(8, 'test', null);
+            const control = dialog.querySelector('.asd-window-controls').beforeNode;
+            assert.ok(control, '显示下一份模式选择');
+            vm.runInContext('window.aiGradingState.activeRun.nextGradingMode = ' + JSON.stringify(next), e.sb);
+            assert.equal(e.calls.submit.length, 0);
+            await dialog.confirmSubmit();
+            assert.equal(e.calls.submit.length, 1);
+            assert.equal(e.calls.history[0].gradingMode, mode);
+            assert.equal(persisted, next);
+        }
+    }
+});
+
+test('取消、未知回执或保存失败时沿用当前模式', async () => {
+    for (const failure of ['cancel', 'unknown', 'settings']) {
+        const e = flow();
+        e.state.gradingMode = e.cfg.gradingMode = 'trial';
+        e.sb.PresetManager.save = () => failure !== 'settings' && assert.fail('本卷未确认提交，不该保存设置');
+        e.adapter.submitGrade = async () => failure === 'settings';
+        const dialog = e.sb.showAutoSubmitDialog(8, 'test', null);
+        vm.runInContext("window.aiGradingState.activeRun.nextGradingMode = 'unattended'", e.sb);
+        if (failure === 'cancel') dialog.querySelector('#cancel-submit-btn').listeners.click();
+        await dialog.confirmSubmit();
+        assert.equal(e.state.gradingMode, 'trial', failure);
+        assert.equal(e.cfg.gradingMode, 'trial', failure);
+    }
+});
+
 test('暂停、停止和替换弹窗使原倒计时失效', async () => {
     for (const action of ['pause', 'stop', 'replace']) {
         const e = flow();

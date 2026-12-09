@@ -9,6 +9,37 @@ function saveQuestionOnboardingPreference(disabled) {
 
 let settingsViewportCleanup, settingsActionToolbar;
 
+const ANSWER_CHECK_SETTING_IDS = {
+    blankPositive: 'answer-check-blank-positive',
+    unreadable: 'answer-check-unreadable',
+    conflict: 'answer-check-conflict'
+};
+
+function readAnswerCheckSettings(root) {
+    return Object.fromEntries(Object.entries(ANSWER_CHECK_SETTING_IDS).map(([rule, id]) =>
+        [rule, root.querySelector('#' + id)?.checked === true]));
+}
+
+function refreshAnswerCheckOptions(root) {
+    const anyAnswerChecks = Object.values(readAnswerCheckSettings(root)).some(Boolean);
+    const legacy = root.querySelector('#answer-status-check');
+    if (legacy) legacy.checked = anyAnswerChecks;
+    const pacing = root.querySelector('#human-pacing-enabled')?.checked === true;
+    for (const [target, visible] of [
+        ['answer-status-options', anyAnswerChecks],
+        ['scoped-question-options', root.querySelector('#scoped-question-evidence')?.checked],
+        ['answer-review-options', root.querySelector('#answer-review-enabled')?.checked],
+        ['human-pacing-delay-options', pacing],
+        ['human-pacing-rest-area', pacing],
+        ['human-pacing-rest-options', pacing && root.querySelector('#human-pacing-rest-enabled')?.checked]
+    ]) {
+        const options = root.querySelector('#' + target);
+        if (!options) continue;
+        options.hidden = !visible;
+        options.querySelectorAll('input, select, textarea').forEach(field => { field.disabled = !visible; });
+    }
+}
+
 // ========== 创建配置面板（侧边栏） ==========
 function createSettingsPanel(options) {
     if (document.getElementById('ai-grading-settings')) return;
@@ -159,8 +190,8 @@ function createSettingsPanel(options) {
                 width: 16px; height: 16px; color: #aaa; transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1);
                 flex-shrink: 0;
             }
-            .form-section.collapsed .section-arrow { transform: rotate(-90deg); }
-            .form-section.collapsed .section-body { display: none; }
+            :is(.form-section,.settings-subsection).collapsed > .section-header .section-arrow { transform: rotate(-90deg); }
+            :is(.form-section,.settings-subsection).collapsed > .section-body { display: none; }
             .section-body { padding: 0 24px 16px; }
 
             /* API 密钥警告横幅 */
@@ -280,6 +311,8 @@ function createSettingsPanel(options) {
             .mode-segmented input[value="trial"]:checked + label { background: #7c3aed; }
             .mode-segmented input[value="unattended"]:checked + label { background: #D93025; }
             .mode-desc { font-size: 12px; color: #86868b; line-height: 1.5; margin-top: 8px; min-height: 32px; }
+            #ai-grading-settings .answer-check-options { margin: 8px 0 0 12px; padding-inline-start: 12px; border-inline-start: 1px solid #dce3ed; }
+            #ai-grading-settings .answer-check-options[hidden] { display: none !important; }
             .mode-desc.trial-desc { color: #7c3aed; }
             .mode-desc.unattended-desc { color: #D93025; }
 
@@ -841,18 +874,7 @@ function createSettingsPanel(options) {
                     </div>
                 </div>
 
-                <div class="form-section">
-                    <div class="section-header"><h4>输出模式</h4><svg class="section-arrow" viewBox="0 0 16 16" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
-                    <div class="section-body">
-                        <div class="mode-segmented">
-                            <input type="radio" name="output-mode" value="detailed" id="output-mode-detailed">
-                            <label for="output-mode-detailed">详细（默认）</label>
-                            <input type="radio" name="output-mode" value="score-only" id="output-mode-score-only">
-                            <label for="output-mode-score-only">精简（仅分数）<span style="color:#E67E22;font-size:10px;font-weight:600;">实验性</span></label>
-                        </div>
-                        <div class="mode-desc" id="output-mode-desc">输出答案复述、评分依据、分数计算与评语，可解释性强。</div>
-                    </div>
-                </div>
+
 
                 <div class="form-section">
                     <div class="section-header"><h4>配置引导</h4></div>
@@ -866,57 +888,66 @@ function createSettingsPanel(options) {
                 <div class="form-section">
                     <div class="section-header"><h4>自动重试</h4><svg class="section-arrow" viewBox="0 0 16 16" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
                     <div class="section-body">
-                        <div class="form-group"><label>其他模式的请求重试次数</label>
-                            <input type="number" id="retry-max-retries" min="0" max="5" step="1" value="3"></div>
-                        <div class="checkbox-group"><input type="checkbox" id="retry-on-timeout" checked><label for="retry-on-timeout">超时时也重试</label></div>
-                        <div class="checkbox-group" style="margin-top:12px;"><input type="checkbox" id="answer-status-check"><label for="answer-status-check">作答状态核对 <span style="color:#E67E22;font-size:11px;">实验性</span></label></div>
-                        <div class="mode-desc">模型报告无法辨认、作答判断互相矛盾，或给空白卷正分时，要求核对。</div>
-                        <div class="form-group" style="margin-top:12px;">
-                            <label for="unattended-answer-recovery">无人模式遇到需核对的答卷</label>
-                            <select id="unattended-answer-recovery">
-                                <option value="pause">暂停，人工核对</option>
-                                <option value="recover" selected>复查原卷后重评（实验性）</option>
-                                <option value="retry">直接重试评分（实验性）</option>
-                            </select>
-                        </div>
+                        <div class="form-group"><label for="retry-max-retries">普通/试改模式请求重试次数</label>
+                            <input type="number" id="retry-max-retries" min="0" max="5" step="1" value="3"><div class="mode-desc">网络波动、服务繁忙或没有收到评分时，按此次数重试。</div></div>
                         <div class="form-group">
                             <label for="unattended-retries">无人模式每步最多重试次数</label>
                             <input type="number" id="unattended-retries" min="0" max="5" step="1" value="5">
+                            <div class="mode-desc">拉取答卷、取得评分、复查和填分分别按此次数重试。</div>
                         </div>
-                        <div class="mode-desc">复查确认空白后按 0 分继续，发现作答时重评。直接重试会重新评分。无法确认原卷或重试用尽时，请人工核对。</div>
-                        <div class="checkbox-group" style="margin-top:12px;"><input type="checkbox" id="reference-image-evidence-check"><label for="reference-image-evidence-check">配图作答核对 <span style="color:#E67E22;font-size:11px;">实验性</span></label></div>
-                        <div class="mode-desc">有参考配图时先单独识别学生作答，再核对评分引用。此选项会增加一次识别请求。</div>
-                        <div class="checkbox-group" style="margin-top:12px;"><input type="checkbox" id="scoped-question-evidence"><label for="scoped-question-evidence">分小问作答核对 <span style="color:#E67E22;font-size:11px;">实验性</span></label></div>
-                        <div class="mode-desc">先识别每个小问的作答，再逐问给分。平台有多个分数框时使用平台题号和满分。平台只有总分框时，在下方每行填写一个「题号=满分」。</div>
-                        <div class="form-group">
-                            <label for="scoped-question-points">总分题的小问与满分</label>
-                            <textarea id="scoped-question-points" rows="3" placeholder="（1）=4&#10;（2）=6&#10;（3）=7" disabled></textarea>
+                        <div class="checkbox-group"><input type="checkbox" id="retry-on-timeout" aria-describedby="retry-timeout-charge-note" checked><label for="retry-on-timeout">超时时也重试</label></div>
+                        <div id="retry-timeout-charge-note" class="mode-desc">超时后服务端可能仍在生成。重试可能产生重复计费，可关闭此项。</div>
+                    </div>
+                </div>
+                <div class="form-section">
+                    <div class="section-header"><h4>作答防错核对<span style="color:#E67E22;font-size:10px;font-weight:600;">实验性</span></h4><svg class="section-arrow" viewBox="0 0 16 16" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+                    <div class="section-body">
+                        <input type="checkbox" id="answer-status-check" hidden>
+                        <div id="answer-status-check-help" class="mode-desc">未选择规则时，按模型给出的有效分数继续。作答部分不清时，普通和无人模式保留可确认的得分。</div>
+                        <div class="checkbox-group"><input type="checkbox" id="answer-check-blank-positive" aria-controls="answer-status-options"><label for="answer-check-blank-positive">空白卷却给了正分时核对</label></div>
+                        <div class="checkbox-group"><input type="checkbox" id="answer-check-unreadable" aria-controls="answer-status-options"><label for="answer-check-unreadable">整卷无法辨认时核对</label></div>
+                        <div class="checkbox-group"><input type="checkbox" id="answer-check-conflict" aria-controls="answer-status-options"><label for="answer-check-conflict">识别内容与作答状态矛盾时核对</label></div>
+                        <div id="answer-status-options" class="answer-check-options" hidden>
+                            <div class="mode-desc">普通模式先重试，仍需核对时请教师处理。试改模式会在本卷提示核对。</div>
+                            <div class="form-group">
+                                <label for="unattended-answer-recovery">无人模式遇到需核对的答卷</label>
+                                <select id="unattended-answer-recovery" aria-describedby="unattended-answer-recovery-help" disabled>
+                                    <option value="pause">暂停并交给教师核对</option>
+                                    <option value="recover" selected>先复查原卷，空白判 0 分，有作答则重评</option>
+                                    <option value="retry">直接重新评分</option>
+                                </select>
+                            </div>
+                            <div id="unattended-answer-recovery-help" class="mode-desc">选择复查或重评后，将按无人模式的次数上限自动重试。仍无法确认时，请核对原卷。</div>
                         </div>
-                        <div class="checkbox-group" style="margin-top:12px;"><input type="checkbox" id="answer-review-enabled"><label for="answer-review-enabled">保存无法辨认答卷供复核 <span style="color:#E67E22;font-size:11px;">实验性</span></label></div>
+                        <div class="checkbox-group" style="margin-top:12px;"><input type="checkbox" id="answer-review-enabled" aria-controls="answer-review-options"><label for="answer-review-enabled">将无法辨认答卷的原图保存到评阅历史待复核</label></div>
                         <div class="mode-desc">默认关闭。开启后，需要人工核对无法辨认的答卷时，将原图和评分方案保存到评阅历史。</div>
-                        <div class="form-group" style="margin-top:12px;"><label for="unattended-review-limit">允许待复核数量</label>
-                            <input type="number" id="unattended-review-limit" min="1" max="50" step="1" value="5" disabled></div>
-                        <div class="mode-desc">达到允许数量后，仍可批改可评分的答卷。遇到需要新增待复核记录的答卷时，请先完成已有复核。原图保留到完成复核，缓存空间不足时会提示处理。</div>
-                        <div class="mode-desc" style="font-size:11px;color:#86868b;margin-top:6px;">注意：超时后服务端可能仍在生成，重试会产生重复计费。若不希望重复扣费可取消勾选。</div>
+                        <div id="answer-review-options" class="answer-check-options" hidden>
+                            <div class="form-group"><label for="unattended-review-limit">待复核记录上限</label>
+                                <input type="number" id="unattended-review-limit" min="1" max="50" step="1" value="5" disabled></div>
+                            <div class="mode-desc">达到上限后，仍可继续批改可评分的答卷。</div>
+                        </div>
                     </div>
                 </div>
 
-                <div id="zhixue-quota-setting" class="form-section" hidden>
-                    <button type="button" class="section-header" aria-expanded="true" aria-controls="zhixue-quota-options">
-                        <span class="section-title">智学网</span>
-                        <svg class="section-arrow" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                    </button>
-                    <div class="section-body" id="zhixue-quota-options">
-                        <div class="checkbox-group">
-                            <input type="checkbox" id="zhixue-continue-quota" aria-describedby="zhixue-continue-quota-desc">
-                            <label for="zhixue-continue-quota" style="display:flex;align-items:center;min-height:44px;flex:1;">本题分配量完成后继续多阅（实验性）</label>
+                <div id="special-answer-checks" class="form-section collapsed">
+                    <button type="button" class="section-header" aria-expanded="false" aria-controls="special-answer-check-options"><span class="section-title">专项增强核对<span style="color:#E67E22;font-size:10px;font-weight:600;">实验性</span></span><svg class="section-arrow" viewBox="0 0 16 16" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+                    <div class="section-body" id="special-answer-check-options">
+                        <div class="checkbox-group" style="margin-top:12px;"><input type="checkbox" id="reference-image-evidence-check"><label for="reference-image-evidence-check">含参考配图题目先独立识图再评分</label></div>
+                        <div class="mode-desc">每份多一次识图请求，适合几何、电路和图表题。</div>
+                        <div class="checkbox-group" style="margin-top:12px;"><input type="checkbox" id="scoped-question-evidence" aria-controls="scoped-question-options"><label for="scoped-question-evidence">总分题按小问逐项核对</label></div>
+                        <div class="mode-desc">先识别每个小问的作答，再逐问给分。平台有多个分数框时，自动使用平台题号和满分。</div>
+                        <div id="scoped-question-options" class="answer-check-options" hidden>
+                            <div class="form-group">
+                                <label for="scoped-question-points">小问与满分清单</label>
+                                <textarea id="scoped-question-points" rows="3" placeholder="（1）=4&#10;（2）=6&#10;（3）=7" disabled></textarea>
+                            </div>
+                            <div class="mode-desc">平台只有总分框时，每行填写一个「题号=满分」。</div>
                         </div>
-                        <div id="zhixue-continue-quota-desc" class="mode-desc">适用于智学网考试阅卷的无人批改，默认关闭。开启后，平台允许多阅时会继续领取本题答卷，达到批阅目标或需要换题时停止。</div>
                     </div>
                 </div>
 
                 <div class="form-section">
-                    <div class="section-header"><h4>答卷校验<span style="color:#E67E22;font-size:10px;font-weight:600;">实验性</span></h4><svg class="section-arrow" viewBox="0 0 16 16" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+                    <div class="section-header"><h4>批改节奏与防串卷安全锁</h4><svg class="section-arrow" viewBox="0 0 16 16" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
                     <div class="section-body">
                         <div class="checkbox-group"><input type="checkbox" id="paper-guard-enabled" checked><label for="paper-guard-enabled">填分前校验答卷一致性</label></div>
                         <div class="mode-desc" style="font-size:11px;color:#86868b;margin-top:6px;">
@@ -925,17 +956,11 @@ function createSettingsPanel(options) {
                         </div>
                         <div class="checkbox-group" style="margin-top:12px;"><input type="checkbox" id="question-guard-enabled"><label for="question-guard-enabled" style="display:flex;align-items:center;min-height:44px;flex:1;">题号变化时暂停批改（实验性）</label></div>
                         <div class="mode-desc" id="question-guard-help" style="font-size:12px;margin-top:6px;">开启后核对页面题号与小题满分，换题时暂停，请先核对评分方案再继续。默认关闭。</div>
-                    </div>
-                </div>
-
-                <div class="form-section">
-                    <div class="section-header"><h4>批改节奏<span style="color:#E67E22;font-size:10px;font-weight:600;">实验性</span></h4><svg class="section-arrow" viewBox="0 0 16 16" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
-                    <div class="section-body">
-                        <div class="checkbox-group"><input type="checkbox" id="human-pacing-enabled"><label for="human-pacing-enabled">启用拟人化随机提交延迟</label></div>
+                        <div class="checkbox-group"><input type="checkbox" id="human-pacing-enabled" aria-controls="human-pacing-delay-options"><label for="human-pacing-enabled">随机延迟后提交</label></div>
                         <div class="mode-desc" style="font-size:11px;color:#86868b;margin-top:6px;">
-                            关闭时行为不变（普通 5 秒 / 无人 1 秒倒计时）。开启后提交前等待时间在下方区间内随机，使批改节奏更接近人工。<br>
-                            <b>仅普通模式与无人模式生效</b>（试改模式已是人工确认节奏，不参与）。生效时提交弹窗会显示「拟人节奏」标注。
+                            开启后，普通和无人模式会在指定时间内随机等待。默认倒计时为普通 5 秒、无人 1 秒。
                         </div>
+                        <div id="human-pacing-delay-options" class="answer-check-options" hidden>
                         <div class="form-group"><label>普通模式延迟区间（秒）</label>
                             <div style="display:flex;gap:8px;align-items:center;">
                                 <input type="number" id="human-pacing-normal-min" min="0" max="300" step="1" value="5" style="width:90px;">
@@ -953,10 +978,10 @@ function createSettingsPanel(options) {
                                 <input type="number" id="human-pacing-unattended-max" min="0" max="300" step="1" value="8" style="width:90px;">
                             </div>
                         </div>
-                        <div class="mode-desc" style="font-size:11px;color:#86868b;margin-top:4px;">
-                            无人模式区间较短，侧重保留挂机吞吐；对日志拟真度要求高时建议用普通模式或加大区间。
                         </div>
-                        <div class="checkbox-group" style="margin-top:10px;"><input type="checkbox" id="human-pacing-rest-enabled"><label for="human-pacing-rest-enabled">随机休息<span style="color:#E67E22;font-size:10px;font-weight:600;">实验性</span></label></div>
+                        <div id="human-pacing-rest-area" class="answer-check-options" hidden>
+                        <div class="checkbox-group" style="margin-top:10px;"><input type="checkbox" id="human-pacing-rest-enabled" aria-controls="human-pacing-rest-options"><label for="human-pacing-rest-enabled">随机休息<span style="color:#E67E22;font-size:10px;font-weight:600;">实验性</span></label></div>
+                        <div id="human-pacing-rest-options" class="answer-check-options" hidden>
                         <div class="form-group"><label>每批改
                             <input type="number" id="human-pacing-rest-every" min="1" max="500" step="1" value="20" style="width:70px;"> 份后，随机休息
                             <input type="number" id="human-pacing-rest-min" min="1" max="3600" step="1" value="30" style="width:80px;"> ~
@@ -965,10 +990,44 @@ function createSettingsPanel(options) {
                         <div class="mode-desc" style="font-size:11px;color:#86868b;margin-top:4px;">
                             休息期间显示固定横幅与倒计时，可点「立即继续」跳过。
                         </div>
+                        </div>
+                        </div>
                         <div class="checkbox-group" style="margin-top:10px;"><input type="checkbox" id="human-pacing-record-duration" checked><label for="human-pacing-record-duration">记录每卷实际用时</label></div>
                         <div class="mode-desc" style="font-size:11px;color:#86868b;margin-top:4px;">
-                            在历史记录中显示「检测到 → 提交」耗时与随机延迟时长，便于核对拟真效果（脚本测量，与平台记录可能有 1~2 秒差异）。
+                            在评阅历史中显示每份答卷从开始批改到提交的用时。
                         </div>
+                        <div class="checkbox-group">
+                            <input type="checkbox" id="batch-enabled-checkbox">
+                            <label for="batch-enabled-checkbox">启用批阅份数限制</label>
+                        </div>
+                        <div style="font-size:12px;color:#86868b;margin-top:4px;margin-bottom:12px;">达到目标份数后自动暂停批改</div>
+                        <div class="form-group" id="batch-count-group">
+                            <label>目标批阅份数</label>
+                            <input type="number" id="batch-target-count" min="1" max="9999" placeholder="例如：50" style="width:100%;">
+                        </div>
+                        <div id="batch-status" style="font-size:12px;color:#86868b;margin-top:8px;"></div>
+                        <div id="zhixue-quota-setting" class="settings-subsection answer-check-options" hidden>
+                            <button type="button" class="section-header" aria-expanded="true" aria-controls="zhixue-quota-options">
+                                <span class="section-title">智学网</span>
+                                <svg class="section-arrow" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                            </button>
+                            <div class="section-body" id="zhixue-quota-options">
+                        <div class="checkbox-group">
+                            <input type="checkbox" id="zhixue-continue-quota" aria-describedby="zhixue-continue-quota-desc">
+                            <label for="zhixue-continue-quota" style="display:flex;align-items:center;min-height:44px;flex:1;">本题分配量完成后继续多阅（实验性）</label>
+                        </div>
+                        <div id="zhixue-continue-quota-desc" class="mode-desc">适用于智学网考试阅卷的无人批改，默认关闭。开启后，平台允许多阅时会继续领取本题答卷，达到批阅目标或需要换题时停止。</div>
+                    </div>
+                </div>
+
+                        <div class="form-group"><label>输出详略</label></div>
+                        <div class="mode-segmented">
+                            <input type="radio" name="output-mode" value="detailed" id="output-mode-detailed">
+                            <label for="output-mode-detailed">详细（默认）</label>
+                            <input type="radio" name="output-mode" value="score-only" id="output-mode-score-only">
+                            <label for="output-mode-score-only">精简（仅分数）<span style="color:#E67E22;font-size:10px;font-weight:600;">实验性</span></label>
+                        </div>
+                        <div class="mode-desc" id="output-mode-desc">输出答案复述、评分依据、分数计算与评语，可解释性强。</div>
                     </div>
                 </div>
 
@@ -1165,21 +1224,7 @@ function createSettingsPanel(options) {
                     </div>
                 </div>
 
-                <div class="form-section">
-                    <div class="section-header"><h4>批阅份数</h4><svg class="section-arrow" viewBox="0 0 16 16" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
-                    <div class="section-body">
-                        <div class="checkbox-group">
-                            <input type="checkbox" id="batch-enabled-checkbox">
-                            <label for="batch-enabled-checkbox">启用批阅份数限制</label>
-                        </div>
-                        <div style="font-size:12px;color:#86868b;margin-top:4px;margin-bottom:12px;">达到目标份数后自动暂停批改</div>
-                        <div class="form-group" id="batch-count-group">
-                            <label>目标批阅份数</label>
-                            <input type="number" id="batch-target-count" min="1" max="9999" placeholder="例如：50" style="width:100%;">
-                        </div>
-                        <div id="batch-status" style="font-size:12px;color:#86868b;margin-top:8px;"></div>
-                    </div>
-                </div>
+
 
                 <div class="form-section">
                     <div class="section-header"><h4>配置管理</h4><svg class="section-arrow" viewBox="0 0 16 16" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
@@ -1611,12 +1656,10 @@ function createSettingsPanel(options) {
         input.addEventListener('input', () => { refreshScoringTotal(); validateRequiredFields({ showErrors: false }); markUnsavedChanges(); updateSettingsNavBadges(); updateSettingsHeaderStatus(); });
         input.addEventListener('change', () => { refreshScoringTotal(); validateRequiredFields({ showErrors: false }); markUnsavedChanges(); updateSettingsNavBadges(); updateSettingsHeaderStatus(); });
     });
-    panel.querySelector('#scoped-question-evidence').addEventListener('change', function () {
-        panel.querySelector('#scoped-question-points').disabled = !this.checked;
-    });
-    panel.querySelector('#answer-review-enabled').addEventListener('change', function () {
-        panel.querySelector('#unattended-review-limit').disabled = !this.checked;
-    });
+    for (const id of [...Object.values(ANSWER_CHECK_SETTING_IDS), 'scoped-question-evidence', 'answer-review-enabled',
+        'human-pacing-enabled', 'human-pacing-rest-enabled']) {
+        panel.querySelector('#' + id).addEventListener('change', () => refreshAnswerCheckOptions(panel));
+    }
 
     // API 密钥实时监听：输入变化时更新警告状态
     const apiKeyInput = panel.querySelector('#api-key');
@@ -1691,7 +1734,7 @@ function setupSettingsMenuLayout(panel) {
         { id: 'plan', label: '方案', title: '方案', desc: '选择当前配置方案，并决定是否绑定到当前试题。' },
         { id: 'grading', label: '批改', title: '批改', desc: '设置运行模式、题目上下文、分数表格、勤勉加分和空白答题卡检测。' },
         { id: 'ai', label: 'AI', title: 'AI', desc: '管理批改工作流、服务供应商、密钥和模型。' },
-        { id: 'automation', label: '自动化', title: '自动化', desc: '设置批阅份数限制和自动暂停边界。' },
+        { id: 'automation', label: '自动化', title: '自动化', desc: '设置自动重试、作答核对和批改节奏。' },
         { id: 'data', label: '数据', title: '数据', desc: '管理历史、图片保存、配置备份和恢复默认设置。' },
         { id: 'about', label: '关于', title: '关于', desc: '查看版本、帮助入口、社区链接和更新日志。' },
     ];
@@ -1738,8 +1781,6 @@ function setupSettingsMenuLayout(panel) {
     moveSection('grading', '运行模式');
     moveSection('grading', '批改上下文');
     moveSection('grading', '分数设置');
-    moveSection('grading', '输出模式');
-    moveSection('grading', '答卷校验');
     moveSection('grading', '勤勉加分');
     moveSection('grading', '空白答题卡检测');
     const presetIOShortcut = document.createElement('div');
@@ -1759,11 +1800,11 @@ function setupSettingsMenuLayout(panel) {
     moveSection('ai', '供应商与模型');
     const apiWarning = configTab.querySelector('#api-key-warning');
     if (apiWarning) pages.ai.appendChild(apiWarning);
-    moveSection('automation', '配置引导');
-    moveSection('automation', '智学网');
-    moveSection('automation', '批阅份数');
+    moveSection('plan', '配置引导');
     moveSection('automation', '自动重试');
-    moveSection('automation', '批改节奏');
+    moveSection('automation', '作答防错核对');
+    moveSection('automation', '专项增强核对');
+    moveSection('automation', '批改节奏与防串卷安全锁');
     moveSection('data', '历史记录');
     const historyShortcut = document.createElement('div');
     historyShortcut.className = 'form-section';
@@ -2207,13 +2248,16 @@ function fillFormFromActivePreset() {
 
     syncZhixueQuotaSetting(true);
 
-    const retryPolicyCfg = config.retryPolicy || {};
+    const retryPolicyCfg = getRetryPolicy(config);
     const retryMaxInput = document.getElementById('retry-max-retries');
-    if (retryMaxInput) retryMaxInput.value = Number.isInteger(retryPolicyCfg.maxRetries) ? retryPolicyCfg.maxRetries : 3;
+    if (retryMaxInput) retryMaxInput.value = retryPolicyCfg.maxRetries;
     const retryTimeoutInput = document.getElementById('retry-on-timeout');
     if (retryTimeoutInput) retryTimeoutInput.checked = retryPolicyCfg.retryOnTimeout !== false;
-    const answerStatusCheckInput = document.getElementById('answer-status-check');
-    if (answerStatusCheckInput) answerStatusCheckInput.checked = isAnswerStatusCheckEnabled(config);
+    const answerChecks = getAnswerChecks(config);
+    for (const [rule, id] of Object.entries(ANSWER_CHECK_SETTING_IDS)) {
+        const input = document.getElementById(id);
+        if (input) input.checked = answerChecks[rule];
+    }
     const unattendedAnswerRecoveryInput = document.getElementById('unattended-answer-recovery');
     if (unattendedAnswerRecoveryInput) unattendedAnswerRecoveryInput.value = getUnattendedAnswerFailure(config);
     const unattendedRetriesInput = document.getElementById('unattended-retries');
@@ -2224,14 +2268,18 @@ function fillFormFromActivePreset() {
     if (scopedPointsInput) {
         const questions = Array.isArray(config.questionEvidence?.questions) ? config.questionEvidence.questions : [];
         scopedPointsInput.value = questions.map(question => `${question?.label ?? ''}=${question?.maxScore ?? ''}`).join('\n');
-        scopedPointsInput.disabled = config.questionEvidence?.enabled !== true;
     }
     const referenceImageEvidenceInput = document.getElementById('reference-image-evidence-check');
     if (referenceImageEvidenceInput) referenceImageEvidenceInput.checked = config.referenceImageEvidenceCheck === true;
     const reviewLimitInput = document.getElementById('unattended-review-limit');
     const answerReviewInput = document.getElementById('answer-review-enabled');
     if (answerReviewInput) answerReviewInput.checked = isAnswerReviewEnabled(config);
-    if (reviewLimitInput) { reviewLimitInput.value = getPendingReviewLimit(config); reviewLimitInput.disabled = !isAnswerReviewEnabled(config); }
+    if (reviewLimitInput) reviewLimitInput.value = getPendingReviewLimit(config);
+    refreshAnswerCheckOptions(document);
+    const specialChecks = document.getElementById('special-answer-checks');
+    const hasSpecialChecks = !!(referenceImageEvidenceInput?.checked || scopedEvidenceInput?.checked);
+    specialChecks?.classList.toggle('collapsed', !hasSpecialChecks);
+    specialChecks?.querySelector('.section-header').setAttribute('aria-expanded', String(hasSpecialChecks));
 
     document.getElementById('bind-url-checkbox').checked = (PresetManager.data.bindings[currentUrlId] === PresetManager.data.active);
 
@@ -3364,7 +3412,8 @@ function saveAISettings(event) {
         questionGuard: { enabled: questionGuardEnabled },
         answerReview: { enabled: document.getElementById('answer-review-enabled')?.checked === true, maxPending: reviewLimit },
         outputMode: outputMode,
-        answerStatusCheck: document.getElementById('answer-status-check')?.checked === true,
+        answerChecks: readAnswerCheckSettings(document),
+        answerStatusCheck: Object.values(readAnswerCheckSettings(document)).some(Boolean),
         referenceImageEvidenceCheck: document.getElementById('reference-image-evidence-check')?.checked === true,
         questionEvidence,
         retryPolicy: {
