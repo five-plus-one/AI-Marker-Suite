@@ -414,10 +414,12 @@ const DongniAdapter = {
     async waitForNextPaper(oldImageUrl, options = {}) {
         if (this.isMultiPaperMode()) {
             const task = options.taskId || this.getTaskIdentifier();
+            if (!options.paperId && !oldImageUrl) return false;
+            const matchesOld = paper => options.paperId ? JSON.stringify([task, paper.key]) === options.paperId : paper.imageUrls.includes(oldImageUrl);
             for (let count = 0; count < 125; count++) {
                 if (options.signal?.aborted || this.getTaskIdentifier() !== task || this.isGradingTaskComplete()) return false;
                 const papers = this._batchState()?.papers;
-                if (papers?.some(paper => paper.imageUrls.length && oldImageUrl && !paper.imageUrls.includes(oldImageUrl))) return true;
+                if (papers?.length && papers.every(paper => paper.imageUrls.length && !matchesOld(paper))) return true;
                 await new Promise(resolve => setTimeout(resolve, 100));
             }
             return false;

@@ -188,4 +188,9 @@ test('懂你提交前撤销给分与选卡，换批短暂隐藏时保留阅卷�
     root.getClientRects = () => [{}];
     parent.loading = false;
     assert.equal(adapter.readMultiPaperSnapshot().papers.length, 15);
+    const old = adapter.readMultiPaperSnapshot().papers[0];
+    const options = { paperId: JSON.stringify([adapter.getTaskIdentifier(), old.key]) };
+    assert.equal(await adapter.waitForNextPaper(old.imageUrls[0], options), false);
+    parent.itemBatchList[0].hide = true;
+    assert.equal(await adapter.waitForNextPaper(old.imageUrls[0], options), true);
 });
