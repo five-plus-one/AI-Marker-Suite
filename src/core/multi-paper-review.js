@@ -152,6 +152,7 @@ function createMultiPaperReview({ readSnapshot, grade, submitGroup, receipts, on
     let submitting = false;
     let confirmation;
     let offset = 0;
+    let pendingBatch;
 
     function view() {
         return {
@@ -258,7 +259,10 @@ function createMultiPaperReview({ readSnapshot, grade, submitGroup, receipts, on
     }
 
     function setPaused(value) {
-        if (value && !paused) pauses++;
+        if (value && !paused) {
+            pauses++;
+            pendingBatch = undefined;
+        }
         paused = !!value;
         if (!paused) pump();
         changed();
@@ -288,11 +292,21 @@ function createMultiPaperReview({ readSnapshot, grade, submitGroup, receipts, on
         return added;
     }
 
-    function nextBatch(limit, allowIncomplete = false) {
+    function nextBatch(limit) {
         const present = current();
-        if (paused || !present || !present.papers.size || [...rows.values()].some(row => row.status !== 'saved')) return false;
-        if ([...present.papers.values()].some(paper => rows.has(paper.key) || seen.has(paper.key) ||
-            (!allowIncomplete && !paper.imageUrls.length))) return false;
+        const papers = present ? [...present.papers.values()] : [];
+        if (paused || !papers.length || [...rows.values()].some(row => row.status !== 'saved') ||
+            papers.some(paper => rows.has(paper.key) || seen.has(paper.key))) {
+            pendingBatch = undefined;
+            return false;
+        }
+        if (papers.some(paper => !paper.imageUrls?.length)) {
+            const identity = JSON.stringify(papers.map(paper => [paper.key, paper.revision]));
+            const now = Date.now();
+            if (pendingBatch?.identity !== identity) pendingBatch = { identity, since: now };
+            if (now - pendingBatch.since < 8000) return false;
+        }
+        pendingBatch = undefined;
         for (const key of rows.keys()) seen.add(key);
         offset += rows.size;
         rows.clear();

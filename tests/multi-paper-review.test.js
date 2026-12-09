@@ -218,6 +218,9 @@ test('换批加载时保留状态，旧批全部入账后第 16 张接续', asyn
     assert.equal(review.nextBatch(), false);
     assert.equal(review.view().stopped, false);
     assert.equal(review.view().rows.length, 15);
+    snapshot = { ...original, papers: [{ ...paper('16'), imageUrls: [] }] };
+    assert.equal(review.nextBatch(), false);
+    assert.equal(review.view().rows.length, 15);
     snapshot = { ...original, papers: [paper('16')] };
     assert.equal(review.nextBatch(), true);
     assert.equal(review.view().rows[0].key, '16');
