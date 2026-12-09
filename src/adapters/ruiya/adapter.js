@@ -53,7 +53,7 @@ const RuiyaAdapter = {
     id: 'ruiya',
     urlPatterns: ['*://ruiya.onlyets.com/*', '*://*.yuejuan51.com/*', '*://yuejuan51.com/*',
         '*://*.yuejuantong.com/*', '*://yuejuantong.com/*',
-        '*://www.bfzks.com/*', '*://bfzks.com/*', 'https://mxlm.onlyets.com/mark/v6/view/*'],
+        '*://www.bfzks.com/*', '*://bfzks.com/*', '*://mxlm.onlyets.com/mark/v6/view/*'],
     iconUrl: '',
 
     // ---------- 宿主判定 ----------

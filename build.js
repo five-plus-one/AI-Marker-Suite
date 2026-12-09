@@ -285,7 +285,7 @@ const BUILD_CONFIGS = [
                 '*://*.xfkj.cc/*',
                 '*://xfkj.cc/*',
                 '*://ruiya.onlyets.com/*',
-                'https://mxlm.onlyets.com/mark/v6/view/*',
+                '*://mxlm.onlyets.com/mark/v6/view/*',
                 '*://*.yuejuan51.com/*',
                 '*://yuejuan51.com/*',
                 '*://*.yuejuantong.com/*',
