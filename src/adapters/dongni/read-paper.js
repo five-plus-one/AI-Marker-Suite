@@ -11,8 +11,9 @@ const DongniReadPaper = {
     questionContextOptional: true,
 
     getQuestionContext() {
-        const state = this._state(), unit = this._unit(state);
-        return unit ? nativeQuestionContext([unit], state.task) : null;
+        const state = this._state();
+        const units = this._units(state);
+        return units.length ? nativeQuestionContext(units, state.task) : null;
     },
 
     _state() {
@@ -21,7 +22,8 @@ const DongniReadPaper = {
         const vm = board?.__vue__, parent = vm?.$parent;
         const query = this._query();
         if (!this._visible(board) || vm?.$options?.name !== 'ScoreBoard' || !parent
-            || vm.type !== 2 || parent.type !== 2 || String(parent.readPaperType) !== '1'
+            || (vm.type !== 2 && !(this.nativeMultiPoint && [1, 3, 4].includes(vm.type)))
+            || parent.type !== vm.type || String(parent.readPaperType) !== '1'
             || vm.isHistory || parent.isHistory || parent.isTrialRead || parent.isPrincipal
             || vm.loading || parent.loading || parent.animationIng
             || !query.get('examPaperId') || !query.get('readBlockId') || query.get('readPaperType') !== '1'
@@ -31,18 +33,29 @@ const DongniReadPaper = {
         const item = vm.readItem;
         const data = item?.data;
         const id = value => (typeof value === 'string' || typeof value === 'number') && String(value).trim() !== '';
-        if (!id(item?.examResultItemId) || !Array.isArray(data) || data.length !== 1
-            || !id(data[0].examResultItemId) || !id(data[0].paperReadId)
-            || item !== parent.cacheImageList?.[0]) return null;
-        return { board, vm, parent, item, data: data[0], task: this.getTaskIdentifier(),
-            identity: JSON.stringify([this.getTaskIdentifier(), item.examResultItemId,
-                data[0].examResultItemId, data[0].paperReadId]) };
+        if (!id(item?.examResultItemId) || !Array.isArray(data) || !data.length ||
+            ((vm.type === 1 || vm.type === 2) && data.length !== 1) ||
+            data.some(part => !id(part?.examResultItemId) || !id(part.paperReadId)) || item !== parent.cacheImageList?.[0]) return null;
+        const parts = data.flatMap(part => [part.examResultItemId, part.paperReadId]);
+        return { board, vm, parent, item, data, task: this.getTaskIdentifier(),
+            identity: JSON.stringify([this.getTaskIdentifier(), item.examResultItemId, ...parts]) };
     },
     _images(state) {
         if (!state) return [];
+        if (state.vm.type !== 2) {
+            const { parent, data } = state;
+            const refs = parent.$refs;
+            if (parent.isCombinationSameImg && data.some(part => part.saveFileUrl !== data[0].saveFileUrl)) return [];
+            const targets = parent.isCombinationSameImg ? [data[0]] : data;
+            const urls = targets.map((part, index) => {
+                const view = parent.isCombinationSameImg ? refs?.['img-draw-item-same'] : refs?.['img-draw-item-' + index]?.[0];
+                return view?.readItem === part && this._visible(view.$el) ? this._imageUrls(view.$el, part) : [];
+            });
+            return urls.every(parts => parts.length) ? [...new Set(urls.flat())] : [];
+        }
         const roots = Array.from(this._document().querySelectorAll('.body-center-main')).filter(el => this._visible(el));
         if (roots.length !== 1) return [];
-        return this._imageUrls(roots[0], state.data);
+        return this._imageUrls(roots[0], state.data[0]);
     },
     _imageUrls(root, item) {
         const images = Array.from(root.querySelectorAll('.js-image.img-item')).filter(el => this._visible(el));
@@ -101,12 +114,14 @@ const DongniReadPaper = {
         const options = (read.scoreOptions ?? []).map(value => value == null || String(value).trim() === '' ? NaN : Number(value));
         if (options.some(value => !Number.isFinite(value) || value < 0 || value > max)) return null;
         return { element: fields[0], label: String(entry.label), index: 0, maxScore: max,
-            entry, keyboard, step, options, signature: JSON.stringify([state.vm.boardType, entry.label, max, step, options]) };
+            entry, keyboard, step, roundStep: step || 0.01, options, trueIndex: entry.trueIndex, signature: JSON.stringify([state.vm.boardType, entry.label, max, step, options]) };
     },
-    getScoreInputs() {
-        const unit = this._unit(this._state());
+    _units(state) {
+        if (this.nativeMultiPoint && state && [1, 3, 4].includes(state.vm.type)) return readDongniPointUnits(this, state);
+        const unit = this._unit(state);
         return unit ? [unit] : [];
     },
+    getScoreInputs() { return this._units(this._state()); },
     _valid(score, unit) {
         if (!unit || typeof score !== 'number' || !Number.isFinite(score) || score < 0 || score > unit.maxScore
             || Math.abs(score * 100 - Math.round(score * 100)) > 1e-7) return false;
@@ -139,12 +154,14 @@ const DongniReadPaper = {
     fillScores(scores) {
         this.lastFillError = '';
         this._pending = null;
-        if (this._submitting) return false;
-        const state = this._state(), unit = this._unit(state);
+        if (this._submitting || this._pointFillInProgress) return false;
+        const state = this._state();
+        if (this.nativeMultiPoint && state && [1, 3, 4].includes(state.vm.type)) return fillDongniPointScores(this, state, scores);
+        const unit = this._unit(state);
         if (state?.vm.autoSubmit) return this._fillError('请关闭阅卷平台的“自动提交”后继续');
         if (!unit) return this._fillError('请在单份阅卷中选择“评分板打分”或“键盘打分”');
         if (!this._images(state).length || !Array.isArray(scores) || scores.length !== 1 || !this._valid(scores[0], unit)) {
-            return this._fillError('请核对当前答卷、满分和给分档位后再批改');
+            return this._fillError(this.nativeMultiPoint && this._images(state).length ? dongniScoreError(this, scores, [unit]) : '请核对当前答卷、满分和给分档位后再批改');
         }
         const pending = { state, unit, score: scores[0] };
         if (!unit.keyboard) {
@@ -170,7 +187,18 @@ const DongniReadPaper = {
         return true;
     },
     _current(pending, checkScores) {
-        const current = this._state(), unit = this._unit(current);
+        const current = this._state();
+        if (pending.units) {
+            if (!current || current.vm.autoSubmit !== false || current.identity !== pending.state.identity || current.vm !== pending.state.vm) return false;
+            const imageUrls = this._images(current);
+            if (imageUrls.length !== pending.imageUrls.length || imageUrls.some((url, i) => url !== pending.imageUrls[i])) return false;
+            const units = this._units(current);
+            if (units.length !== pending.units.length || units.some((unit, i) =>
+                unit.signature !== pending.units[i].signature || unit.element !== pending.units[i].element) ||
+                dongniScoreError(this, pending.scores, units)) return false;
+            return !checkScores || dongniPointScoresMatch(current, units, pending.scores);
+        }
+        const unit = this._unit(current);
         if (!current || !unit || current.vm.autoSubmit || current.identity !== pending.state.identity || current.vm !== pending.state.vm
             || unit.element !== pending.unit.element || unit.signature !== pending.unit.signature
             || !this._images(current).length || !this._valid(pending.score, unit)) return false;
@@ -243,7 +271,7 @@ const DongniReadPaper = {
             if (options.signal?.aborted || (options.taskId && this.getTaskIdentifier() !== options.taskId)) return false;
             const identity = this.getPaperIdentity(), images = this._images(this._state());
             if (identity && (old ? identity !== old : oldImageUrl && images.length && !images.includes(oldImageUrl))
-                && this.getScoreInputs().length === 1) return true;
+                && this.getScoreInputs().length > 0) return true;
             await new Promise(resolve => setTimeout(resolve, 100));
         }
         return false;

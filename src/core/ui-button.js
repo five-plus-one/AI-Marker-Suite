@@ -26,7 +26,6 @@ const AI_UI_ROOTS = [
     '.fp-embedded-toolbar-menu',
     '.ai-grade-btn', '.ai-history-btn', '.ai-settings-btn',
     '#ai-batch-progress',
-    '#ai-multi-paper-review',
 ];
 const AI_UI_ROOT_SELECTOR = AI_UI_ROOTS.join(', ');
 // 按钮防御规则的作用域：
@@ -103,6 +102,7 @@ function ensureUIIsolation() {
     style.textContent = `
         ${AI_UI_ROOT_SELECTOR} {
             box-sizing: border-box !important;
+            color-scheme: light only !important;
         }
         ${AI_UI_BUTTON_SELECTOR} {
             min-width: max-content;
@@ -286,7 +286,7 @@ function createMainButton() {
 
     settingsBtn.onclick = () => {
         const panel = document.getElementById('ai-grading-settings');
-        if (panel && panel.classList.contains('open')) {
+        if (panel?.classList.contains('open')) {
             closeSettingsPanel();
         } else {
             openSettingsPanel();
@@ -647,8 +647,12 @@ function toggleAutoGrading(event) {
     }
     if (!window.aiGradingState.isRunning && !window.aiGradingState.hasUnsavedChanges &&
         adapter?.isMultiPaperMode?.()) {
-        closeSettingsPanel();
-        if (openMultiPaperReview(adapter)) return;
+        closeSettingsPanel({ immediate: true });
+        openMultiPaperReview(adapter).catch(error => {
+            console.error('[阅卷] 无法开启同屏批改', error);
+            showToast('暂时无法打开同屏批改，请核对评分设置后重试');
+        });
+        return;
     }
     btn.disabled = true;
     setTimeout(() => btn.disabled = false, 800);
