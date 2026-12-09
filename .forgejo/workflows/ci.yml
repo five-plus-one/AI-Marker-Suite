@@ -7,14 +7,13 @@ on:
     types: [opened, synchronize, reopened, edited]
   workflow_dispatch:
 concurrency:
-  group: marker-${{ github.event.pull_request.number || github.ref }}${{ github.event.action == 'edited' && !github.event.changes.ref.from && '-metadata' || '' }}
+  group: marker-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 env:
   CI: 'true'
   CHROME_BIN: /usr/bin/chromium
 jobs:
   build:
-    if: ${{ github.event_name != 'pull_request' || github.event.action != 'edited' || github.event.changes.ref.from }}
     runs-on: linux-amd64
     container:
       image: aimarker-ci:20261115
