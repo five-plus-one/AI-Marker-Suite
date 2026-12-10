@@ -159,7 +159,7 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
         const markviewPath = '/mark/v6/view/fixture';
         const fixtures = ['embedded-ui', 'diagnostic-export', 'workflow', 'model-catalog', 'api-endpoints', 'renderer', 'bundle', 'output-mode', 'subscore', 'xinkao-cloud', 'xinkao-campus', 'xinkao-intranet', 'xinkao-public', 'qiwang', 'marking-oss-xinkao', 'yunhen', 'willclass', 'qitian', 'taowei', 'yuejuantong', 'bfzks', 'mxlm', 'baishi', 'xkw-cloud', 'eiduo', 'dcesa', 'review-evidence', 'question-guard', 'startup', 'startup-registration', 'startup-navigation', 'qiguang',
             'browser-context-cookies', 'browser-context-local-storage', 'fuulea-single', 'fuulea-multi', 'fuulea-trial',
-            'fuulea-forbidden', 'fuulea-foreign-route',
+            'fuulea-forbidden', 'fuulea-foreign-route', 'congyi-trial', 'congyi-multi', 'congyi-rejected', 'congyi-navigation',
             'qiguang-original-deployment', 'qiguang-public-deployment', 'qiguang-private-deployment', 'qiguang-domain-deployment',
             'qiguang-late-deployment', 'qiguang-module-negative', 'qiguang-form-negative', 'ameqp-fast', 'ameqp-slow',
             'ameqp-multi', 'ameqp-fill-palette', 'ameqp-fill-keyboard', 'ameqp-unknown', 'ameqp-prefixed', 'ameqp-query', 'ameqp-unknown-multi', 'ameqp-mixed', 'qiguang-zhenxue-deployment',
@@ -189,6 +189,7 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
         const jzsmarteduHtml = fs.readFileSync(path.join(root, 'tests/fixtures/jzsmartedu.html'), 'utf8');
         const fuuleaHtml = fs.readFileSync(path.join(root, 'tests/fixtures/fuulea.html'), 'utf8');
         const fuuleaAnswer = fs.readFileSync(path.join(root, 'tests/fixtures/fuulea-answer.png'));
+        const congyiHtml = fs.readFileSync(path.join(root, 'tests/fixtures/congyi.html'), 'utf8');
         const dongniPointScoresHtml = fs.readFileSync(path.join(root, 'tests/fixtures/dongni-point-scores.html'), 'utf8');
         const dongniMultiPaperHtml = fs.readFileSync(path.join(root, 'tests/fixtures/dongni-multi-paper.html'), 'utf8');
         const dameijiaHtml = fs.readFileSync(path.join(root, 'tests/fixtures/dameijia.html'), 'utf8');
@@ -253,7 +254,11 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
                     return;
                 }
                 let body = '', type = 'text/plain', status = 404;
-                if (url.origin === 'https://ftbz.fuulea.com' && ['/mark', '/marking'].includes(url.pathname)) {
+                if (url.origin === 'https://yue.cyeeedu.com' && url.pathname === '/') {
+                    body = congyiHtml; type = 'text/html; charset=utf-8'; status = 200;
+                } else if (url.origin === 'https://csourcen.cyeeedu.com' && /^\/fixture\/congyi\/[abc]\.png$/.test(url.pathname)) {
+                    body = fuuleaAnswer; type = 'image/png'; status = 200;
+                } else if (url.origin === 'https://ftbz.fuulea.com' && ['/mark', '/marking'].includes(url.pathname)) {
                     body = fuuleaHtml; type = 'text/html; charset=utf-8'; status = 200;
                 } else if (url.origin === 'https://ftbz.fuulea.com' && url.pathname === '/v2/exam/101/mark/'
                     && url.search === '?arbitration=false' && event.params.request.method === 'POST') {
@@ -483,6 +488,7 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
                         ...(url.hostname === 'imgal.kaow.cn' ? [{ name: 'Access-Control-Allow-Origin', value: 'https://www.kaow.cn' }] : []),
                         ...(url.hostname === 'tx-metacut.oss-cn-hangzhou.aliyuncs.com' ? [{ name: 'Access-Control-Allow-Origin', value: 'https://www.txdat.net' }] : []),
                         ...(url.hostname === 's-chengdu.100tifen.com' ? [{ name: 'Access-Control-Allow-Origin', value: 'https://ftbz.fuulea.com' }] : []),
+                        ...(url.hostname === 'csourcen.cyeeedu.com' ? [{ name: 'Access-Control-Allow-Origin', value: 'https://yue.cyeeedu.com' }] : []),
                         ...(url.origin === 'https://apis.eduyunhen.com' ? [
                             { name: 'Access-Control-Allow-Origin', value: 'https://ercdmark.eduyunhen.com' },
                             { name: 'Access-Control-Allow-Methods', value: 'POST,OPTIONS' },
@@ -518,6 +524,7 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
             const deployment = fixture.startsWith('qiguang-');
             const ameqp = fixture.startsWith('ameqp-');
             const fuulea = fixture.startsWith('fuulea-');
+            const congyi = fixture.startsWith('congyi-');
             const jzsmartedu = fixture.startsWith('jzsmartedu-');
             const dongni = fixture.startsWith('dongni-');
             const dameijia = fixture === 'dameijia';
@@ -551,7 +558,7 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
             const youfen = fixture.startsWith('youfen-');
             const xiaoleyouyue = fixture.startsWith('xiaoleyouyue-');
             let url = pathToFileURL(path.join(root, `tests/fixtures/${startup ? 'startup' : fixture}.html`)).href + '?run=' + runId + '&mode=' + mode;
-            if (deployment || ameqp || fuulea || jzsmartedu || dongni || dameijia || kaow || txdat || bolexue || jiukexing || zhixue || zhixueHomework || haofenshu || wzedu || xiaoxianai || huixue || youfen || xiaoleyouyue || xiangshangxue || yuandingbang || qitian || hanhan || xinjiaoyu || taowei || xinkao || markview || baishi || xkwCloud || eiduo || dcesa || markingOss || yunhen || willclass) {
+            if (deployment || ameqp || fuulea || congyi || jzsmartedu || dongni || dameijia || kaow || txdat || bolexue || jiukexing || zhixue || zhixueHomework || haofenshu || wzedu || xiaoxianai || huixue || youfen || xiaoleyouyue || xiangshangxue || yuandingbang || qitian || hanhan || xinjiaoyu || taowei || xinkao || markview || baishi || xkwCloud || eiduo || dcesa || markingOss || yunhen || willclass) {
                 if (!interceptionEnabled) { await client.send('Fetch.enable', { patterns: [{ urlPattern: '*', requestStage: 'Request' }] }); interceptionEnabled = true; }
                 const origin = zhixue ? 'https://www.zhixue.com' : fixture.startsWith('qiguang-zhenxue-') ? 'https://crock.51zhenxue.com'
                     : fixture === 'qiguang-original-deployment' ? 'http://120.78.5.37:8091'
@@ -566,6 +573,10 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
                     const route = fixture === 'fuulea-foreign-route' ? '/marking' : '/mark';
                     url = 'https://ftbz.fuulea.com' + route + '?examId=101&subjectId=7&arbitration=false&enter=1&mode=0'
                         + '&fixture=' + fixture.slice(7) + '&run=' + runId;
+                }
+                if (congyi) {
+                    url = 'https://yue.cyeeedu.com/?run=' + runId + '&fixture=' + fixture.slice(7)
+                        + '#/review/' + (fixture === 'congyi-navigation' ? 'read-multiple' : 'read') + '/101/1';
                 }
                 if (dameijia) url = 'http://116.204.47.45:9999/edei/awardPointAction!yuejuanjsp.action'
                     + '?exam=1&grade=2&subject=3&exampaperNum=4&groupNum=5&f_questionNum=5&f_questionName=14&cross_page=F&run=' + runId;
@@ -631,7 +642,7 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
             }
             await client.send('Page.navigate', { url });
             let result;
-            for (let count = 0; count < (ameqp || zhixue || fixture.startsWith('dongni-multi-paper') ? 650 : startup || eiduo || fixture === 'fuulea-trial' ? 400 : 200); count++) {
+            for (let count = 0; count < (ameqp || zhixue || fixture.startsWith('dongni-multi-paper') ? 650 : startup || eiduo || fixture === 'fuulea-trial' || fixture === 'congyi-trial' ? 400 : 200); count++) {
                 if (interceptionError) throw interceptionError;
                 if (captureDir) await captureFixture(runId, touch);
                 const reply = await client.send('Runtime.evaluate', { expression: "document.getElementById('result')?.textContent || ''", returnByValue: true });
