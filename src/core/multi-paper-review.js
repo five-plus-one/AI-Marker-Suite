@@ -76,7 +76,7 @@ function createMultiPaperGrader(adapter, config, mode = 'normal') {
             requireGradingAnswerResult(result, config, mode, scoreResult);
         } catch (error) {
             if (signal.aborted) return;
-            if (error?.code !== 'GRADING_EVIDENCE_REVIEW' && error?.code !== 'GRADING_SCORE_INVALID') throw error;
+            if (error?.code !== 'GRADING_EVIDENCE_REVIEW' && error?.code !== 'GRADING_SCORE_INVALID' && !error?.scoreInvalid) throw error;
             result ||= error.gradingResult;
             evidenceError = error;
         }
@@ -84,20 +84,22 @@ function createMultiPaperGrader(adapter, config, mode = 'normal') {
         const scoringDetails = result?._sections;
         const record = { images: kept, studentAnswer: result?.studentAnswer, comment: result?.comment,
             aiScore: result?.score, subScores: result?.subScores, answerStatus, scoringDetails,
-            basis: scoringDetails?.['评分依据'] || result?.comment, dualEval: result?.dualEval || result?._dualEval };
+            basis: scoringDetails?.['评分依据'] || result?.comment, dualEval: result?.dualEval || result?._dualEval,
+            gradingModel: result?.gradingModel };
         if (evidenceError) {
             const action = gradingAnswerFailureAction(config, mode, evidenceError);
-            const invalidScore = evidenceError.code === 'GRADING_SCORE_INVALID';
+            const invalidScore = evidenceError.code === 'GRADING_SCORE_INVALID' || evidenceError.scoreInvalid;
             return { ...record, reviewRequired: true, recoverOriginal: action === 'recover',
                 answerStatusChecked: previousReview?.answerStatusChecked,
                 retryReason: action === 'review' ? '' : invalidScore ? '暂未获得有效分数' : '作答状态需要核对',
-                message: invalidScore ? '请核对原卷并给分' : evidenceError.message };
+                message: gradingFailureMessage(evidenceError, evidenceError.message) };
         }
 
         const { finalScore, finalUnitScores, breakdown, diligenceLevel, bonus } = scoreResult;
         const scores = request.scoring.units?.length > 1 ? finalUnitScores?.map(unit => unit.score) : [finalScore];
         if (!scores || scores.length !== (request.scoring.units?.length || 1) || scores.some(score => !Number.isFinite(score))) {
-            return { ...record, reviewRequired: true, retryReason: '暂未获得完整分数', message: '请核对原卷并给分' };
+            return { ...record, reviewRequired: true, retryReason: '暂未获得完整分数',
+                message: gradingFailureMessage(withGradingModel(missingGradingScore(), record.gradingModel)) };
         }
         return { ...record, scores, score: finalScore, subScores: finalUnitScores || record.subScores,
             message: answerStatus === 'partial' ? '部分作答不清，已保留可确认的得分' : '',
@@ -338,6 +340,10 @@ function createMultiPaperReview({ readSnapshot, grade, submitGroup, receipts, on
         } catch (error) {
             if (signal.aborted || row.status !== 'scoring' || stopped) return;
             row.pendingRetry = null;
+            if (error?.code === 'GRADING_SETTINGS_CHANGED') {
+                queuePaper(row);
+                return;
+            }
             row.status = 'failed';
             row.message = gradingFailureMessage(error);
             onError?.(error);
@@ -554,6 +560,7 @@ function createMultiPaperReview({ readSnapshot, grade, submitGroup, receipts, on
         setRetryPolicy(policy) {
             unattended = policy.unattended;
             retryLimit = policy.retryLimit;
+            retryDelay = policy.retryDelay ?? retryDelay;
         }
     };
 }
