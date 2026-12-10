@@ -363,6 +363,9 @@ function createSettingsPanel(options) {
             #ai-grading-settings .quick-model-panel .quick-model-role[aria-pressed="true"] {
                 background: #172033 !important; color: #fff !important; font-weight: 700;
             }
+            #ai-grading-settings .quick-model-workflows {
+                grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr);
+            }
             #ai-grading-settings .quick-model-workflows .quick-model-role {
                 display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 2px 5px;
             }
@@ -2166,11 +2169,7 @@ function fillFormFromActivePreset() {
     renderModelList();
 
     // 工作流下拉
-    renderWorkflowDropdown();
-    if (config.workflowId) {
-        document.getElementById('workflow-select').value = config.workflowId;
-        renderWorkflowInfo();
-    }
+    renderWorkflowDropdown(config.workflowId);
 
     // 取整配置
     const scoring = config.scoring || { roundStep: 1, roundMethod: 'round' };
@@ -3055,20 +3054,29 @@ async function handleAddModel() {
 }
 
 // ========== 工作流管理 ==========
-const quickWorkflowLabels = { fast: '快速', normal: '普通', dual: '双评' };
+const quickWorkflowLabels = { single: '单评', dual: '双评' };
 
-function workflowDisplayName(workflow, compact = false) {
-    if (!workflow?.isBuiltin || !Object.hasOwn(quickWorkflowLabels, workflow.id)) return workflow?.name || '';
-    const name = quickWorkflowLabels[workflow.id];
-    return compact || workflow.id === 'dual' ? name : name + '批改';
+function workflowDisplayName(workflow) {
+    return quickWorkflowLabels[builtinWorkflowType(workflow)] || workflow?.name || '';
 }
 
-function renderWorkflowDropdown() {
-    const select = document.getElementById('workflow-select');
-    if (!select) { console.warn('⚠️ [UI] #workflow-select 未找到'); return; }
+// Keep the original workflow IDs so each preset retains its model and request settings.
+function selectableWorkflows(selectedId, config) {
     const workflows = WorkflowManager.getAll();
-    console.log(`📋 [UI] 渲染工作流下拉: ${workflows.length} 个工作流`);
-    if (workflows.length === 0) console.warn('⚠️ [UI] WorkflowManager.getAll() 为空');
+    const single = [selectedId, config.singleWorkflowId, 'fast', 'normal']
+        .map(id => workflows.find(workflow => workflow.id === id))
+        .find(workflow => builtinWorkflowType(workflow) === 'single');
+    return [single, workflows.find(workflow => builtinWorkflowType(workflow) === 'dual'),
+        ...workflows.filter(workflow => !builtinWorkflowType(workflow))].filter(Boolean);
+}
+
+function renderWorkflowDropdown(selectedId) {
+    const select = document.getElementById('workflow-select');
+    if (!select) return;
+    const config = PresetManager.getCurrentConfig();
+    const id = [selectedId, config.workflowId, WorkflowManager.data.activeWorkflow]
+        .map(candidate => candidate && WorkflowManager.getWorkflow(candidate)).find(Boolean)?.id;
+    const workflows = selectableWorkflows(id, config);
     select.innerHTML = '';
     for (const wf of workflows) {
         const option = document.createElement('option');
@@ -3076,7 +3084,7 @@ function renderWorkflowDropdown() {
         option.textContent = workflowDisplayName(wf);
         select.appendChild(option);
     }
-    select.value = WorkflowManager.data.activeWorkflow;
+    select.value = id || workflows[0]?.id || '';
     renderWorkflowInfo();
 }
 
@@ -3235,7 +3243,7 @@ function bindQuickModelSettings(panel) {
 
     function paint() {
         const config = PresetManager.getCurrentConfig();
-        const workflows = WorkflowManager.getAll();
+        const workflows = selectableWorkflows(workflowSelect.value, config);
         const workflow = workflows.find(entry => entry.id === workflowSelect.value);
         const reviewing = workflow?.dualEval?.enabled === true;
         const mode = panel.querySelector('input[name="grading-mode"]:checked')?.value || config.gradingMode || 'normal';
@@ -3292,20 +3300,21 @@ function bindQuickModelSettings(panel) {
                 group.setAttribute('aria-label', name);
             }
             for (const entry of workflows) {
-                const selector = button(workflowDisplayName(entry, true), () => {
+                const type = builtinWorkflowType(entry);
+                const selector = button(workflowDisplayName(entry), () => {
                     if (workflowSelect.value === entry.id) return;
                     workflowSelect.value = entry.id;
                     handleWorkflowChange();
                 });
                 selector.className = 'quick-model-role';
-                selector.dataset.quickModelFocus = 'workflow:' + entry.id;
+                selector.dataset.quickModelFocus = 'workflow:' + (type || entry.id);
                 selector.setAttribute('aria-pressed', String(workflow?.id === entry.id));
-                if (entry.isBuiltin && catalog.workflows?.[entry.id]?.recommended) {
+                if (catalogWorkflowType(catalog, type)?.recommended) {
                     selector.append(Object.assign(document.createElement('span'), {
                         className: 'quick-workflow-recommendation', textContent: '推荐'
                     }));
                 }
-                (entry.isBuiltin ? builtinGroup : customGroup).append(selector);
+                (type ? builtinGroup : customGroup).append(selector);
             }
             body.append(builtinGroup);
             if (customGroup.childElementCount) body.append(customGroup);
@@ -3420,7 +3429,8 @@ function renderWorkflowInfo() {
     const infoEl = document.getElementById('workflow-model-info');
 
     if (descEl) {
-        descEl.textContent = wf ? wf.description : '';
+        const descriptions = { single: '使用一个模型评分。', dual: '两个模型独立评分，分差过大时由第三个模型仲裁。' };
+        descEl.textContent = descriptions[builtinWorkflowType(wf)] || wf?.description || '';
     }
 
     if (infoEl && wf) {
@@ -3456,12 +3466,19 @@ function handleWorkflowChange() {
     const id = select.value;
     const config = PresetManager.getCurrentConfig();
     const previous = config.workflowId;
-    if (!WorkflowManager.getWorkflow(id)) return;
+    const previousSingle = config.singleWorkflowId;
+    const workflow = WorkflowManager.getWorkflow(id);
+    if (!workflow) return;
+    const single = [workflow, WorkflowManager.getWorkflow(previous)]
+        .find(entry => builtinWorkflowType(entry) === 'single');
     config.workflowId = id;
+    if (single) config.singleWorkflowId = single.id;
     let persisted = false;
     try { persisted = PresetManager.save() === true; } catch (_) { /* 恢复已选方案。 */ }
     if (!persisted) {
         config.workflowId = previous;
+        if (previousSingle === undefined) delete config.singleWorkflowId;
+        else config.singleWorkflowId = previousSingle;
         select.value = previous;
         showToast('工作流暂未保存，请重试');
     } else {
@@ -3502,7 +3519,7 @@ async function handleNewWorkflow() {
     }) === false) return;
     WorkflowManager.data.activeWorkflow = WorkflowManager.data.workflows[name].id;
     if (WorkflowManager.save() === false) return;
-    renderWorkflowDropdown();
+    renderWorkflowDropdown(WorkflowManager.data.activeWorkflow);
     showToast(`工作流「${name}」创建成功，正在打开编辑...`);
     // 自动弹出编辑窗口
     const wf = WorkflowManager.getActiveWorkflow();
@@ -3554,7 +3571,7 @@ function showWorkflowEditModal(wf) {
             <div class="ai-modal-header">编辑工作流</div>
             <div class="ai-modal-body" style="overflow-y:auto;flex:1;min-height:0;">
                 ${reasoningEffortOptions}
-                <div class="form-group"><label>名称</label><input type="text" id="wf-edit-name" value="${escapeSettingsHtml(wf.name)}" ${wf.isBuiltin ? 'readonly' : ''}></div>
+                <div class="form-group"><label>名称</label><input type="text" id="wf-edit-name" value="${escapeSettingsHtml(workflowDisplayName(wf))}" ${wf.isBuiltin ? 'readonly' : ''}></div>
                 <div class="form-group"><label>描述</label><input type="text" id="wf-edit-desc" value="${escapeSettingsHtml(wf.description || '')}"></div>
                 <div class="checkbox-group"><input type="checkbox" id="wf-edit-output-limit" ${wf.outputLimitEnabled !== false ? 'checked' : ''}><label for="wf-edit-output-limit">限制单次回答长度</label></div>
                 <div class="form-group" id="wf-output-limit-value"><label>回答长度上限 <span style="font-size:11px;color:#86868b;">(超出时会再尝试一次)</span></label><input type="number" id="wf-edit-max-output" min="1" step="1" value="${wf.maxOutputTokens || 2048}"></div>
@@ -3730,7 +3747,7 @@ function showWorkflowEditModal(wf) {
             let saved;
             if (wf.isBuiltin) {
                 // 修改默认工作流需要确认
-                if (!await showConfirmModal(`确定要修改默认工作流【${escapeSettingsHtml(wf.name)}】吗？`)) return;
+                if (!await showConfirmModal(`确定要修改默认工作流【${escapeSettingsHtml(workflowDisplayName(wf))}】吗？`)) return;
                 saved = WorkflowManager.updateWorkflow(wf.name, config);
             } else {
                 const newName = document.getElementById('wf-edit-name').value.trim();
@@ -4312,14 +4329,14 @@ function showOnboardingDialog(forceShow, mode) {
     }
 
     function renderWorkflowStep() {
+        const catalog = readOfficialModelCache();
         const workflows = [
-            { id: 'fast', icon: '⚡', name: '快速批改（推荐）', desc: '快速低价，适合大多数题型', color: '#0052FF' },
-            { id: 'normal', icon: '🎯', name: '高精模式', desc: '响应速度较慢，消耗额度相对较高，准确度较高', color: '#1d1d1f' },
-            { id: 'dual', icon: '🔄', name: '双评模式（推荐）', desc: '兼顾准确度、速度与价格', color: '#7c3aed' }
+            { id: 'fast', type: 'single', icon: '⚡', desc: '使用一个模型评分，适合日常阅卷。', color: '#0052FF' },
+            { id: 'dual', type: 'dual', icon: '🔄', desc: '两个模型独立评分，分差过大时由第三个模型仲裁。', color: '#7c3aed' }
         ];
         return `
             <p style="font-size:13px;color:#666;line-height:1.6;margin-bottom:16px;">
-                选择批改工作流，决定使用哪个 AI 模型进行评分。
+                选择评分方式。之后可在设置中更换模型。
             </p>
             <div style="display:flex;flex-direction:column;gap:10px;">
                 ${workflows.map(w => `
@@ -4329,7 +4346,7 @@ function showOnboardingDialog(forceShow, mode) {
                             ${w.icon}
                         </div>
                         <div style="flex:1 1 auto;min-width:0;">
-                            <div style="font-size:14px;font-weight:600;color:#1d1d1f;">${w.name}</div>
+                            <div style="font-size:14px;font-weight:600;color:#1d1d1f;">${quickWorkflowLabels[w.type]}${catalogWorkflowType(catalog, w.type)?.recommended ? '（推荐）' : ''}</div>
                             <div style="font-size:12px;color:#68686d;margin-top:2px;">${w.desc}</div>
                         </div>
                     </label>
@@ -4391,7 +4408,7 @@ function showOnboardingDialog(forceShow, mode) {
     }
 
     function renderDoneStep() {
-        const wfName = { fast: '快速批改', normal: '高精模式', dual: '双评模式' }[selectedWorkflow] || '快速批改';
+        const wfName = workflowDisplayName(WorkflowManager.getWorkflow(selectedWorkflow));
         const modeName = { normal: '普通模式', trial: '试改模式', unattended: '无人模式' }[gradingMode] || '试改模式';
         return `
             <div style="text-align:center;padding:20px 0;">
