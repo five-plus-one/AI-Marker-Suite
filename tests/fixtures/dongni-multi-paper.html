@@ -29,6 +29,10 @@ const mode = params.get('mode');
 const spa = mode.endsWith('spa');
 const retry = mode.endsWith('retry');
 const interaction = mode.endsWith('interactions');
+const transportErrors = mode.endsWith('-errors');
+const liveSettings = mode.endsWith('-live-settings');
+const requestDetails = [];
+let firstResponses = [];
 const selectConflict = mode.endsWith('conflict');
 const slowLoad = mode.endsWith('slow-load');
 const recovery = mode.includes('-recovery-');
@@ -58,13 +62,14 @@ const storage = {
             scoring: { maxScore: 0, roundStep: 1 }, workflowId: 'fixture', gradingMode,
             humanPacing: keyboard ? { enabled: true, normalDelay: { min: 1, max: 1 } } : undefined,
             retryPolicy: retry ? { unattendedRetries: 1, retryOnTimeout: true, backoffBaseMs: 30 } :
-                recovery ? { maxRetries: 2, unattendedRetries: 2, backoffBaseMs: 650 } : undefined,
+                recovery ? { maxRetries: 2, unattendedRetries: 2, backoffBaseMs: 650 } :
+                    transportErrors ? {maxRetries:0} : undefined,
             blankDetection: { enabled: false }, answerStatusCheck: recovery, answerReview: { enabled: reviewExpected, maxPending: 5 }
         } }, bindings: {}
     }),
     'ai-grading-providers-v2': JSON.stringify({ providers: {
         '5plus1官方': { apiKey: 'fixture' },
-        Fixture: { endpoint: 'https://ai.fixture.invalid/v1/chat/completions', apiKey: 'fixture', models: { fixture: {} } }
+        Fixture: { endpoint: 'https://ai.fixture.invalid/v1/chat/completions', apiKey: 'fixture-api-secret', models: { fixture: {}, 'fixture-new': {} } }
     }, activeProvider: 'Fixture', activeModel: 'fixture' }),
     'ai-grading-workflows': JSON.stringify({ workflows: { fixture: {
         id: 'fixture', model: { provider: 'Fixture', model: 'fixture' }, dualEval: null
@@ -126,6 +131,17 @@ window.GM_xmlhttpRequest = request => {
             modelRequests.push(key);
             const attempt = (gradeAttempts.get(key) || 0) + 1;
             gradeAttempts.set(key, attempt);
+            const body = JSON.parse(request.data);
+            requestDetails.push({ key, model: body.model, changedRubric: request.data.includes('新评分标准') });
+            if (transportErrors && ['1','2','3'].includes(key)) {
+                const status = {1:404,2:502,3:504}[key];
+                queueMicrotask(() => request.onload({status,responseText:'remote-private-fixture'}));
+                return {abort(){}};
+            }
+            if (liveSettings && ['1','2','3'].includes(key) && attempt === 1) {
+                firstResponses.push(() => request.onload({status:502,responseText:'temporary error'}));
+                return {abort(){}};
+            }
             const unreadable = recovery && key === '2' && (attempt === 1 || (reviewExpected && !manuallyRetried));
             const blankWithScore = recoveryUnattended && key === '4' && attempt === 1;
             const partial = gradingMode === 'unattended' && !retry && key === '1';
@@ -322,6 +338,55 @@ if (spa) {
         }
         document.querySelector('.ai-grade-btn').click();
         await until(() => action('confirm-submit-btn'), '标准评分弹窗未显示');
+        if (transportErrors) {
+            await until(() => dialog().querySelectorAll('[data-status="failed"]').length === 3, '同屏未展示三个失败状态');
+            assert(dialog().innerText.includes('接口不存在或模型未找到（HTTP 404） · Fixture/fixture') &&
+                dialog().innerText.includes('网关错误（HTTP 502） · Fixture/fixture') &&
+                dialog().innerText.includes('网关错误（HTTP 504） · Fixture/fixture'), '总览按卡展示 HTTP 原因及模型');
+            await capture('batch-http-errors');
+            dialog().querySelector('[data-status="failed"] .asd-batch-detail').click();
+            assert(dialog().querySelector('.asd-batch-detail-status').textContent.includes('HTTP 404） · Fixture/fixture') &&
+                !dialog().innerText.includes('remote-private-fixture'), '答卷详情保留具体错误且仅展示受控内容');
+            await capture('batch-http-error-detail');
+            clickAction('cancel-submit-btn');
+            assert(!writes.length, '有错误的整屏未自动提交');
+            result({passed:true});
+            return;
+        }
+        if (liveSettings) {
+            await until(() => firstResponses.length === 3, '并发中的评分请求未开始');
+            const originalDialog = dialog();
+            originalDialog.querySelector('#asd-batch-settings').click();
+            await until(() => settings.classList.contains('open'), '同屏设置未打开');
+            document.querySelector('#quick-model-for-grading .quick-model-toggle').click();
+            const switchedModel = settings.querySelector('#quick-model-for-grading [data-quick-model-focus="fixture-new"]');
+            assert(switchedModel, '出现新的模型选项');
+            window.__aiMarkdownData.rubric = {text:'新评分标准，按原字逐项核对。',images:[],format:'plain'};
+            document.getElementById('mode-trial').click();
+            switchedModel.click();
+            action('save-config-btn').click();
+            await until(() => !settings.classList.contains('open'), '设置未保存');
+            assert(originalDialog === dialog() && dialog().querySelector('[aria-current="true"]').dataset.mode === 'trial',
+                '保存后保留同一个弹窗并实时更新模式');
+            for (const finish of firstResponses) finish();
+            await until(() => dialog().querySelectorAll('[data-status="ready"]').length === 15, '重试及排队的答卷未获得分数');
+            assert(requestDetails.filter(row=>row.model==='fixture-new').length === 15 &&
+                requestDetails.filter(row=>row.model==='fixture-new').every(row=>row.changedRubric),
+                '后续排队和已有请求重试均使用保存后的新模型和评卷标准');
+            assert(!countdown() && !writes.length, '切换试改后保持等待教师确认');
+            dialog().querySelector('.asd-batch-detail').click();
+            clickAction('asd-batch-retry');
+            await until(() => requestDetails.filter(row=>row.key==='1' && row.model==='fixture-new').length===2, '手动重评未采用现行配置');
+            await until(() => action('asd-batch-back'), '重评后未恢复总览入口');
+            clickAction('asd-batch-back');
+            await until(() => dialog().querySelectorAll('[data-status="ready"]').length === 15, '手动重评未结束');
+            clickAction('confirm-submit-btn');
+            await until(() => requestDetails.some(row=>row.key==='16' && row.model==='fixture-new' && row.changedRubric), '下一批未采用现行配置', 18000);
+            clickAction('cancel-submit-btn');
+            assert(parent.readProgressInfo.myselfReadCount===15, '第二批等待教师确认，无自动提交');
+            result({passed:true});
+            return;
+        }
         if (switching) {
             const group = dialog().querySelector('.asd-next-mode [role="group"]');
             const buttons = [...group.querySelectorAll('button')];
@@ -449,16 +514,18 @@ if (spa) {
             clickAction('asd-batch-previous');
             assert(dialog().querySelector('#asd-heading').textContent.includes('第 1/15'), '可从详情直接切换上一份');
             await capture('paper-detail');
+            const openPaper = dialog();
             clickAction('asd-batch-settings');
-            await until(() => document.getElementById('ai-grading-settings').classList.contains('open'), '设置抽屉没打开');
-            assert(!dialog() && !grid.querySelector('[data-ai-current-paper]'), '设置抽屉打开时评分弹窗和高亮退出前景');
-            await capture('settings-drawer');
-            document.getElementById('ai-grading-settings').querySelector('.close-btn').click();
-            document.querySelector('.ai-grade-btn').click();
-            await until(() => action('pause-cancel-btn')?.textContent === '继续', '关闭设置后不能继续评分');
-            resume();
-            await until(() => dialog()?.querySelector('.asd-batch-detail'), '关闭设置后未恢复总览');
-            dialog().querySelector('.asd-batch-detail').click();
+            const settingsDrawer = document.getElementById('ai-grading-settings');
+            await until(() => settingsDrawer.classList.contains('open'), '设置抽屉没打开');
+            assert(dialog() === openPaper && openPaper.inert && grid.querySelector('[data-ai-current-paper]') &&
+                Number(getComputedStyle(settingsDrawer).zIndex) > Number(getComputedStyle(openPaper).zIndex),
+                '设置抽屉叠在评分弹窗上并保留原来答卷');
+            await capture('settings-over-paper');
+            settingsDrawer.querySelector('.close-btn').click();
+            await until(() => !openPaper.inert, '关闭设置后不能继续评分');
+            assert(dialog() === openPaper && dialog().querySelector('#asd-heading').textContent.includes('第 1/15'),
+                '关闭设置后原答卷详情和高亮不变');
             clickAction('minimize-btn');
             assert(action('asd-minimized-bar').getClientRects().length && !dialog().querySelector('.asd-grid').getClientRects().length &&
                 getComputedStyle(action('asd-minimized-bar')).backgroundColor === 'rgb(255, 255, 255)', '最小化显示浅色底部胶囊');

@@ -405,14 +405,17 @@ const PresetManager = {
 
         // 优先使用工作流
         if (config.workflowId) {
-            const wfConfig = WorkflowManager.getWorkflowModelConfig(config.workflowId, this.getGradingWorkflow(config));
+            const workflow = this.getGradingWorkflow(config);
+            const wfConfig = WorkflowManager.getWorkflowModelConfig(config.workflowId, workflow);
             if (wfConfig) {
                 return {
                     ...config,
                     ...wfConfig
                 };
             }
-            throw new Error('当前工作流的模型不可用，请在设置中重新选择供应商和模型');
+            const selection = workflow?.model;
+            throw withGradingModel(Object.assign(new Error('当前工作流的模型不可用，请在设置中重新选择供应商和模型'),
+                { code: 'AI_MODEL_UNAVAILABLE' }), selection);
         }
 
         // 回退到直接配置（兼容旧版）
@@ -433,6 +436,7 @@ const PresetManager = {
         // 最后回退到当前活跃的供应商/模型
         return {
             ...config,
+            provider: ProviderManager.data.activeProvider,
             endpoint: ProviderManager.getCurrentEndpoint(),
             ...ProviderManager.getCredentialConfig(ProviderManager.data.activeProvider),
             model: ProviderManager.getCurrentModelId()

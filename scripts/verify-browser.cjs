@@ -130,7 +130,7 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
             const reply = await client.send('Runtime.evaluate', { returnByValue: true, expression: `
                 (() => {
                     if (!window.__fixtureScreenshot || top !== window) return null;
-                    const selector = ['#correction-panel .cor-container','#ai-grading-settings.open','#asd-minimized-bar','#auto-submit-dialog']
+                    const selector = ['#correction-panel .cor-container','#ai-history-detail-drawer','#ai-grading-settings.open','#asd-minimized-bar','#auto-submit-dialog']
                         .find(selector => document.querySelector(selector)?.getClientRects().length);
                     const rect = selector && document.querySelector(selector).getBoundingClientRect();
                     return { name: window.__fixtureScreenshot.name, clip: rect && {
@@ -168,11 +168,11 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
             'dongni-nice-scoreboard', 'dongni-nice-keyboard', 'dongni-nice-adjust', 'dongni-nice-single-flow',
             'dongni-multi-paper', 'dongni-multi-paper-keyboard', 'dongni-multi-paper-trial', 'dongni-multi-paper-unattended',
             'dongni-multi-paper-spa', 'dongni-multi-paper-retry', 'dongni-multi-paper-interactions', 'dongni-multi-paper-conflict',
-            'dongni-multi-paper-slow-load',
+            'dongni-multi-paper-slow-load', 'dongni-multi-paper-errors', 'dongni-multi-paper-live-settings',
             'dongni-multi-paper-switch-normal', 'dongni-multi-paper-switch-trial', 'dongni-multi-paper-switch-unattended',
             'dongni-multi-paper-recovery-unattended', 'dongni-multi-paper-recovery-normal', 'dongni-multi-paper-recovery-trial',
             'dongni-multi-paper-recovery-exhausted',
-            'dongni-point-scores-1', 'dongni-point-scores-3', 'dongni-point-scores-4',
+            'dongni-point-scores-1', 'dongni-point-scores-3', 'dongni-point-scores-4', 'dongni-point-scores-errors-1',
             'dameijia', 'kaow', 'txdat', 'txdat-trial', 'bolexue', 'bolexue-multi', 'bolexue-trial', 'bolexue-review',
             'jiukexing-ready', 'jiukexing-multi', 'jiukexing-late', 'jiukexing-spa', 'zhixue', 'zhixue-homework',
             'zhixue-continuity-exam', 'zhixue-continuity-homework', 'zhixue-multi-paper', 'zhixue-multi-paper-container', 'haofenshu', 'yuandingbang',

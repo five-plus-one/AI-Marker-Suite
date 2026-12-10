@@ -95,6 +95,8 @@ window.GM_xmlhttpRequest=options=>{
        !get(grading,'aimarker-fast').offsetHeight,'批改页默认折叠，在标题显示已选模型和倍率');
    assert(id('answer-preview').getBoundingClientRect().top < innerHeight &&
        id('rubric-preview').getBoundingClientRect().top < innerHeight, '折叠时参考答案和评分标准保留在首屏');
+   assert(!grading.querySelector('.quick-model-header .quick-model-edit') &&
+       !grading.querySelector('.quick-model-edit').getClientRects().length, '折叠时标题栏只显示展开入口');
    await capture('grading-models-collapsed');
    toggle.click();
    assert(selected(workflow(grading,'fast')) && workflow(grading,'fast').textContent.includes('推荐') &&
@@ -108,16 +110,31 @@ window.GM_xmlhttpRequest=options=>{
    assert(get(grading,'aimarker-fast').textContent.includes('推荐'),'无人模式仍采用所选内置工作流推荐');
    assert(getComputedStyle(grading).backgroundColor==='rgb(255, 255, 255)'&&getComputedStyle(grading).colorScheme.includes('light'),'系统深色时保持浅色');
    assert(get(grading,'mimo-v2.6-flash').offsetHeight>=44 && !get(grading,'mimo-v2.6-flash').hasAttribute('title'),'模式操作支持触屏与共享提示');
+   assert(grading.querySelector('.quick-model-body .quick-model-edit').getClientRects().length > 0, '编辑入口位于展开区域');
    get(grading,'mimo-v2.6-flash').click();
    assert(PresetManager.getGradingWorkflow().model.model==='mimo-v2.6-flash' && get(ai,'mimo-v2.6-flash').getAttribute('aria-pressed')==='true','直接保存主模型并同步两个入口');
    await capture('grading-quick-models');
+   grading.querySelector('.quick-model-edit').click();
+   assert(id('wf-edit-model')?.value === 'mimo-v2.6-flash' &&
+       [...id('wf-edit-model').options].some(option => option.value === 'qwen3.8-flash') &&
+       WorkflowManager.getWorkflow('fast').model.model === 'mimo-v2.6-flash',
+       '快捷选择与工作流编辑使用相同模型，并载入云控选项');
+   await capture('workflow-edit-selected-model');
+   id('wf-edit-model').value = 'qwen3.8-flash';
+   const approveWorkflowEdit = showConfirmModal;
+   showConfirmModal = async () => true;
+   await id('wf-edit-save').onclick();
+   showConfirmModal = approveWorkflowEdit;
+   assert(selected(get(grading,'qwen3.8-flash')) && selected(get(ai,'qwen3.8-flash')) &&
+       PresetManager.getGradingWorkflow().model.model === 'qwen3.8-flash',
+       '编辑保存后快捷卡和实际调用同步采用新模型');
    workflow(grading,'normal').click();
    assert(id('workflow-select').value==='normal' && selected(workflow(ai,'normal')) &&
        selected(get(grading,'aimarker-pro')) && get(grading,'aimarker-pro').textContent.includes('5.73x') &&
        !grading.querySelector('.quick-model-roles'), '普通仅显示单模型，且两页同步推荐进阶版');
    await capture('grading-normal-model');
    id('workflow-select').value='fast';id('workflow-select').dispatchEvent(new Event('change'));
-   assert(selected(workflow(grading,'fast')) && selected(get(grading,'mimo-v2.6-flash')),
+   assert(selected(workflow(grading,'fast')) && selected(get(grading,'qwen3.8-flash')),
        '原 AI 选择器切回快速，保留此工作流的模型选择');
    WorkflowManager.addWorkflow('作文批改',{id:'custom-composition',model:WorkflowManager.getWorkflow('fast').model});
    renderWorkflowDropdown();
