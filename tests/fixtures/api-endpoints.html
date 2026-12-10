@@ -259,8 +259,8 @@ window.GM_xmlhttpRequest = request => {
                 '单评模式 推荐 单个 AI 评分，速度快、费用低，适合大多数日常题型。',
                 '双评模式 两个 AI 独立评分，分差较大时自动仲裁复核，适合分值高或较复杂的题目。'
             ].join(' '), '首次引导正文仅显示两张评分方式卡片及一句说明');
-        check([...get('ai-grading-settings').querySelectorAll('.about-section-title')].some(title => title.textContent === '运行统计'),
-            '设置关于页提供运行统计说明');
+        const aboutTitles = [...get('ai-grading-settings').querySelectorAll('.about-section-title')].map(title => title.textContent);
+        check(aboutTitles.includes('帮助与支持') && !aboutTitles.includes('运行统计'), '设置关于页提供产品帮助入口');
         check(getComputedStyle(card).colorScheme.includes('light') && getComputedStyle(card).backgroundColor === 'rgb(255, 255, 255)' &&
             workflows.every(input => input.closest('label').offsetHeight >= 44) &&
             [...card.querySelectorAll('.ai-modal-footer button')].every(button => button.offsetHeight >= 44) &&
