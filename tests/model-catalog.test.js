@@ -81,6 +81,7 @@ test('非法模型目录、旧版本和离线请求维持现有模型与倍率',
 test('内置工作流从云端获得默认、角色推荐和模型下架回退，自定义工作流保留原规则', () => {
     const { sb } = setup();
     const current = catalog(2);
+    current.models.push(model('aimarker-pro', 5.73));
     current.workflows = {
         fast: { recommended: true, primary: 'aimarker-fast' },
         normal: { recommended: false, primary: 'qwen-demo' },
@@ -93,7 +94,8 @@ test('内置工作流从云端获得默认、角色推荐和模型下架回退�
         return sb.getGradingModelChoice(configured, preferences, 'unattended', role);
     };
     assert.equal(choice('fast', null, 'primary').model.model, 'aimarker-fast');
-    assert.equal(choice('normal', null, 'primary').model.model, 'qwen-demo');
+    assert.equal(choice('normal', null, 'primary').model.model, 'aimarker-pro');
+    assert.equal(choice('normal', null, 'primary').recommended, 'aimarker-fast');
     assert.equal(choice('dual', null, 'primary').recommended, 'aimarker-fast');
     assert.equal(choice('dual', null, 'secondary').model.model, 'aimarker-fast');
     assert.equal(choice('dual', null, 'arbitration').model.model, 'qwen-demo');
@@ -106,6 +108,18 @@ test('内置工作流从云端获得默认、角色推荐和模型下架回退�
     assert.equal(choice('dual', preferences, 'secondary').model.model, 'aimarker-fast');
     const invalid = { ...current, revision: 4, workflows: { ...current.workflows, dual: { ...current.workflows.dual, arbitration: 'missing' } } };
     assert.equal(sb.applyOfficialModelCatalog(invalid), false);
+    const workflowTypes = {
+        single: { recommended: true, primary: 'aimarker-fast' },
+        dual: { recommended: true, primary: 'aimarker-fast', secondary: 'aimarker-fast', arbitration: 'aimarker-pro' }
+    };
+    const revision4 = { ...current, revision: 4, workflowTypes };
+    assert.equal(sb.applyOfficialModelCatalog({ ...revision4, workflowTypes: { single: workflowTypes.single } }), false);
+    assert.equal(sb.applyOfficialModelCatalog(revision4), true);
+    assert.equal(choice('normal', null, 'primary').model.model, 'aimarker-pro');
+    assert.equal(choice('normal', null, 'primary').recommended, 'aimarker-fast');
+    assert.equal(choice('dual', null, 'arbitration').recommended, 'aimarker-pro');
+    const legacyPreferences = { workflowId: 'normal', primary: { provider: '5plus1官方', model: 'qwen-demo' } };
+    assert.equal(choice('normal', legacyPreferences, 'primary').model.model, 'qwen-demo');
 });
 
 test('用官方令牌核对模型范围，切换令牌后重新读取，不影响云端总目录', async () => {

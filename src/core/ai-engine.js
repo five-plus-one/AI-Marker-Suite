@@ -123,9 +123,9 @@ function validModelCatalogLabel(value, limit, optional = false) {
         value === value.trim() && Array.from(value).length <= limit && !/[\u0000-\u001f\u007f-\u009f]/.test(value));
 }
 
-function validateModelWorkflows(workflows, supported) {
-    if (!workflows || typeof workflows !== 'object' || Object.keys(workflows).length !== 3) return false;
-    return ['fast', 'normal', 'dual'].every(id => {
+function validateModelWorkflows(workflows, supported, ids) {
+    if (!workflows || typeof workflows !== 'object' || Object.keys(workflows).length !== ids.length) return false;
+    return ids.every(id => {
         const entry = workflows[id];
         if (typeof entry?.recommended !== 'boolean' || !supported(entry.primary)) return false;
         return id === 'dual' ? supported(entry.secondary) && supported(entry.arbitration) :
@@ -134,7 +134,7 @@ function validateModelWorkflows(workflows, supported) {
 }
 
 function applyOfficialModelCatalog(catalog) {
-    const { revision, defaultModelId, multiplierNote, recommendations, workflows, models } = catalog || {};
+    const { revision, defaultModelId, multiplierNote, recommendations, workflows, workflowTypes, models } = catalog || {};
     if (!Number.isSafeInteger(revision) || revision <= officialModelCatalog.revision ||
         !validModelCatalogLabel(multiplierNote, 180) || !Array.isArray(models) || !models.length || models.length > 40) return false;
     const validated = new Map();
@@ -152,10 +152,11 @@ function applyOfficialModelCatalog(catalog) {
     const supported = id => validated.get(id)?.enabled && validated.get(id)?.vision;
     if (!supported(defaultModelId) || !recommendations || Object.keys(recommendations).length !== MODEL_RECOMMENDATION_KEYS.length ||
         MODEL_RECOMMENDATION_KEYS.some(role => !supported(recommendations[role]))) return false;
-    if (workflows !== undefined && !validateModelWorkflows(workflows, supported)) return false;
+    if (workflows !== undefined && !validateModelWorkflows(workflows, supported, ['fast', 'normal', 'dual'])) return false;
+    if (workflowTypes !== undefined && !validateModelWorkflows(workflowTypes, supported, ['single', 'dual'])) return false;
     officialModelCatalog = {
         revision, defaultModelId, multiplierNote, recommendations: Object.fromEntries(MODEL_RECOMMENDATION_KEYS.map(role => [role, recommendations[role]])),
-        workflows, models: [...validated.values()]
+        workflows, workflowTypes, models: [...validated.values()]
     };
     return true;
 }
@@ -245,6 +246,17 @@ function quickModelChoices(providerName) {
     return { official: false, models: Object.entries(provider?.models || {}).map(([id, info]) => ({ id, name: info?.label || id })) };
 }
 
+function builtinWorkflowType(workflow) {
+    if (!workflow?.isBuiltin) return null;
+    if (workflow.dualEval?.enabled) return workflow.id === 'dual' ? 'dual' : null;
+    return workflow.id === 'fast' || workflow.id === 'normal' ? 'single' : null;
+}
+
+function catalogWorkflowType(catalog, type) {
+    if (!catalog || !type) return null;
+    return catalog.workflowTypes?.[type] || catalog.workflows?.[type === 'single' ? 'fast' : type];
+}
+
 function getGradingModelChoice(workflow, preferences, mode, role) {
     const original = role === 'primary' ? workflow?.model : workflow?.dualEval?.[role];
     if (!original?.provider) return null;
@@ -253,7 +265,8 @@ function getGradingModelChoice(workflow, preferences, mode, role) {
     const recommendationKey = workflow.dualEval?.enabled ? {
         primary: 'dualPrimary', secondary: 'dualSecondary', arbitration: 'dualArbitration'
     }[role] : mode;
-    const workflowRecommendation = workflow.isBuiltin ? catalog?.workflows?.[workflow.id]?.[role] : null;
+    const workflowType = builtinWorkflowType(workflow);
+    const workflowRecommendation = catalogWorkflowType(catalog, workflowType)?.[role];
     const preferredRecommendation = workflowRecommendation || catalog?.recommendations[recommendationKey] || catalog?.defaultModelId;
     const recommended = [preferredRecommendation, catalog?.defaultModelId].find(id => models.some(model => model.id === id))
         || (choices.official ? models[0]?.id : undefined);
@@ -266,7 +279,9 @@ function getGradingModelChoice(workflow, preferences, mode, role) {
     const permissionFallback = choices.permission && !choices.permission.has(selected || original.model);
     const fallback = !!(choices.official && (permissionFallback || (selected && !preferred) ||
         (originalCatalogModel && !originalCatalogModel.enabled) || (original.explicit && !originalCatalogModel)));
-    const defaults = workflowRecommendation
+    // Preserve the configured model in presets that used the original normal workflow.
+    const followsRecommendation = workflowType !== 'single' || workflow.id !== 'normal';
+    const defaults = followsRecommendation && workflowRecommendation
         ? Object.values(WorkflowManager._getDefault().workflows).find(entry => entry.id === workflow.id) : null;
     const defaultModel = role === 'primary' ? defaults?.model : defaults?.dualEval?.[role];
     const useRecommendation = !original.explicit && workflowRecommendation && original.model !== recommended && original.model === defaultModel?.model;
