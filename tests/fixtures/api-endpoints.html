@@ -246,7 +246,11 @@ window.GM_xmlhttpRequest = request => {
         choice.click();
         check(document.activeElement === document.querySelector('input[name="ob-grading-mode"]:checked'), '选择批改模式后保留焦点');
         get('ob-next').click();
-        choice = document.querySelector('input[name="ob-workflow"][value="normal"]');
+        const workflows = [...document.querySelectorAll('input[name="ob-workflow"]')];
+        check(workflows.map(input => input.value).join() === 'fast,dual' &&
+            workflows[0].checked && workflows[0].closest('label').textContent.includes('单评') &&
+            workflows[1].closest('label').textContent.includes('双评'), '首次配置默认单评，并提供双评选项');
+        choice = workflows[1];
         choice.focus();
         check(document.activeElement === choice, '引导中的工作流可用键盘聚焦');
         choice.click();
@@ -255,7 +259,8 @@ window.GM_xmlhttpRequest = request => {
         check(get('ob-total-score')?.type === 'number', '整题批改可以在引导填写满分');
         get('ob-skip-ctx').click();
         check(get('ob-title').textContent === '方案已保存' && get('ob-start').textContent === '补充批改资料'
-            && PresetManager.data.list['线路验证后的方案'].gradingMode === 'normal', '稍后填写时保存方案并明确引导补齐必填资料');
+            && PresetManager.data.list['线路验证后的方案'].gradingMode === 'normal'
+            && PresetManager.data.list['线路验证后的方案'].workflowId === 'dual', '稍后填写时保存方案并明确引导补齐必填资料');
         const openPanel = openSettingsPanel;
         const switchPage = switchSettingsPage;
         let destination;
