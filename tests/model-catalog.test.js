@@ -78,6 +78,62 @@ test('非法模型目录、旧版本和离线请求维持现有模型与倍率',
     assert.equal(store.has('ai-marker-official-model-catalog-v1'),false);
 });
 
+test('内置工作流从云端获得默认、角色推荐和模型下架回退，自定义工作流保留原规则', () => {
+    const { sb } = setup();
+    const current = catalog(2);
+    current.workflows = {
+        fast: { recommended: true, primary: 'aimarker-fast' },
+        normal: { recommended: false, primary: 'qwen-demo' },
+        dual: { recommended: true, primary: 'aimarker-fast', secondary: 'aimarker-fast', arbitration: 'qwen-demo' }
+    };
+    assert.equal(sb.applyOfficialModelCatalog(current), true);
+    assert.equal(sb.readOfficialModelCache().workflows.normal.recommended, false);
+    const choice = (workflow, preferences, role) => {
+        const configured = vm.runInContext(`WorkflowManager.getWorkflow('${workflow}')`, sb);
+        return sb.getGradingModelChoice(configured, preferences, 'unattended', role);
+    };
+    assert.equal(choice('fast', null, 'primary').model.model, 'aimarker-fast');
+    assert.equal(choice('normal', null, 'primary').model.model, 'qwen-demo');
+    assert.equal(choice('dual', null, 'primary').recommended, 'aimarker-fast');
+    assert.equal(choice('dual', null, 'secondary').model.model, 'aimarker-fast');
+    assert.equal(choice('dual', null, 'arbitration').model.model, 'qwen-demo');
+    const preferences = { byWorkflow: { dual: { secondary: { provider: '5plus1官方', model: 'mimo-demo' } } } };
+    assert.equal(choice('dual', preferences, 'secondary').model.model, 'mimo-demo');
+    assert.equal(choice('fast', preferences, 'primary').model.model, 'aimarker-fast');
+    current.models[2].enabled = false;
+    current.recommendations.unattended = 'aimarker-fast';
+    assert.equal(sb.applyOfficialModelCatalog({ ...current, revision: 3 }), true);
+    assert.equal(choice('dual', preferences, 'secondary').model.model, 'aimarker-fast');
+    const invalid = { ...current, revision: 4, workflows: { ...current.workflows, dual: { ...current.workflows.dual, arbitration: 'missing' } } };
+    assert.equal(sb.applyOfficialModelCatalog(invalid), false);
+});
+
+test('用官方令牌核对模型范围，切换令牌后重新读取，不影响云端总目录', async () => {
+    const { sb } = setup();
+    assert.equal(sb.applyOfficialModelCatalog(catalog()), true);
+    const provider = vm.runInContext("ProviderManager.getProvider('5plus1官方')", sb);
+    const requestScopes = [];
+    sb.GM_xmlhttpRequest = options => {
+        requestScopes.push({ url: options.url, auth: options.headers.Authorization, redirected: options.redirect });
+        const entitled = options.headers.Authorization === 'Bearer fixture-with-access'
+            ? ['aimarker-fast', 'qwen-demo'] : ['aimarker-fast'];
+        queueMicrotask(() => options.onload({ status: 200, responseText: JSON.stringify({ data: entitled.map(id => ({ id })) }) }));
+        return { abort() {} };
+    };
+    provider.apiKey = 'fixture-limited';
+    await sb.refreshOfficialModelAccess();
+    assert.equal(sb.quickModelChoices('5plus1官方').models.length, 1);
+    assert.equal(sb.readOfficialModelCache().models.length, 3);
+    provider.apiKey = 'fixture-with-access';
+    await sb.refreshOfficialModelAccess();
+    assert.equal(sb.quickModelChoices('5plus1官方').models[1].id, 'qwen-demo');
+    assert.equal(requestScopes.length, 2);
+    assert.equal(requestScopes[0].url, 'https://api.ai.five-plus-one.com/v1/models');
+    assert.equal(requestScopes[0].redirected, 'error');
+    assert.equal(sb.aiHttpModelError(403, '', '该令牌无权访问模型 qwen3.8-flash'), 'AI_MODEL_ACCESS');
+    assert.equal(sb.aiHttpModelError(404, 'model_not_found', ''), 'AI_MODEL_UNAVAILABLE');
+});
+
 test('余额查询只用官方 Tools API，不把凭证放入正文、URL或结果，第三方没有查询凭证', async () => {
     const { sb } = setup();
     const key = 'sk-unit-test-wallet-key-123456';
@@ -102,4 +158,15 @@ test('余额查询只用官方 Tools API，不把凭证放入正文、URL或结�
     assert.equal(request.timeout,3000);
     sb.GM_xmlhttpRequest = options => { queueMicrotask(options.ontimeout); return {}; };
     await assert.rejects(() => sb.readMarkerWallet(key), error => error.message === 'network' && !String(error).includes(key));
+});
+
+test('余额需要重新授权的状态仅适用于已绑定的五加一账号', () => {
+    const { sb } = setup();
+    load({ sb }, 'src/core/marker-account.js');
+    assert.equal(sb.markerWalletNeedsReconnect(null, 401), false);
+    assert.equal(sb.markerWalletNeedsReconnect({ managed: false, credential: 'manual-key' }, 403), false);
+    assert.equal(sb.markerWalletNeedsReconnect({ managed: true, credential: '' }), true);
+    assert.equal(sb.markerWalletNeedsReconnect({ managed: true, credential: 'account-grant' }, 401), true);
+    assert.equal(sb.markerWalletNeedsReconnect({ managed: true, credential: 'account-grant' }, 403), true);
+    assert.equal(sb.markerWalletNeedsReconnect({ managed: true, credential: 'account-grant' }, 502), false);
 });

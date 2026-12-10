@@ -335,6 +335,9 @@ async function startAutoGrading() {
         await verifyNextGradingPaper(runContext);
 
         // 使用新的配置获取方式（优先工作流，回退直接配置）
+        const originalConfig = PresetManager.getActiveCallConfig();
+        if (originalConfig.officialApiLine) await refreshOfficialModelAccess();
+        requireCurrentGradingContext(runContext);
         const config = JSON.parse(JSON.stringify(PresetManager.getActiveCallConfig()));
         if (!config.apiKey && !config.officialAccountId) {
             openSettingsPanel();

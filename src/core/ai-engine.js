@@ -116,14 +116,25 @@ let officialModelCatalog = {
 };
 let officialModelRequest = null;
 let officialModelCheckedAt = null;
+let officialModelAccess;
 
 function validModelCatalogLabel(value, limit, optional = false) {
     return (optional && value === undefined) || (typeof value === 'string' && value.trim().length > 0 &&
         value === value.trim() && Array.from(value).length <= limit && !/[\u0000-\u001f\u007f-\u009f]/.test(value));
 }
 
+function validateModelWorkflows(workflows, supported) {
+    if (!workflows || typeof workflows !== 'object' || Object.keys(workflows).length !== 3) return false;
+    return ['fast', 'normal', 'dual'].every(id => {
+        const entry = workflows[id];
+        if (typeof entry?.recommended !== 'boolean' || !supported(entry.primary)) return false;
+        return id === 'dual' ? supported(entry.secondary) && supported(entry.arbitration) :
+            entry.secondary === undefined && entry.arbitration === undefined;
+    });
+}
+
 function applyOfficialModelCatalog(catalog) {
-    const { revision, defaultModelId, multiplierNote, recommendations, models } = catalog || {};
+    const { revision, defaultModelId, multiplierNote, recommendations, workflows, models } = catalog || {};
     if (!Number.isSafeInteger(revision) || revision <= officialModelCatalog.revision ||
         !validModelCatalogLabel(multiplierNote, 180) || !Array.isArray(models) || !models.length || models.length > 40) return false;
     const validated = new Map();
@@ -141,9 +152,10 @@ function applyOfficialModelCatalog(catalog) {
     const supported = id => validated.get(id)?.enabled && validated.get(id)?.vision;
     if (!supported(defaultModelId) || !recommendations || Object.keys(recommendations).length !== MODEL_RECOMMENDATION_KEYS.length ||
         MODEL_RECOMMENDATION_KEYS.some(role => !supported(recommendations[role]))) return false;
+    if (workflows !== undefined && !validateModelWorkflows(workflows, supported)) return false;
     officialModelCatalog = {
         revision, defaultModelId, multiplierNote, recommendations: Object.fromEntries(MODEL_RECOMMENDATION_KEYS.map(role => [role, recommendations[role]])),
-        models: [...validated.values()]
+        workflows, models: [...validated.values()]
     };
     return true;
 }
@@ -170,13 +182,65 @@ function refreshOfficialModelCatalog() {
     return officialModelRequest;
 }
 
+function refreshOfficialModelAccess() {
+    const providerName = '5plus1官方';
+    const provider = ProviderManager.getProvider(providerName);
+    const line = getOfficialApiLine(provider);
+    const endpoint = line && getOfficialApiEndpoint(line);
+    if (!endpoint || !isTrustedOfficialEndpoint(endpoint)) {
+        officialModelAccess = undefined;
+        return null;
+    }
+    const credentials = ProviderManager.getCredentialConfig(providerName);
+    const apiKey = credentials.officialAccountId ? markerManagedAccount()?.apiKey : credentials.apiKey;
+    if (!apiKey) {
+        officialModelAccess = undefined;
+        return null;
+    }
+    const url = new URL('/v1/models', endpoint).href;
+    const previous = officialModelAccess;
+    const sameCredential = previous?.url === url && previous.apiKey === apiKey;
+    if (sameCredential && (previous.request || Date.now() - previous.checkedAt < 300000)) return previous.request;
+    const access = { url, apiKey, checkedAt: Date.now(), ids: sameCredential ? previous.ids : undefined };
+    officialModelAccess = access;
+    access.request = new Promise(resolve => {
+        let timer, request;
+        const finish = ids => { clearTimeout(timer); resolve(ids); };
+        timer = setTimeout(() => { finish(); request?.abort(); }, 3000);
+        try {
+            request = GM_xmlhttpRequest({
+                method: 'GET', url, anonymous: true, redirect: 'error', timeout: 3000,
+                headers: { Authorization: `Bearer ${apiKey}` },
+                onload(response) {
+                    if (response.status !== 200 || (response.finalUrl && response.finalUrl !== url) ||
+                        typeof response.responseText !== 'string' || response.responseText.length > 1048576) return finish();
+                    try {
+                        const { data } = JSON.parse(response.responseText);
+                        if (Array.isArray(data) && data.every(model => typeof model?.id === 'string')) {
+                            return finish(new Set(data.map(model => model.id)));
+                        }
+                    } catch (_) { /* 维持本次连接已确认的可用模型。 */ }
+                    finish();
+                },
+                onerror: () => finish(), ontimeout: () => finish(), onabort: () => finish()
+            });
+        } catch (_) { finish(); }
+    }).then(ids => {
+        if (ids) access.ids = ids;
+    }).finally(() => { access.request = null; });
+    return access.request;
+}
+
 function quickModelChoices(providerName) {
     const provider = ProviderManager.getProvider(providerName);
     const official = providerName === '5plus1官方' && isOfficialModelProvider(provider);
     if (official) {
         const catalog = readOfficialModelCache();
         void refreshOfficialModelCatalog();
-        return { official, catalog, models: catalog.models.filter(model => model.enabled && model.vision) };
+        void refreshOfficialModelAccess();
+        const permission = officialModelAccess?.ids;
+        return { official, catalog, permission, checkingPermission: Boolean(officialModelAccess?.request && !permission),
+            models: catalog.models.filter(model => model.enabled && model.vision && (!permission || permission.has(model.id))) };
     }
     return { official: false, models: Object.entries(provider?.models || {}).map(([id, info]) => ({ id, name: info?.label || id })) };
 }
@@ -189,16 +253,27 @@ function getGradingModelChoice(workflow, preferences, mode, role) {
     const recommendationKey = workflow.dualEval?.enabled ? {
         primary: 'dualPrimary', secondary: 'dualSecondary', arbitration: 'dualArbitration'
     }[role] : mode;
-    const recommended = catalog?.recommendations[recommendationKey] || catalog?.defaultModelId;
-    const selected = preferences?.workflowId === workflow.id && preferences[role]?.provider === original.provider
-        ? preferences[role].model : null;
+    const workflowRecommendation = workflow.isBuiltin ? catalog?.workflows?.[workflow.id]?.[role] : null;
+    const preferredRecommendation = workflowRecommendation || catalog?.recommendations[recommendationKey] || catalog?.defaultModelId;
+    const recommended = [preferredRecommendation, catalog?.defaultModelId].find(id => models.some(model => model.id === id))
+        || (choices.official ? models[0]?.id : undefined);
+    const byWorkflow = preferences?.byWorkflow || {};
+    const workflowPreferences = Object.hasOwn(byWorkflow, workflow.id) ? byWorkflow[workflow.id] :
+        (preferences?.workflowId === workflow.id ? preferences : null);
+    const selected = workflowPreferences?.[role]?.provider === original.provider ? workflowPreferences[role].model : null;
     const preferred = selected ? models.find(model => model.id === selected) : null;
     const originalCatalogModel = catalog?.models.find(model => model.id === original.model);
-    const fallback = !!(choices.official && ((selected && !preferred) || (originalCatalogModel && !originalCatalogModel.enabled)));
-    const effective = fallback ? models.find(model => model.id === recommended) : preferred;
+    const permissionFallback = choices.permission && !choices.permission.has(selected || original.model);
+    const fallback = !!(choices.official && (permissionFallback || (selected && !preferred) ||
+        (originalCatalogModel && !originalCatalogModel.enabled)));
+    const defaults = workflowRecommendation
+        ? Object.values(WorkflowManager._getDefault().workflows).find(entry => entry.id === workflow.id) : null;
+    const defaultModel = role === 'primary' ? defaults?.model : defaults?.dualEval?.[role];
+    const useRecommendation = workflowRecommendation && original.model !== recommended && original.model === defaultModel?.model;
+    const effective = preferred || ((fallback || useRecommendation) ? models.find(model => model.id === recommended) : null);
     const model = !effective ? original : { ...original, model: effective.id,
         reasoningEffort: effective.id === original.model ? original.reasoningEffort || effective.defaultReasoning : effective.defaultReasoning };
-    return { ...choices, original, model, recommended, fallback };
+    return { ...choices, original, model, recommended, fallback, permissionFallback };
 }
 
 function getOfficialApiLine(provider) {
@@ -967,12 +1042,22 @@ function isBillingLimitError(status, code) {
         'insufficient_quota', 'billing_hard_limit_reached'].includes(code);
 }
 
-function aiHttpErrorMessage(status, billingLimit) {
+function aiHttpErrorMessage(status, billingLimit, modelError) {
     if (billingLimit) return '当前批改账户额度不足';
+    if (modelError === 'AI_MODEL_ACCESS') return '当前令牌无权使用此模型，请切换模型';
+    if (modelError === 'AI_MODEL_UNAVAILABLE') return '当前模型暂不可用，请切换模型';
     if (status === 429) return 'AI 服务繁忙，请稍后继续批改';
     if (status >= 500) return 'AI 服务暂时不可用，请稍后继续批改';
     if (status === 401) return 'AI 服务连接已失效，请检查账号连接或 API 密钥';
     return 'AI 服务暂时无法完成批改，请检查线路和模型设置';
+}
+
+function aiHttpModelError(status, code, detail) {
+    if (status === 403 && (code === 'model_access_denied' || /令牌无权访问模型|token.*(?:not allowed|no access).*model/i.test(detail))) {
+        return 'AI_MODEL_ACCESS';
+    }
+    if (code === 'model_not_found' || code === 'model_not_available' || code === 'model_not_supported') return 'AI_MODEL_UNAVAILABLE';
+    return undefined;
 }
 
 function callAIOnce(prompt, base64DataArray, config, onStreamUpdate, extraImages, maxTokens) {
@@ -983,6 +1068,11 @@ function callAIOnce(prompt, base64DataArray, config, onStreamUpdate, extraImages
             return Promise.reject(Error('五加一账号连接已变化，请确认账号后继续'));
         }
         apiKey = account.apiKey;
+    }
+    if (config.officialApiLine && officialModelAccess?.ids && officialModelAccess.apiKey === apiKey &&
+        officialModelAccess.url === new URL('/v1/models', config.endpoint).href &&
+        !officialModelAccess.ids.has(config.model)) {
+        return Promise.reject(Object.assign(new Error('当前令牌无权使用此模型，请切换模型'), { code: 'AI_MODEL_ACCESS' }));
     }
     const signal = config.signal || window.aiGradingState.abortController?.signal;
     let abortRequest, timeout, diagnosticRequest, diagnosticUsage, diagnosticResponseText;
@@ -1167,9 +1257,10 @@ function callAIOnce(prompt, base64DataArray, config, onStreamUpdate, extraImages
 
                     const billingLimit = isBillingLimitError(res.status, errorCode);
                     if (billingLimit) showInsufficientBalanceDialog(isOfficialModelProvider(config));
-                    const error = new Error(aiHttpErrorMessage(res.status, billingLimit));
+                    const modelError = aiHttpModelError(res.status, errorCode, errorMsg);
+                    const error = new Error(aiHttpErrorMessage(res.status, billingLimit, modelError));
                     error.status = res.status;
-                    if (billingLimit) error.code = 'BILLING_LIMIT';
+                    error.code = billingLimit ? 'BILLING_LIMIT' : modelError;
                     error.routeUnavailable = !billingLimit && !sawSSE && ([502, 503].includes(res.status)
                         || ([403, 451].includes(res.status) && /<html|<!doctype/i.test(responseText)));
                     return reject(error);
@@ -1203,7 +1294,7 @@ function callAIOnce(prompt, base64DataArray, config, onStreamUpdate, extraImages
 
                 console.log('[AI响应]', { finishReason, usage, reasoningChars, contentChars: fullText.length });
                 diagnosticUsage = usage;
-                if (streamError) return reject(new Error(`API响应错误: ${streamError}`));
+                if (streamError) return reject(Object.assign(new Error('模型返回异常'), { code: 'AI_RESPONSE_INVALID' }));
                 if (finishReason === 'length') {
                     const error = new Error(maxTokens === null
                         ? 'AI回答达到接口输出上限，结果不完整；请检查模型设置后继续批改'
@@ -1213,7 +1304,7 @@ function callAIOnce(prompt, base64DataArray, config, onStreamUpdate, extraImages
                 }
                 if (finishReason && finishReason !== 'stop') return reject(new Error(`AI响应未正常完成 (${finishReason})`));
                 if (sawSSE && !finishReason && !streamDone) return reject(new Error('AI响应未完整结束，请检查网络后继续批改'));
-                if (!fullText.trim()) return reject(new Error('AI未返回可用内容，请检查模型输出设置'));
+                if (!fullText.trim()) return reject(Object.assign(new Error('AI未返回可用内容，请检查模型输出设置'), { code: 'AI_RESPONSE_INVALID' }));
                 diagnosticOutcome = 'success';
                 resolve(fullText);
             },
@@ -1231,7 +1322,7 @@ function callAIOnce(prompt, base64DataArray, config, onStreamUpdate, extraImages
                 settled = true;
                 diagnosticOutcome = 'timeout';
                 if (diagnostic) reportTransport('timeout');
-                reject(new Error('请求超时'));
+                reject(Object.assign(new Error('请求超时'), { code: 'AI_TIMEOUT' }));
             }
         });
 
@@ -1241,7 +1332,7 @@ function callAIOnce(prompt, base64DataArray, config, onStreamUpdate, extraImages
             settled = true;
             diagnosticOutcome = 'timeout';
             if (diagnostic) reportTransport('timeout');
-            reject(new Error('请求超时'));
+            reject(Object.assign(new Error('请求超时'), { code: 'AI_TIMEOUT' }));
             request.abort();
         }, 120000);
 
