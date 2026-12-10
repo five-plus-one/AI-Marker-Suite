@@ -14,5 +14,6 @@ const FUULEA_SELECTORS = {
     OPTIONS: '.score-panel fl-score-list button',
     AUTO_LABEL: '.score-panel label',
     SUBMIT: '.question_score .submit-btn > button.ant-btn-primary',
+    ERROR: '.ant-message-error, .ant-notification-notice-error',
     BLOCKED: '.ant-modal-wrap, .ant-message-error, .ant-notification-notice-error',
 };

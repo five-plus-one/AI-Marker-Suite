@@ -158,7 +158,8 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
         const markviewHosts = Object.values(markviewOrigins).map(origin => new URL(origin).hostname);
         const markviewPath = '/mark/v6/view/fixture';
         const fixtures = ['embedded-ui', 'diagnostic-export', 'workflow', 'model-catalog', 'api-endpoints', 'renderer', 'bundle', 'output-mode', 'subscore', 'xinkao-cloud', 'xinkao-campus', 'xinkao-intranet', 'xinkao-public', 'qiwang', 'marking-oss-xinkao', 'yunhen', 'willclass', 'qitian', 'taowei', 'yuejuantong', 'bfzks', 'mxlm', 'baishi', 'xkw-cloud', 'eiduo', 'dcesa', 'review-evidence', 'question-guard', 'startup', 'startup-registration', 'startup-navigation', 'qiguang',
-            'browser-context-cookies', 'browser-context-local-storage', 'fuulea-single', 'fuulea-multi', 'fuulea-trial', 'fuulea-foreign-route',
+            'browser-context-cookies', 'browser-context-local-storage', 'fuulea-single', 'fuulea-multi', 'fuulea-trial',
+            'fuulea-forbidden', 'fuulea-foreign-route',
             'qiguang-original-deployment', 'qiguang-public-deployment', 'qiguang-private-deployment', 'qiguang-domain-deployment',
             'qiguang-late-deployment', 'qiguang-module-negative', 'qiguang-form-negative', 'ameqp-fast', 'ameqp-slow',
             'ameqp-multi', 'ameqp-fill-palette', 'ameqp-fill-keyboard', 'ameqp-unknown', 'ameqp-prefixed', 'ameqp-query', 'ameqp-unknown-multi', 'ameqp-mixed', 'qiguang-zhenxue-deployment',
@@ -254,6 +255,9 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
                 let body = '', type = 'text/plain', status = 404;
                 if (url.origin === 'https://ftbz.fuulea.com' && ['/mark', '/marking'].includes(url.pathname)) {
                     body = fuuleaHtml; type = 'text/html; charset=utf-8'; status = 200;
+                } else if (url.origin === 'https://ftbz.fuulea.com' && url.pathname === '/v2/exam/101/mark/'
+                    && url.search === '?arbitration=false' && event.params.request.method === 'POST') {
+                    body = '{"detail":"合成场景拒绝保存"}'; type = 'application/json'; status = 403;
                 } else if (url.origin === 'https://s-chengdu.100tifen.com' && /^\/fixture\/fuulea\/[ab]\.png$/.test(url.pathname)) {
                     body = fuuleaAnswer; type = 'image/png'; status = 200;
                 } else if (url.hostname === 'www.xinjiaoyu.com') {
