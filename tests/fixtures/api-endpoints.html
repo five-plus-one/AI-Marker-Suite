@@ -4,7 +4,7 @@
 <title>5plus1API 端点切换</title>
 <script>
 const storage = new Map(), checks = [], requests = [];
-let outcomes = [], failStorage = false, cloudPolicy, deferredModelCatalog;
+let outcomes = [], failStorage = false, cloudPolicy;
 const cloudRequests = [], flowRequests = [], authorizationTabs = [];
 const flowId = 'a'.repeat(32);
 let claimedAccount;
@@ -32,10 +32,6 @@ window.GM_xmlhttpRequest = request => {
             return { abort() {} };
         }
         cloudRequests.push({ url: request.url, headers: request.headers, anonymous: request.anonymous });
-        if (deferredModelCatalog === true && request.url === SCRIPT_CONFIG.API_MODELS_URL) {
-            deferredModelCatalog = request;
-            return { abort() {} };
-        }
         queueMicrotask(() => cloudPolicy ? request.onload({ status: 200, finalUrl: request.url, responseText: JSON.stringify(cloudPolicy) }) : request.onerror());
         return { abort() {} };
     }
@@ -231,11 +227,6 @@ window.GM_xmlhttpRequest = request => {
         ProviderManager.saveOfficialConnection('backup');
         refreshOfficialEndpointOptions();
         reset('network', 'ok');
-        const fixtureBuildChannel = window.getBuildChannel;
-        window.getBuildChannel = () => 'preview';
-        await officialModelRequest;
-        officialModelCheckedAt = null;
-        deferredModelCatalog = true;
         showOnboardingDialog(true, 'first-launch');
         const until = async predicate => {
             const deadline = Date.now() + 2000;
@@ -260,37 +251,20 @@ window.GM_xmlhttpRequest = request => {
             workflows[0].checked && get('ob-single-title').textContent.includes('单评模式') &&
             get('ob-single-title').textContent.includes('推荐') && get('ob-dual-title').textContent === '双评模式',
             '首次配置默认推荐单评，并提供双评选项');
-        check(get('ob-single-info').textContent.includes('阅卷极速版（1x）') &&
-            !get('ob-dual-models').textContent.includes('5.73x'), '目录加载前可继续使用引导并显示极速版兜底');
-        const model = (id, name, multiplier) => ({
-            id, name, multiplier, multiplierLabel: multiplier + 'x', family: '五加一官方', summary: '阅卷模型',
-            enabled: true, vision: true
-        });
-        const catalog = {
-            revision: 4, defaultModelId: 'aimarker-fast', multiplierNote: '以阅卷极速版为 1x',
-            recommendations: { normal: 'aimarker-fast', trial: 'aimarker-fast', unattended: 'aimarker-fast',
-                dualPrimary: 'aimarker-fast', dualSecondary: 'aimarker-fast', dualArbitration: 'aimarker-pro' },
-            workflowTypes: { single: { recommended: true, primary: 'aimarker-fast' },
-                dual: { recommended: true, primary: 'aimarker-fast', secondary: 'aimarker-fast', arbitration: 'aimarker-pro' } },
-            models: [model('aimarker-fast', '阅卷极速版', 1), model('aimarker-pro', '阅卷进阶版', 5.73)]
-        };
-        const currentChoice = workflows[0];
-        currentChoice.focus();
-        deferredModelCatalog.onload({ status: 200, finalUrl: deferredModelCatalog.url, responseText: JSON.stringify(catalog) });
-        deferredModelCatalog = null;
-        await until(() => get('ob-dual-models').textContent.includes('阅卷进阶版（5.73x）'));
         const card = get('ai-onboarding').querySelector('.ai-onboarding-workflow');
-        check(get('ob-dual-models').textContent.includes('阅卷进阶版（5.73x）') && document.activeElement === currentChoice,
-            '用在线目录更新仲裁模型倍率并保留键盘焦点');
-        check(get('ob-single-info').textContent.includes('费用低') && get('ob-dual-info').textContent.includes('分差超过设定值时自动由仲裁模型复核') &&
-            card.querySelector('.ob-workflow-help').textContent.includes('工作流与模型'), '说明适用题型、仲裁规则和快捷切换');
-        check(card.querySelector('.ob-workflow-privacy').textContent.includes('不含 API 密钥、学生信息或答卷内容'),
-            '预览引导说明运行统计和采集范围');
+        const content = card.querySelector('.ai-modal-body');
+        check(content.children.length === 1 && content.firstElementChild.getAttribute('role') === 'radiogroup' &&
+            content.firstElementChild.children.length === 2 &&
+            content.innerText.trim().replace(/\s+/g, ' ') === [
+                '单评模式 推荐 单个 AI 评分，速度快、费用低，适合大多数日常题型。',
+                '双评模式 两个 AI 独立评分，分差较大时自动仲裁复核，适合分值高或较复杂的题目。'
+            ].join(' '), '首次引导正文仅显示两张评分方式卡片及一句说明');
+        check([...get('ai-grading-settings').querySelectorAll('.about-section-title')].some(title => title.textContent === '运行统计'),
+            '设置关于页提供运行统计说明');
         check(getComputedStyle(card).colorScheme.includes('light') && getComputedStyle(card).backgroundColor === 'rgb(255, 255, 255)' &&
             workflows.every(input => input.closest('label').offsetHeight >= 44) &&
             [...card.querySelectorAll('.ai-modal-footer button')].every(button => button.offsetHeight >= 44) &&
             card.scrollWidth <= card.clientWidth, '深色系统下保持浅色，卡片和按钮可触控且不横向溢出');
-        currentChoice.blur();
         await window.__captureBrowserFixture?.('assessment-workflows');
         choice = workflows[1];
         choice.focus();
@@ -298,11 +272,6 @@ window.GM_xmlhttpRequest = request => {
         choice.click();
         check(document.activeElement === document.querySelector('input[name="ob-workflow"]:checked'), '选择工作流后保留焦点');
         await window.__captureBrowserFixture?.('dual-selected');
-        window.getBuildChannel = () => 'stable';
-        document.querySelector('input[name="ob-workflow"][value="fast"]').click();
-        check(!get('ai-onboarding').querySelector('.ob-workflow-privacy'), '稳定版按实际采集范围展示说明');
-        document.querySelector('input[name="ob-workflow"][value="dual"]').click();
-        window.getBuildChannel = fixtureBuildChannel;
         get('ob-next').click();
         check(get('ob-total-score')?.type === 'number', '整题批改可以在引导填写满分');
         get('ob-skip-ctx').click();
@@ -414,7 +383,7 @@ window.GM_xmlhttpRequest = request => {
         check(get('manual-api-field').open && get('official-account-field').hidden, '自定义服务直接展示手填设置');
         const routingRequests = cloudRequests.filter(request => request.url === SCRIPT_CONFIG.API_ROUTING_URL);
         const modelRequests = cloudRequests.filter(request => request.url === SCRIPT_CONFIG.API_MODELS_URL);
-        check(routingRequests.length === 1 && modelRequests.length === 2 &&
+        check(routingRequests.length === 1 && modelRequests.length === 1 &&
             [...routingRequests, ...modelRequests].every(request => request.anonymous && !request.headers),
             '线路和模型目录的读取独立于密钥与答卷');
         const cloudMain = 'https://regional-fixture.ai.five-plus-one.com/v1/chat/completions';
