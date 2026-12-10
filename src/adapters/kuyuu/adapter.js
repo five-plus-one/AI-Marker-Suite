@@ -91,6 +91,10 @@ const KuyuuAdapter = {
         return m ? m[1] : null;
     },
 
+    getPaperIdentity() {
+        return this._getCurrentPaperId();
+    },
+
     /**
      * 获取答题卡图片。
      * 实测结论（勿再改回猜测路径）：
@@ -202,46 +206,63 @@ const KuyuuAdapter = {
         return inputs;
     },
 
-    fillScores(scores) {
-        const inputs = this.getScoreInputs();
-        if (inputs.length === 0) {
-            console.warn('[酷鱼网] 未找到分数输入框');
-            return false;
-        }
+    _beginScoreAction(guard) {
+        const paperId = this.getPaperIdentity();
+        const taskId = this.getTaskIdentifier();
+        const params = new URLSearchParams(window.location.search);
+        const state = window.aiGradingState;
+        const run = state?.activeRun;
+        const signal = state?.abortController?.signal;
+        const hasTarget = !!(paperId && params.get('examid') && params.get('itemid'));
+        let invalidated = false;
+        const action = {
+            isCurrent: () => {
+                if (invalidated) return false;
+                invalidated = !hasTarget || this._scoreAction !== action || !this.isMarkingPage() ||
+                    window.aiGradingState !== state || state?.activeRun !== run || state?.isPaused ||
+                    signal?.aborted || guard?.signal?.aborted || guard?.isCurrent?.() === false ||
+                    this.getTaskIdentifier() !== taskId || this.getPaperIdentity() !== paperId;
+                return !invalidated;
+            },
+            verify: () => guard?.verify?.(),
+            confirmedByUser: guard?.confirmedByUser === true
+        };
+        this._scoreAction = action;
+        return action;
+    },
 
-        // 数据安全：两遍式全或无（#296，模板=guangda #275）——先全量校验，
-        // 任一缺失/错位即整体拒绝，全部命中才写入，不留半填状态
-        if (scores.length > inputs.length) {
-            console.warn(`⚠️ [酷鱼网] 分数个数(${scores.length})多于输入框数(${inputs.length})（配置错位）→ 拒绝`);
-            return false;
-        }
-        for (let i = 0; i < inputs.length; i++) {
-            if (scores[i] === null || scores[i] === undefined) {
-                console.warn(`⚠️ [酷鱼网] ${inputs[i].label} 无 AI 分数（第 ${i + 1} 题缺失）→ 拒绝`);
-                return false;
-            }
-        }
+    fillScores(scores, guard) {
+        const action = this._beginScoreAction(guard);
+        if (!action.isCurrent() || !Array.isArray(scores) || !scores.length) return false;
 
-        // 确保「键」打分模式激活
+        // 切换模式可能重绘打分表格，校验和写入使用切换后的同一组输入框。
         this._ensureKeyboardMode();
+        if (!action.isCurrent()) return false;
+        const inputs = this.getScoreInputs();
+        if (scores.length !== inputs.length || Array.from(scores).some(score => !Number.isFinite(score) || score < 0) ||
+            inputs.some(({ element }) => !element.isConnected || element.disabled || element.readOnly)) {
+            console.warn('[酷鱼网] 分数与当前输入框不匹配，已停止填分');
+            return false;
+        }
 
         const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
-
         for (let i = 0; i < inputs.length; i++) {
             const input = inputs[i].element;
-            const score = scores[i];
+            const canWrite = () => action.isCurrent() && input.isConnected && !input.disabled && !input.readOnly;
+            if (!canWrite()) return false;
+            setter.call(input, scores[i]);
 
-            setter.call(input, score);
-
-            // jQuery 页面需触发多种事件
-            input.dispatchEvent(new Event('input', { bubbles: true }));
-            input.dispatchEvent(new Event('change', { bubbles: true }));
-            input.dispatchEvent(new Event('blur', { bubbles: true }));
-            input.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true }));
+            // 页面会在输入事件中同步更新评分状态，逐次确认原卷与输入框仍有效。
+            for (const type of ['input', 'change', 'blur', 'keyup']) {
+                if (!canWrite()) return false;
+                const EventType = type === 'keyup' ? KeyboardEvent : Event;
+                input.dispatchEvent(new EventType(type, { bubbles: true }));
+            }
         }
+        if (!action.isCurrent()) return false;
 
-        console.log(`[酷鱼网] 填入 ${inputs.length}/${inputs.length} 个分数`);
-        this._autoConfirmScoreDialog(guard);
+        console.log(`[酷鱼网] 填入 ${inputs.length} 个分数`);
+        this._autoConfirmScoreDialog(action);
         return true;
     },
 
@@ -251,20 +272,32 @@ const KuyuuAdapter = {
      * 弹窗可能在填分后或提交后出现，延迟不定，故多次重试。
      * 只点确定（key="ok"），绝不动取消（key="cancel"）。
      */
-    _autoConfirmScoreDialog(guard) {
+    _autoConfirmScoreDialog(action) {
         const confirmed = new WeakSet();
+        let verifying = false;
+        const canConfirm = () => action.isCurrent() &&
+            (!window.aiGradingState?.countdownPaused || action.confirmedByUser);
+        const readConfirmButton = () => {
+            const buttons = Array.from(document.querySelectorAll('.plg-dialog button[key="ok"]'))
+                .filter(button => button.isConnected && !button.disabled && button.offsetParent !== null);
+            return buttons.length === 1 ? buttons[0] : null;
+        };
         const tryClick = async () => {
-            if (guard && !guard.isCurrent()) return false;
-            // 只认带 key="ok" 的确定按钮，且必须在可见弹窗内
-            const okBtn = Array.from(document.querySelectorAll('.plg-dialog button[key="ok"]'))
-                .find(b => b.offsetParent !== null);
+            if (verifying || !canConfirm()) return false;
+            const okBtn = readConfirmButton();
             if (!okBtn || confirmed.has(okBtn)) return false;
-            confirmed.add(okBtn);
-            try { if (guard) await guard.verify(); } catch (_) { return false; }
-            if (guard && !guard.isCurrent()) return false;
-            console.log('[酷鱼网] 检测到分数确认弹窗，自动点击确定');
-            okBtn.click();
-            return true;
+            verifying = true;
+            try {
+                if (await action.verify() === false || !canConfirm() || readConfirmButton() !== okBtn) return false;
+                confirmed.add(okBtn);
+                console.log('[酷鱼网] 检测到分数确认弹窗，自动点击确定');
+                okBtn.click();
+                return true;
+            } catch (_) {
+                return false;
+            } finally {
+                verifying = false;
+            }
         };
         // 覆盖不同弹出延迟；多弹窗场景下一次点击后重新计时
         [150, 400, 800, 1500].forEach(delay => {
@@ -278,9 +311,10 @@ const KuyuuAdapter = {
     },
 
     submitGrade(guard) {
-        if (guard && !guard.isCurrent()) return false;
+        const action = this._beginScoreAction(guard);
+        if (!action.isCurrent()) return false;
         const btn = document.querySelector(KUYUU_SELECTORS.SUBMIT_BUTTON);
-        if (!btn) {
+        if (!btn || !btn.isConnected || btn.disabled || btn.offsetParent === null) {
             console.warn('[酷鱼网] 未找到提交按钮');
             return false;
         }
@@ -288,19 +322,19 @@ const KuyuuAdapter = {
         console.log('[酷鱼网] 点击提交按钮');
 
         // 提交后可能弹分数确认弹窗，异步处理不阻塞主流程
-        this._autoConfirmScoreDialog();
+        this._autoConfirmScoreDialog(action);
 
         return true;
     },
 
-    async waitForNextPaper(oldImageUrl) {
+    async waitForNextPaper(_oldImageUrl, { paperId, taskId, signal } = {}) {
         const timeout = 30000;
         const interval = 500;
         const startTime = Date.now();
-        const oldPaperId = this._getCurrentPaperId();
-        const oldTaskId = this.getTaskIdentifier();
+        const oldPaperId = paperId || this.getPaperIdentity();
+        const oldTaskId = taskId || this.getTaskIdentifier();
 
-        while (Date.now() - startTime < timeout) {
+        while (!signal?.aborted && Date.now() - startTime < timeout) {
             // 优先：页脚试卷号变化（实测权威切卷信号）
             const newPaperId = this._getCurrentPaperId();
             if (oldPaperId && newPaperId && newPaperId !== oldPaperId) {
