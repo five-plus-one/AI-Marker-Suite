@@ -22,6 +22,7 @@ const params = new URLSearchParams(location.search);
 const type = Number(params.get('mode').split('-').at(-1));
 const transportErrors = params.get('mode').includes('-errors-');
 let errorStatus = 404;
+let failDual = '';
 const rows = type === 1 ? [2] : type === 3 ? [1, 1] : [2, 1];
 const chapter = params.get('readBlockId');
 const exam = params.get('examPaperId');
@@ -135,7 +136,7 @@ const config = {
     } } }),
     'ai-grading-workflows': JSON.stringify({ workflows:{ points:{ id:'points', model:{ provider:'Fixture', model:'fixture' }, dualEval:null } }, activeWorkflow:'points' }),
     'ai-grading-providers-v2': JSON.stringify({ providers:{ Fixture:{ endpoint:'https://ai.fixture.invalid/v1/chat/completions',
-        apiKey:'fixture-api-secret', models:{fixture:{}} } }, activeProvider:'Fixture', activeModel:'fixture' })
+        apiKey:'fixture-api-secret', models:{fixture:{},'fixture-b':{}} } }, activeProvider:'Fixture', activeModel:'fixture' })
 };
 window.GM_getValue = (name, fallback) => config[name] ?? fallback;
 window.GM_setValue = (name, value) => { config[name] = value; };
@@ -161,8 +162,9 @@ window.GM_xmlhttpRequest = request => {
             request.onerror?.(new Error('fixture route'));
             return;
         }
-        if (transportErrors) {
-            request.onload({ status: errorStatus, responseText: 'upstream fixture-private-key' });
+        const selectedModel = JSON.parse(request.data).model;
+        if (transportErrors && (!failDual || selectedModel === 'fixture' || failDual === 'both')) {
+            request.onload({ status: selectedModel === 'fixture-b' ? 502 : errorStatus, responseText: 'upstream fixture-private-key' });
             return;
         }
         const unitText = labels.map((label, index) => label + '分数：' + Number(index === 0) + '\n' + label + '评语：已核对要点').join('\n');
@@ -202,6 +204,31 @@ window.GM_xmlhttpRequest = request => {
                     .some(element => element.textContent.includes(phrase + '（HTTP ' + code + '） · Fixture/fixture')), '评分故障详情未显示');
                 assert(!writes.length && !document.body.innerText.includes('fixture-private-key'), '请求故障不填分且隐藏上游调试内容');
                 await capture('single-http-' + code);
+                document.querySelectorAll('.toast-notification').forEach(element => element.remove());
+            }
+            document.querySelector('.ai-settings-btn').click();
+            const drawer = byId('ai-grading-settings');
+            await until(() => drawer.classList.contains('open'), '双评设置未打开');
+            drawer.querySelector('[data-page="ai"]').click();
+            drawer.querySelector('#quick-model-for-ai .quick-model-edit').click();
+            await until(() => byId('wf-edit-dual'), '工作流编辑未打开');
+            byId('wf-edit-dual').click();
+            byId('wf-edit-sec-model').value = 'fixture-b';
+            await byId('wf-edit-save').onclick();
+            await until(() => !byId('wf-edit-dual'), '双评工作流未保存');
+            drawer.querySelector('.close-btn').click();
+            errorStatus = 404;
+            for (const failure of ['one','both']) {
+                failDual = failure;
+                await until(() => !document.querySelector('.ai-grade-btn').disabled, '批改按钮仍在等待');
+                document.querySelector('.ai-grade-btn').click();
+                const matching = () => [...document.querySelectorAll('.toast-notification.error')].find(element =>
+                    element.textContent.includes('模型A：接口不存在或模型未找到（HTTP 404） · Fixture/fixture') &&
+                    (failure === 'one' || element.textContent.includes('模型B：网关错误（HTTP 502） · Fixture/fixture-b')));
+                await until(matching, '双评错误未展示具体模型');
+                assert((failure === 'both') === matching().textContent.includes('模型B：') && !writes.length,
+                    '单边或双边失败均停在原卷并显示具体角色');
+                await capture('dual-http-' + failure);
                 document.querySelectorAll('.toast-notification').forEach(element => element.remove());
             }
             emit({passed:true});
