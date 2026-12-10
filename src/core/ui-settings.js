@@ -4130,7 +4130,7 @@ function showOnboardingDialog(forceShow, mode) {
                 ${s.apiStep && !account && !manualKeyEntry ? 'data-marker-account-controls="onboarding"' : ''}
                 style="max-height:85vh;display:flex;flex-direction:column;">
                 <div class="ai-modal-header" style="display:flex;align-items:center;gap:10px;padding:20px 24px 12px;border-bottom:1px solid rgba(0,0,0,0.06);flex-shrink:0;">
-                    ${s.apiStep ? '' : '<span aria-hidden="true" style="font-size:20px;">🎓</span>'}
+                    ${s.apiStep || s.workflowStep ? '' : '<span aria-hidden="true" style="font-size:20px;">🎓</span>'}
                     <span id="ob-title">${title}</span>
                 </div>
                 <div class="ai-modal-body" style="overflow-y:auto;flex:1;min-height:0;padding:20px 24px;">
@@ -4152,7 +4152,6 @@ function showOnboardingDialog(forceShow, mode) {
                 </div>
             </div>
         `;
-        if (s.workflowStep) updateWorkflowModelLabels();
         bindEvents(account);
         if (account && !accountCheck && !_onboardingReconnect) queueMicrotask(() => {
             if (!accountCheck) testOnboardingAccountRoute();
@@ -4331,42 +4330,19 @@ function showOnboardingDialog(forceShow, mode) {
                         aria-labelledby="ob-single-title" aria-describedby="ob-single-info">
                     <span class="ob-workflow-content">
                         <strong id="ob-single-title">${quickWorkflowLabels.single}模式 <span class="ob-workflow-recommendation">推荐</span></strong>
-                        <span id="ob-single-info">默认使用<span data-ob-model="single"></span>，速度快、费用低，适合大多数日常题型。</span>
+                        <span id="ob-single-info">单个 AI 评分，速度快、费用低，适合大多数日常题型。</span>
                     </span>
                 </label>
                 <label class="ob-workflow-option">
                     <input type="radio" name="ob-workflow" value="dual" ${selectedWorkflow === 'dual' ? 'checked' : ''}
-                        aria-labelledby="ob-dual-title" aria-describedby="ob-dual-info ob-dual-models">
+                        aria-labelledby="ob-dual-title" aria-describedby="ob-dual-info">
                     <span class="ob-workflow-content">
                         <strong id="ob-dual-title">${quickWorkflowLabels.dual}模式</strong>
-                        <span id="ob-dual-info">主、副模型独立评分，分差超过设定值时自动由仲裁模型复核。适合分值高或评分细则复杂的题目。</span>
-                        <span id="ob-dual-models" class="ob-workflow-models">
-                            <b class="ob-workflow-defaults-title">默认模型</b>
-                            <span><b>主模型</b> <span data-ob-model="primary"></span></span>
-                            <span><b>副模型</b> <span data-ob-model="secondary"></span></span>
-                            <span><b>仲裁模型</b> <span data-ob-model="arbitration"></span></span>
-                        </span>
+                        <span id="ob-dual-info">两个 AI 独立评分，分差较大时自动仲裁复核，适合分值高或较复杂的题目。</span>
                     </span>
                 </label>
             </div>
-            <p class="ob-workflow-help">在批改设置的「<b>工作流与模型</b>」中，可随时一键切换阅卷进阶版、DeepSeek、通义千问等模型。双评可分别更换主模型、副模型和仲裁模型。</p>
-            ${['dev', 'preview'].includes(getBuildChannel()) ? `
-                <p class="ob-workflow-privacy"><b>运行统计</b> 此版本会向官方发送运行状态、版本、模型和批改进度，用于改善服务。不含 API 密钥、学生信息或答卷内容。</p>
-            ` : ''}
         `;
-    }
-
-    function updateWorkflowModelLabels() {
-        const catalog = readOfficialModelCache();
-        const single = catalogWorkflowType(catalog, 'single');
-        const dual = catalogWorkflowType(catalog, 'dual');
-        const defaults = { single: single?.primary, primary: dual?.primary, secondary: dual?.secondary, arbitration: dual?.arbitration };
-        for (const label of overlay.querySelectorAll('[data-ob-model]')) {
-            const role = label.dataset.obModel;
-            const model = catalog.models.find(entry => entry.id === defaults[role]);
-            label.textContent = model ? model.name + '（' + model.multiplierLabel + '）' :
-                role === 'arbitration' ? '进阶模型' : '阅卷极速版（1x）';
-        }
     }
 
     function renderCtxStep() {
@@ -4705,9 +4681,6 @@ function showOnboardingDialog(forceShow, mode) {
 
     getUIRoot().appendChild(overlay);
     render();
-    void refreshOfficialModelCatalog()?.then(() => {
-        if (overlay.isConnected && getStepInfo().workflowStep) updateWorkflowModelLabels();
-    });
 }
 
 // ========== 余额不足提示 ==========

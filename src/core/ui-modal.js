@@ -151,15 +151,11 @@ function ensureModalStyles() {
         .ob-workflow-option input:focus-visible { outline: none; }
         .ob-workflow-content { display: grid; gap: 4px; font-size: 13px; overflow-wrap: anywhere; }
         .ob-workflow-content strong { font-size: 15px; color: var(--ob-ink); }
+        .ob-workflow-content > span { text-wrap: pretty; }
         .ob-workflow-recommendation {
             display: inline-block; padding: 0 6px; border-radius: 5px; background: #dceafb;
             color: #244a77; font-size: 11px; font-weight: 600; vertical-align: 1px;
         }
-        .ob-workflow-models { display: flex; flex-wrap: wrap; gap: 2px 13px; padding-top: 4px; }
-        .ob-workflow-defaults-title { flex-basis: 100%; }
-        .ob-workflow-models b, .ob-workflow-help b, .ob-workflow-privacy b { color: var(--ob-ink); }
-        .ob-workflow-help, .ob-workflow-privacy { margin: 12px 0 0; font-size: 13px; color: var(--ob-muted); }
-        .ob-workflow-privacy { padding-top: 10px; border-top: 1px solid var(--ob-line); }
         .ai-onboarding-account .ai-modal-header { font-size: 20px; color: var(--ob-ink); }
         .ai-onboarding-account .ai-modal-body { color: var(--ob-muted); }
         .ai-onboarding-account .ai-modal-footer { align-items: center; flex-wrap: wrap; }
