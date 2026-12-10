@@ -1,0 +1,202 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>从一教育多人阅卷</title>
+<style>
+  body { margin: 12px; font: 15px system-ui, sans-serif; }
+  .main-content { display: grid; grid-template-columns: minmax(0, 1fr) 150px; gap: 12px; }
+  .paper-item { padding: 6px; border: 1px solid #bbb; }
+  .paper-images img { display: block; max-width: 100%; height: 130px; object-fit: contain; }
+  .score-btn, .grid-score-btn { display: inline-block; margin: 2px; }
+  .score-btn.active { background-color: #c9dccc; }
+  #result { display: none; }
+</style>
+<div class="multiple-mark">
+  <div class="mark-header"><span class="block-name">题块1</span></div>
+  <div class="main-content">
+    <div class="papers-container"><div class="papers-wrapper"></div></div>
+    <div class="scoring-panel">
+      <div class="score-grid"></div>
+      <button class="submit-btn">下一批</button>
+    </div>
+  </div>
+</div>
+<pre id="result"></pre>
+<script>
+const params = new URLSearchParams(location.search);
+const rejected = params.get('fixture') === 'batch-rejected';
+const root = document.querySelector('.multiple-mark');
+const wrapper = root.querySelector('.papers-wrapper');
+const endpoint = 'https://ai.fixture.invalid/v1/chat/completions';
+const cdn = 'https://csourcen.cyeeedu.com';
+const source = name => cdn + '/fixture/congyi/' + name + '.png?x-oss-process=image/crop,x_10,y_20,w_400,h_240';
+const point = { pointId: 15, name: '二.15', orgScore: 18 };
+const task = (id, image, submitted = false) => ({
+    id, paperId: 200 + id, sortIndex: id, blockId: 101, submitted, submitting: false,
+    scores: [{ ...point, stuScore: submitted ? 3 : '' }], blockImg: Array.isArray(image) ? image.map(source) : [source(image)]
+});
+const vm = root.__vue__ = {
+    $el: root, blockId: '101', taskType: '1', scores: [point], step: 1, autoSubmitAll: true,
+    reviewedCount: 1, info: { progress: { total: 4 } },
+    tasks: [task(1, ['a', 'd']), task(2, 'b'), task(3, 'e', true)]
+};
+sessionStorage.removeItem('ai-grading-batch-submit:congyi_' + JSON.stringify([vm.blockId, vm.taskType]));
+const attempts = [], modelImages = [];
+let advances = 0;
+const notice = text => {
+    const element = document.createElement('div');
+    element.className = 'el-message--error';
+    element.textContent = text;
+    document.body.append(element);
+};
+function render() {
+    wrapper.replaceChildren(...vm.tasks.map(item => {
+        const card = document.createElement('div');
+        card.className = 'paper-item';
+        card.innerHTML = '<div class="paper-header"><span class="paper-info"></span></div>' +
+            '<div class="paper-images"></div><div class="paper-score-bar"></div>';
+        card.querySelector('.paper-info').textContent = '（试卷：' + item.paperId + '）';
+        for (const url of item.blockImg) {
+            const bounds = document.createElement('div');
+            bounds.className = 'image-container';
+            const img = document.createElement('img');
+            img.src = url;
+            bounds.append(img);
+            card.querySelector('.paper-images').append(bounds);
+        }
+        for (let score = 0; score <= 18; score++) {
+            const button = document.createElement('span');
+            button.className = 'score-btn';
+            button.textContent = score;
+            button.onclick = () => {
+                const given = item.scores[0];
+                given.stuScore = score;
+                button.classList.add('active');
+                if (item.submitted || item.submitting) return;
+                item.submitting = true;
+                attempts.push([item.id, score]);
+                setTimeout(() => {
+                    item.submitting = false;
+                    if (rejected && item.id === 2) { notice('提交失败'); return; }
+                    item.submitted = true;
+                    vm.reviewedCount++;
+                }, 90);
+            };
+            card.querySelector('.paper-score-bar').append(button);
+        }
+        return card;
+    }));
+}
+for (let value = 0; value <= 18; value++) {
+    const cell = document.createElement('span');
+    cell.className = 'grid-score-btn';
+    cell.textContent = value;
+    root.querySelector('.score-grid').append(cell);
+}
+root.querySelector('.submit-btn').onclick = () => {
+    advances++;
+    vm.tasks = [task(4, 'c')];
+    render();
+};
+render();
+const store = {
+    'ai-grading-show-onboarding': false,
+    'ai-grading-presets': JSON.stringify({ list: { 合成验收: {
+        question: '解释史料的意义。', answer: '给出多个角度', rubric: '按要点评分。',
+        workflowId: 'fixture', gradingMode: 'trial', scoring: { maxScore: 18, roundStep: 1, roundMethod: 'round' },
+        blankDetection: { enabled: false }
+    } }, active: '合成验收', bindings: {} }),
+    'ai-grading-providers-v2': JSON.stringify({ providers: {
+        '5plus1官方': { apiKey: 'fixture' }, Fixture: { endpoint, apiKey: 'fixture', models: { fixture: {} } }
+    }, activeProvider: 'Fixture', activeModel: 'fixture' }),
+    'ai-grading-workflows': JSON.stringify({ workflows: { Fixture: { id: 'fixture',
+        model: { provider: 'Fixture', model: 'fixture' }, dualEval: null } }, activeWorkflow: 'fixture' })
+};
+window.GM_getValue = (key, fallback) => store[key] ?? fallback;
+window.GM_setValue = (key, value) => { store[key] = value; };
+window.GM_registerMenuCommand = () => {};
+window.GM_xmlhttpRequest = request => {
+    if (request.method === 'POST' && request.url === endpoint) {
+        const images = JSON.parse(request.data).messages
+            .flatMap(message => Array.isArray(message.content) ? message.content : []).filter(part => part.type === 'image_url');
+        modelImages.push(images.length);
+        queueMicrotask(() => request.onload({ status: 200, responseText: JSON.stringify({
+            choices: [{ message: { content: '【答案复述】\n合成史料答案\n【得分】\n9' }, finish_reason: 'stop' }]
+        }) }));
+        return { abort() {} };
+    }
+    const controller = new AbortController();
+    if (new URL(request.url).origin !== cdn) queueMicrotask(() => request.onerror?.());
+    else fetch(request.url, { signal: controller.signal })
+        .then(async response => request.onload({ status: response.status, response: await response.arrayBuffer() }))
+        .catch(() => request.onerror?.());
+    return { abort: () => controller.abort() };
+};
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+const until = async (predicate, message) => {
+    for (let i = 0; i < 200; i++) {
+        if (predicate()) return;
+        await wait(40);
+    }
+    throw Error(message);
+};
+</script>
+<script src="/__fixture/ai_marker.user.js"></script>
+<script>
+(async () => {
+    const checks = [];
+    const assert = (ok, label) => { if (!ok) throw Error(label); checks.push(label); };
+    const report = fields => {
+        const result = { runId: params.get('run'), width: innerWidth, checks, ...fields };
+        document.getElementById('result').textContent = btoa(unescape(encodeURIComponent(JSON.stringify(result))));
+    };
+    const dialog = () => document.querySelector('#auto-submit-dialog');
+    const confirm = () => dialog()?.querySelector('#confirm-submit-btn');
+    const ready = () => dialog()?.querySelectorAll('[data-status="ready"]').length;
+    try {
+        await until(() => document.querySelector('.ai-grade-btn'), '多人阅卷入口未启动');
+        const adapter = window.__AI_MARKER_ADAPTER__;
+        await until(() => adapter.readMultiPaperSnapshot()?.papers.every(paper => paper.imageUrls.length), '答卷图片未就绪');
+        const snapshot = adapter.readMultiPaperSnapshot();
+        assert(adapter.id === 'congyi' && adapter.isMultiPaperMode() && snapshot.maxScore === 18 &&
+            adapter.getScoreInputs()[0]?.label === '二.15' && snapshot.units[0]?.allowedScores.includes(9),
+            '多人阅卷读取原站题号、满分和给分档位');
+        assert(snapshot.papers.map(paper => paper.key).join(',') === '1,2' &&
+            snapshot.papers[0].imageUrls.join(',') === [source('a'), source('d')].join(','),
+            '按试卷绑定多页原图并跳过已阅卷');
+        const bad = wrapper.children[0].querySelector('img');
+        bad.src = source('e');
+        assert(adapter.readMultiPaperSnapshot()?.papers[0].imageUrls.length === 0, '错位图像暂停本卷读取');
+        bad.src = source('a');
+        const start = document.querySelector('.ai-grade-btn');
+        if (window.aiGradingState.hasUnsavedChanges) {
+            start.click();
+            await until(() => document.querySelector('#save-config-btn'), '评分设置未打开');
+            document.querySelector('#save-config-btn').click();
+            await until(() => !window.aiGradingState.hasUnsavedChanges && !start.disabled, '评分设置未保存');
+        }
+        await until(() => adapter.readMultiPaperSnapshot()?.papers.every(paper => paper.imageUrls.length), '原图未恢复');
+        start.click();
+        await until(() => ready() === 2 && confirm() && !confirm().disabled, '同屏试改未产生两份建议分');
+        assert(modelImages.slice().sort().join(',') === '1,2' && attempts.length === 0 && vm.reviewedCount === 1,
+            '试改按卷读取图片并等待教师确认');
+        confirm().click();
+        if (rejected) {
+            await until(() => dialog()?.querySelector('[data-status="unknown"]'), '原站拒绝后未提示核对');
+            assert(attempts.join(';') === '1,9;2,9' && vm.reviewedCount === 2 &&
+                dialog().querySelectorAll('[data-status="saved"]').length === 1 && !advances,
+                '同分答卷各自记录回执，第二份保存失败时停在当前批');
+        } else {
+            await until(() => advances === 1 && ready() === 1 && confirm() && !confirm().disabled, '本批保存后未继续到下一批');
+            assert(attempts.join(';') === '1,9;2,9' && vm.reviewedCount === 3 && modelImages.length === 3,
+                '同分答卷逐份提交后再读下一批');
+            confirm().click();
+            await until(() => dialog()?.innerText.includes('本题已完成'), '最后一份提交后未确认完成');
+            assert(attempts.join(';') === '1,9;2,9;4,9' && vm.reviewedCount === 4 && advances === 1,
+                '最后一份只确认一次，不再领取下一批');
+        }
+        location.hash = '/review/read/101/1';
+        assert(!adapter.isMultiPaperMode() && !adapter.readMultiPaperSnapshot(), '切换单份模式后解除多人答卷绑定');
+        report({ passed: true });
+    } catch (error) { report({ passed: false, error: String(error) }); }
+})();
+</script>

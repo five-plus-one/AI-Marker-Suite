@@ -141,7 +141,7 @@ const until = async (predicate, message) => {
     };
     try {
         if (kind === 'navigation') {
-            assert(!window.__AI_MARKER_ADAPTER__, '多人阅卷不启动单份阅卷助手');
+            assert(!window.__AI_MARKER_ADAPTER__, '进度页保留原站入口');
             location.hash = '/review/read/101/1';
         }
         await until(() => document.querySelector('.ai-grade-btn'), '未发现批改入口');
@@ -157,8 +157,8 @@ const until = async (predicate, message) => {
             && (await Promise.all(urls.map(url => adapter.fetchImageAsBase64(url)))).every(data => atob(data).startsWith('\x89PNG\r\n\x1a\n')),
             '按画板顺序读取 SVG 原图并保留裁剪参数');
         if (kind === 'navigation') {
-            location.hash = '/review/read-multiple/101/1';
-            assert(!adapter.isMarkingPage() && !adapter.getPaperIdentity(), '切回多人阅卷停止识别单份答卷');
+            location.hash = '/review/progress/101';
+            assert(!adapter.isMarkingPage() && !adapter.getPaperIdentity(), '返回进度页后停止识别答卷');
             report({ passed: true });
             return;
         }

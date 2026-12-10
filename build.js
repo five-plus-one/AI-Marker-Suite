@@ -156,6 +156,7 @@ const BUILD_CONFIGS = [
             'adapters/wentongyun/adapter.js',
             'adapters/fuulea/selectors.js',
             'adapters/fuulea/adapter.js',
+            'adapters/congyi/multi-paper.js',
             'adapters/congyi/adapter.js',
             'adapters/wuyuetong/selectors.js',
             'adapters/wuyuetong/adapter.js',
