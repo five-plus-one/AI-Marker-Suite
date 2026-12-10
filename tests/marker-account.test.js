@@ -63,7 +63,7 @@ test('工具站成功授权后可重领，脚本只保存一份专用连接', as
     assert.notEqual(requests[0].body.claim, requests[0].body.approval);
     assert.equal(requests[1].body.proof, requests[2].body.proof);
     assert.equal(requests.at(-1).route, '/v1/account/script-flows/complete');
-    assert.equal(evaluate('disconnectMarkerAccount()'), true);
+    assert.equal(await evaluate('disconnectMarkerAccount()'), true);
     assert.equal(evaluate('markerManagedAccount()'), null);
     assert.equal(stored.get('ai-grading-providers-v2'), 'existing-manual-settings');
 });

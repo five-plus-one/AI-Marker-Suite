@@ -324,6 +324,7 @@ const BUILD_CONFIGS = [
                 'api-sx.ai.five-plus-one.com',
                 'api-sh.ai.five-plus-one.com',
                 'api.aimarking.five-plus-one.com',
+                'tools.aimarking.five-plus-one.com',
                 'zhixue-sc.oss-cn-hangzhou.aliyuncs.com',
                 'eiduo-online.oss-cn-hangzhou.aliyuncs.com',
                 'esabj.ks3-cn-beijing.ksyuncs.com',

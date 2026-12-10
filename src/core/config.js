@@ -3,7 +3,7 @@
 
 const SCRIPT_CONFIG = {
     /** 当前脚本版本号，修改此处即可同步更新所有引用 */
-    VERSION: '1.21.43.46',
+    VERSION: '1.21.43.47',
 
     /** 轻量级更新检查 UL（优先使用，~1KB）—— stable 渠道默认值 */
     MANIFEST_URL: 'https://auto-update.aimarking.five-plus-one.com/ota/manifest.json',
@@ -47,6 +47,10 @@ const SCRIPT_CONFIG = {
      * 运行时从远端 manifest.json 加载，此处作为构建时的数据源
      */
     CHANGELOG: {
+        '1.21.43.47': [
+            '【优化】连接五加一账号后可持续查看余额，批改过程中每 20 秒同步进度。',
+            '【修复】提高批改上下文编辑按钮的文字对比度。'
+        ],
         '1.21.43.46': [
             '【新功能】从一教育多人模式支持同屏读取多份答卷、试改、逐份确认提交和继续批阅。'
         ],
