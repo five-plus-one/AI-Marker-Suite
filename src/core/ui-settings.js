@@ -354,28 +354,27 @@ function createSettingsPanel(options) {
             #ai-grading-settings .quick-model-body[hidden] { display: none !important; }
             #ai-grading-settings .quick-model-options { display: grid; gap: 4px; }
             #ai-grading-settings .quick-model-roles, #ai-grading-settings .quick-model-workflows {
-                display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; padding: 4px;
+                gap: 4px; padding: 4px;
                 background: #f0f3f7; border: 1px solid #dce3ed; border-radius: 8px;
             }
+            #ai-grading-settings .quick-model-roles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
             #ai-grading-settings .quick-model-panel .quick-model-role {
                 padding: 4px 3px; background: transparent; color: #425670; border: 0; border-radius: 6px; font-size: 13px;
             }
             #ai-grading-settings .quick-model-panel .quick-model-role[aria-pressed="true"] {
                 background: #172033 !important; color: #fff !important; font-weight: 700;
             }
-            #ai-grading-settings .quick-model-workflows {
-                grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr);
-            }
+            #ai-grading-settings .quick-model-workflows { display: flex; flex-wrap: wrap; }
             #ai-grading-settings .quick-model-workflows .quick-model-role {
+                flex: 1 0 min(76px, 100%); min-width: 0; overflow-wrap: anywhere;
                 display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 2px 5px;
             }
             #ai-grading-settings .quick-workflow-recommendation {
                 padding: 1px 4px; border-radius: 4px; background: #e2efff; color: #214f81; font-size: 11px;
             }
-            #ai-grading-settings .quick-custom-workflows {
-                display: flex; flex-wrap: wrap; gap: 4px;
+            #ai-grading-settings .quick-model-role[aria-pressed="true"] .quick-workflow-recommendation {
+                background: rgba(255, 255, 255, 0.18); color: #e7effa !important;
             }
-            #ai-grading-settings .quick-custom-workflows .quick-model-role { padding-inline: 10px; overflow-wrap: anywhere; }
             #ai-grading-settings .quick-model-panel .quick-model-edit {
                 justify-self: end; border: 0; padding: 0 8px; background: transparent; color: #2166ad !important; font-size: 12px;
             }
@@ -3291,14 +3290,10 @@ function bindQuickModelSettings(panel) {
             body.hidden = !opened.has(view);
             view.replaceChildren(header, body);
             if (focusKey === 'expand') toggle.focus({ preventScroll: true });
-            const builtinGroup = document.createElement('div');
-            const customGroup = document.createElement('div');
-            builtinGroup.className = 'quick-model-workflows';
-            customGroup.className = 'quick-custom-workflows';
-            for (const [group, name] of [[builtinGroup, '工作流'], [customGroup, '自定义工作流']]) {
-                group.setAttribute('role', 'group');
-                group.setAttribute('aria-label', name);
-            }
+            const workflowGroup = document.createElement('div');
+            workflowGroup.className = 'quick-model-workflows';
+            workflowGroup.setAttribute('role', 'group');
+            workflowGroup.setAttribute('aria-label', '工作流');
             for (const entry of workflows) {
                 const type = builtinWorkflowType(entry);
                 const selector = button(workflowDisplayName(entry), () => {
@@ -3307,17 +3302,16 @@ function bindQuickModelSettings(panel) {
                     handleWorkflowChange();
                 });
                 selector.className = 'quick-model-role';
-                selector.dataset.quickModelFocus = 'workflow:' + (type || entry.id);
+                selector.dataset.quickModelFocus = 'workflow:' + (type || 'custom:' + entry.id);
                 selector.setAttribute('aria-pressed', String(workflow?.id === entry.id));
                 if (catalogWorkflowType(catalog, type)?.recommended) {
                     selector.append(Object.assign(document.createElement('span'), {
                         className: 'quick-workflow-recommendation', textContent: '推荐'
                     }));
                 }
-                (type ? builtinGroup : customGroup).append(selector);
+                workflowGroup.append(selector);
             }
-            body.append(builtinGroup);
-            if (customGroup.childElementCount) body.append(customGroup);
+            body.append(workflowGroup);
             if (workflow) {
                 const edit = button('编辑工作流', handleEditWorkflow);
                 edit.className = 'quick-model-edit';
@@ -3325,7 +3319,7 @@ function bindQuickModelSettings(panel) {
                 body.append(edit);
                 if (focusKey === 'edit') edit.focus({ preventScroll: true });
             }
-            if (focusKey?.startsWith('workflow:')) [...builtinGroup.children, ...customGroup.children]
+            if (focusKey?.startsWith('workflow:')) [...workflowGroup.children]
                 .find(node => node.dataset.quickModelFocus === focusKey)?.focus({ preventScroll: true });
             if (choice?.checkingPermission) {
                 body.append(label('正在核对令牌可用的模型…'));
