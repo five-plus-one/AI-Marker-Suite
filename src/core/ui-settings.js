@@ -2013,7 +2013,7 @@ function isGradingSettingsOpen() {
 }
 
 function coverGradingDialog(node) {
-    if (!node || node.inert || !document.documentElement.hasAttribute('data-marker-settings-open')) return;
+    if (!node || node.inert || !isGradingSettingsOpen()) return;
     node.inert = true;
     settingsCoveredDialogs.add(node);
 }
@@ -2021,8 +2021,11 @@ function coverGradingDialog(node) {
 function openSettingsPanel() {
     const panel = document.getElementById('ai-grading-settings');
     const overlay = document.getElementById('ai-settings-overlay');
-    if (panel) {
+    if (panel && overlay) {
         if (!isGradingSettingsOpen()) settingsReturnFocus = document.activeElement;
+        overlay.style.pointerEvents = 'auto';
+        overlay.style.opacity = '1';
+        panel.inert = false;
         document.documentElement.setAttribute('data-marker-settings-open', '');
         document.querySelectorAll('#auto-submit-dialog, #asd-minimized-bar, #correction-panel').forEach(coverGradingDialog);
         syncZhixueQuotaSetting();
@@ -2040,10 +2043,6 @@ function openSettingsPanel() {
         panel.dispatchEvent(new Event('marker-quick-model-refresh'));
         panel.dispatchEvent(new Event('marker-wallet-refresh'));
     }
-    if (overlay) {
-        overlay.style.pointerEvents = 'auto';
-        overlay.style.opacity = '1';
-    }
     // 按钮簇让位：按面板实际宽度计算，避免遮挡面板控件
     dockFloatingButtons();
 }
@@ -2052,6 +2051,7 @@ function closeSettingsPanel({ immediate = false } = {}) {
     const panel = document.getElementById('ai-grading-settings');
     const overlay = document.getElementById('ai-settings-overlay');
     if (panel) {
+        panel.inert = true;
         panel.classList.remove('open');
         panel.dispatchEvent(new Event('marker-quick-model-refresh'));
         panel.dispatchEvent(new Event('marker-wallet-refresh'));
@@ -2061,6 +2061,10 @@ function closeSettingsPanel({ immediate = false } = {}) {
     settingsActionToolbar?.destroy();
     settingsActionToolbar = null;
     if (overlay) { overlay.style.opacity = '0'; overlay.style.pointerEvents = 'none'; }
+    for (const dialog of settingsCoveredDialogs) dialog.inert = false;
+    settingsCoveredDialogs.clear();
+    if (settingsReturnFocus?.isConnected) settingsReturnFocus.focus({ preventScroll: true });
+    settingsReturnFocus = undefined;
     // 按钮簇归位
     undockFloatingButtons();
     // 等动画结束后隐藏
@@ -2068,10 +2072,6 @@ function closeSettingsPanel({ immediate = false } = {}) {
         if (!panel || overlay?.style.pointerEvents === 'auto') return;
         panel.style.setProperty('display', 'none', 'important');
         document.documentElement.removeAttribute('data-marker-settings-open');
-        for (const dialog of settingsCoveredDialogs) dialog.inert = false;
-        settingsCoveredDialogs.clear();
-        if (settingsReturnFocus?.isConnected) settingsReturnFocus.focus({ preventScroll: true });
-        settingsReturnFocus = undefined;
     };
     if (immediate) hide();
     else setTimeout(hide, 350);
