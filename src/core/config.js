@@ -3,7 +3,7 @@
 
 const SCRIPT_CONFIG = {
     /** 当前脚本版本号，修改此处即可同步更新所有引用 */
-    VERSION: '1.21.43.35',
+    VERSION: '1.21.43.36',
 
     /** 轻量级更新检查 UL（优先使用，~1KB）—— stable 渠道默认值 */
     MANIFEST_URL: 'https://auto-update.aimarking.five-plus-one.com/ota/manifest.json',
@@ -47,6 +47,10 @@ const SCRIPT_CONFIG = {
      * 运行时从远端 manifest.json 加载，此处作为构建时的数据源
      */
     CHANGELOG: {
+        '1.21.43.36': [
+            '【修复】换题或暂停单份阅卷后，同屏阅卷仍能正常读取答卷。',
+            '【优化】按答卷显示取图失败的原因，包括下载超时、HTTP 状态和图片尺寸。'
+        ],
         '1.21.43.35': [
             '【新功能】评分结果、评阅历史和导出显示各位评阅模型的供应商与模型 ID。',
             '【优化】评分失败时显示出错的模型、评阅角色和 HTTP 状态。',

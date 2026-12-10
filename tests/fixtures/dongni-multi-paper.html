@@ -30,6 +30,12 @@ const spa = mode.endsWith('spa');
 const retry = mode.endsWith('retry');
 const interaction = mode.endsWith('interactions');
 const transportErrors = mode.endsWith('-errors');
+const afterQuestionSwitch = mode.includes('-image-after-switch-');
+const imageErrors = mode.includes('-image-errors-');
+const stripAnswers = afterQuestionSwitch || imageErrors;
+const question = stripAnswers ? '2(1)' : '1(1)①';
+const fullScore = stripAnswers ? 3 : 1;
+document.querySelector('.question-block').textContent = '题块:' + question;
 const liveSettings = mode.endsWith('-live-settings');
 const requestDetails = [];
 let firstResponses = [];
@@ -58,12 +64,12 @@ const storage = {
     'ai-grading-hide-question-onboarding': true,
     'ai-grading-presets': JSON.stringify({
         active: '默写验收', list: { 默写验收: {
-            question: '1(1)① 古诗文默写', answer, rubric: '完全正确得1分，错字、漏字或空白得0分。',
+            question: question + ' 古诗文默写', answer, rubric: `完全正确得${fullScore}分，错字、漏字或空白得0分。`,
             scoring: { maxScore: 0, roundStep: 1 }, workflowId: 'fixture', gradingMode,
             humanPacing: keyboard ? { enabled: true, normalDelay: { min: 1, max: 1 } } : undefined,
             retryPolicy: retry ? { unattendedRetries: 1, retryOnTimeout: true, backoffBaseMs: 30 } :
                 recovery ? { maxRetries: 2, unattendedRetries: 2, backoffBaseMs: 650 } :
-                    transportErrors ? {maxRetries:0} : undefined,
+                    transportErrors || imageErrors ? {maxRetries:0} : undefined,
             blankDetection: { enabled: false }, answerStatusCheck: recovery, answerReview: { enabled: reviewExpected, maxPending: 5 }
         } }, bindings: {}
     }),
@@ -80,18 +86,18 @@ window.GM_setValue = (key, value) => { storage[key] = value; };
 window.GM_registerMenuCommand = () => {};
 window.GM_deleteValue = key => { delete storage[key]; };
 const sequence = Array.from({ length: 16 }, (_, index) => String(index + 1));
-const scores = new Map(sequence.map(key => [key, Number(key) % 3 === 0 ? 0 : 1]));
+const scores = new Map(sequence.map(key => [key, Number(key) % 3 === 0 ? 0 : fullScore]));
 if (recoveryUnattended) scores.set('4', 0);
 const images = new Map(sequence.map(key => {
     const canvas = document.createElement('canvas');
-    canvas.width = 250;
-    canvas.height = 45;
+    canvas.width = stripAnswers ? 1380 : 250;
+    canvas.height = imageErrors && key === '5' ? 4 : stripAnswers ? 28 : 45;
     const context = canvas.getContext('2d');
     context.fillStyle = '#fff';
-    context.fillRect(0, 0, 250, 45);
+    context.fillRect(0, 0, canvas.width, canvas.height);
     context.fillStyle = '#111';
     context.font = '17px sans-serif';
-    if (!recoveryUnattended || key !== '4') context.fillText((scores.get(key) ? answer : wrong) + ' ' + key, 5, 27);
+    if (!recoveryUnattended || key !== '4') context.fillText((scores.get(key) ? answer : wrong) + ' ' + key, 5, stripAnswers ? 21 : 27);
     return [key, canvas.toDataURL().split(',')[1]];
 }));
 window.GM_xmlhttpRequest = request => {
@@ -99,6 +105,16 @@ window.GM_xmlhttpRequest = request => {
     if (request.method === 'GET' && url.hostname === 'cdn.dongni100.com') {
         const key = url.pathname.split('/').at(-1).split('.')[0];
         const source = images.get(key);
+        const fail = imageErrors && {
+            1: () => request.onload({ status: 403, responseText: 'private-cdn-response' }),
+            2: () => request.ontimeout(),
+            3: () => request.onerror(),
+            4: () => request.onload({ status: 200, response: new ArrayBuffer(0) })
+        }[key];
+        if (fail) {
+            queueMicrotask(fail);
+            return { abort() {} };
+        }
         if (retry && key === '1' && ++imageAttempts === 1) {
             queueMicrotask(() => request.onload({ status: 403 }));
             return { abort() {} };
@@ -165,8 +181,8 @@ const board = document.querySelector('#read-paper-score-board');
 const field = board.querySelector('input');
 field.closest('.keyboard').hidden = !keyboard;
 const exam = params.get('examPaperId'), block = params.get('readBlockId');
-const entry = { label: '1(1)①', fullScore: 1, score: '', trueIndex: 0 };
-const rule = { scoreValue: 1, step: '1.000', scoreOptions: [] };
+const entry = { label: question, fullScore, score: '', trueIndex: 0 };
+const rule = { scoreValue: fullScore, step: '1.000', scoreOptions: [] };
 const parent = {
     type: 5, readPaperType: '1', examPaperId: exam, readBlockId: block, itemBatchList: [], scoreList: [{ score: '' }],
     readProgressInfo: { myselfReadCount: 0 }, $refs: {},
@@ -325,10 +341,10 @@ if (spa) {
         await until(() => settings?.classList.contains('open') && action('btn-detect-inputs'), '分数设置未显示');
         document.querySelector('.settings-nav-item[data-page="grading"]').click();
         assert(!JSON.parse(storage['ai-grading-presets']).list['默写验收'].scoring.maxScore, '从空白评分方案开始');
-        assert(document.querySelector('#scoring-units-list .su-max-score').value === '1', '未绑定方案自动预填题块满分');
+        assert(document.querySelector('#scoring-units-list .su-max-score').value === String(fullScore), '未绑定方案自动预填题块满分');
         document.querySelector('#btn-detect-inputs').click();
-        assert(document.querySelector('#scoring-units-list .su-label').value === '1(1)①', '读取当前题号 1(1)①');
-        assert(document.querySelector('#scoring-units-list .su-max-score').value === '1', '读取当前题满分 1');
+        assert(document.querySelector('#scoring-units-list .su-label').value === question, '读取当前题号 ' + question);
+        assert(document.querySelector('#scoring-units-list .su-max-score').value === String(fullScore), '读取当前题满分 ' + fullScore);
         assert(document.querySelector('#btn-detect-inputs').textContent === '读取当前题分值', '给分设置使用平台文案');
         document.getElementById('save-config-btn').click();
         await until(() => !window.aiGradingState.hasUnsavedChanges && !settings.classList.contains('open'), '评分方案未保存或设置未关闭');
@@ -336,8 +352,39 @@ if (spa) {
             window.aiGradingState.autoRefreshOn403 = true;
             sessionStorage.setItem('ai-multi-paper-pending:' + window.__AI_MARKER_ADAPTER__.getTaskIdentifier(), '1');
         }
+        if (afterQuestionSwitch) {
+            const state = window.aiGradingState;
+            state.isPaused = true;
+            state.abortController = new AbortController();
+            state.abortController.abort();
+        }
         document.querySelector('.ai-grade-btn').click();
         await until(() => action('confirm-submit-btn'), '标准评分弹窗未显示');
+        if (stripAnswers) {
+            assert([...grid.querySelectorAll('img')].every(img => img.complete && img.naturalWidth), '原站十五个缩略图正常显示');
+            const count = afterQuestionSwitch ? 15 : 10;
+            await until(() => dialog().querySelectorAll('[data-status="ready"]').length === count, '窄条答卷未正常出分');
+            assert(new Set(modelRequests).size === count, '所有成功下载的窄条答卷均进入评分');
+            if (afterQuestionSwitch) {
+                assert(window.aiGradingState.isPaused, '同屏批改不改动单份暂停状态');
+                assert(dialog().innerText.includes('3 分') && !dialog().innerText.includes('待核对'), '3 分题块的 15 张窄条答卷全部评分完成');
+                await capture('batch-strip-scores');
+            } else {
+                await until(() => dialog().querySelectorAll('[data-status="review"]').length === 5, '未显示五项独立取图原因');
+                for (const reason of ['HTTP 403', '图片下载超时', '无法连接图片服务器', '图片下载结果为空', '尺寸过小 1380×4']) {
+                    assert(dialog().innerText.includes(reason), '总览保留取图原因：' + reason);
+                }
+                assert(!dialog().innerText.includes('private-cdn-response'), '不展示图片服务器返回的原始内容');
+                await capture('batch-image-errors');
+                dialog().querySelector('[data-status="review"] .asd-batch-detail').click();
+                assert(dialog().querySelector('.asd-batch-detail-status').textContent.includes('HTTP 403'), '单张答卷详情保留 HTTP 状态');
+                await capture('batch-image-error-detail');
+            }
+            clickAction('cancel-submit-btn');
+            assert(!writes.length, '试改结束时未提交分数');
+            result({passed:true});
+            return;
+        }
         if (transportErrors) {
             await until(() => dialog().querySelectorAll('[data-status="failed"]').length === 3, '同屏未展示三个失败状态');
             assert(dialog().innerText.includes('接口不存在或模型未找到（HTTP 404） · Fixture/fixture') &&
