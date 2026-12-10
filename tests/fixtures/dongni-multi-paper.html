@@ -30,6 +30,8 @@ const spa = mode.endsWith('spa');
 const retry = mode.endsWith('retry');
 const interaction = mode.endsWith('interactions');
 const transportErrors = mode.endsWith('-errors');
+const telemetryTrial = mode.endsWith('-telemetry-trial');
+const heartbeats = [];
 const afterQuestionSwitch = mode.includes('-image-after-switch-');
 const imageErrors = mode.includes('-image-errors-');
 const stripAnswers = afterQuestionSwitch || imageErrors;
@@ -102,6 +104,11 @@ const images = new Map(sequence.map(key => {
 }));
 window.GM_xmlhttpRequest = request => {
     const url = new URL(request.url);
+    if (url.hostname === 'api.aimarking.five-plus-one.com' && url.pathname === '/v1/telemetry/heartbeat') {
+        heartbeats.push({ body: JSON.parse(request.data), auth: request.headers.Authorization, timeout: request.timeout });
+        queueMicrotask(() => telemetryTrial ? request.ontimeout() : request.onload({ status: 204 }));
+        return { abort() {} };
+    }
     if (request.method === 'GET' && url.hostname === 'cdn.dongni100.com') {
         const key = url.pathname.split('/').at(-1).split('.')[0];
         const source = images.get(key);
@@ -534,7 +541,28 @@ if (spa) {
                     '同屏部分提交后，其余答卷仍按试改等待教师确认');
                 clickAction('asd-batch-select-all');
             }
+            if (telemetryTrial && document.querySelector('.channel-badge-dev,.channel-badge-preview')) {
+                await until(() => heartbeats.some(x => x.body.graded === 15 && x.body.submitted === 0), '缺少试改整屏出分进度');
+            }
             clickAction('confirm-submit-btn');
+            if (telemetryTrial) {
+                await until(() => parent.readProgressInfo.myselfReadCount >= 15, '心跳不可达时同屏提交未完成');
+                const eligible = document.querySelector('.channel-badge-dev,.channel-badge-preview');
+                if (eligible) {
+                    await until(() => heartbeats.some(x => x.body.submitted === 15), '没有上报同屏确认提交的 15 份答卷');
+                    const last = heartbeats.find(x => x.body.submitted === 15);
+                    assert(last.body.graded >= 15 && last.body.graded <= 16 && last.body.platform === 'dongni' && last.body.gradingMode === 'trial',
+                        '同屏上报 15 份提交并继续累计下一屏');
+                    assert(!last.auth && last.timeout === 5000 && !/山河|fixture-api-secret|answerCard/.test(JSON.stringify(last.body)),
+                        '匿名心跳仅发送结构化数据，超时设置为 5 秒');
+                    assert(![...document.querySelectorAll('.toast-notification')].some(t => /心跳|统计|上报/.test(t.textContent)),
+                        '心跳不可达时不提示错误');
+                } else {
+                    assert(heartbeats.length === 0, '临时验收渠道不收集统计');
+                }
+                result({ passed: true });
+                return;
+            }
         } else if (interaction) {
             const toast = [...document.querySelectorAll('.toast-notification')].find(node => node.textContent.includes('已自动关闭阅卷平台的自动提交'));
             assert(vm.autoSubmit === false && toast && Number(getComputedStyle(toast).zIndex) > Number(getComputedStyle(dialog()).zIndex), '自动关闭原站自动提交，提示位于评分窗前');

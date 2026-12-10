@@ -169,7 +169,7 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
             'dongni-multi-paper', 'dongni-multi-paper-keyboard', 'dongni-multi-paper-trial', 'dongni-multi-paper-unattended',
             'dongni-multi-paper-spa', 'dongni-multi-paper-retry', 'dongni-multi-paper-interactions', 'dongni-multi-paper-conflict',
             'dongni-multi-paper-slow-load', 'dongni-multi-paper-errors', 'dongni-multi-paper-live-settings',
-            'dongni-multi-paper-image-after-switch-trial', 'dongni-multi-paper-image-errors-trial',
+            'dongni-multi-paper-image-after-switch-trial', 'dongni-multi-paper-image-errors-trial', 'dongni-multi-paper-telemetry-trial',
             'dongni-multi-paper-switch-normal', 'dongni-multi-paper-switch-trial', 'dongni-multi-paper-switch-unattended',
             'dongni-multi-paper-recovery-unattended', 'dongni-multi-paper-recovery-normal', 'dongni-multi-paper-recovery-trial',
             'dongni-multi-paper-recovery-exhausted',
@@ -243,6 +243,15 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
             const requestNavigation = navigation;
             (async () => {
                 const url = new URL(event.params.request.url);
+                // Telemetry tests supply their own GM response. A final heartbeat from another fixture can race page teardown.
+                if (url.href === 'https://api.aimarking.five-plus-one.com/v1/telemetry/heartbeat') {
+                    try {
+                        await client.send('Fetch.failRequest', { requestId: event.params.requestId, errorReason: 'Aborted' });
+                    } catch (error) {
+                        if (!/^Invalid InterceptionId\.?$/.test(error.message)) throw error;
+                    }
+                    return;
+                }
                 let body = '', type = 'text/plain', status = 404;
                 if (url.hostname === 'www.wtjy.com' && url.pathname === '/') {
                     body = wentongyunHtml; type = 'text/html; charset=utf-8'; status = 200;

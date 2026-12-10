@@ -23,6 +23,7 @@ const type = Number(params.get('mode').split('-').at(-1));
 const transportErrors = params.get('mode').includes('-errors-');
 let errorStatus = 404;
 let failDual = '';
+const heartbeats = [];
 const rows = type === 1 ? [2] : type === 3 ? [1, 1] : [2, 1];
 const chapter = params.get('readBlockId');
 const exam = params.get('examPaperId');
@@ -154,6 +155,11 @@ painter.fillText(answer, 20, 60);
 const bytes = Uint8Array.from(atob(canvas.toDataURL().split(',')[1]), c => c.charCodeAt(0));
 window.GM_xmlhttpRequest = request => {
     queueMicrotask(() => {
+        if (request.url === 'https://api.aimarking.five-plus-one.com/v1/telemetry/heartbeat') {
+            heartbeats.push({ body: JSON.parse(request.data), auth: request.headers.Authorization });
+            request.onload({ status: 204 });
+            return;
+        }
         if (request.method === 'GET' && request.url.startsWith('https://cdn.dongni100.com/upload/answerCard/fixture/')) {
             request.onload({ status: 200, response: bytes.buffer });
             return;
@@ -231,6 +237,10 @@ window.GM_xmlhttpRequest = request => {
                 await capture('dual-http-' + failure);
                 document.querySelectorAll('.toast-notification').forEach(element => element.remove());
             }
+            if (document.querySelector('.channel-badge-dev,.channel-badge-preview')) {
+                assert(heartbeats.some(x => x.body.modelId === 'fixture' && x.body.secondaryModelId === 'fixture-b' &&
+                    x.body.failed > 0), '双评上报两条模型标识与失败计数');
+            }
             emit({passed:true});
             return;
         }
@@ -299,6 +309,12 @@ window.GM_xmlhttpRequest = request => {
         byId('mark-blank-btn').click();
         await until(() => writes.length === 2, '多给分点空白卡未提交');
         assert(writes[1].vector.every(score => score === 0), '多给分点空白卡填写全零');
+        if (document.querySelector('.channel-badge-dev,.channel-badge-preview')) {
+            await until(() => heartbeats.some(x => x.body.submitted === 2), '没有上报两份确认提交的单卷');
+            const last = heartbeats.find(x => x.body.submitted === 2);
+            assert(!last.auth && last.body.graded >= 2 && last.body.modelId === 'fixture' && !last.body.secondaryModelId &&
+                !/证据明确|fixture-api-secret|answerCard/.test(JSON.stringify(last.body)), '单份上报匿名计数与模型');
+        }
         byId('cancel-submit-btn')?.click();
         emit({ passed:true });
     } catch (error) { emit({ passed:false, error:error.message, stack:error.stack }); }

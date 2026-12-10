@@ -610,6 +610,7 @@ function resumeGrading(btn) {
     if (config.questionGuard?.enabled === true && !supportsQuestionGuard()) {
         showToast('当前平台暂不支持题号校验，请核对题目和评分方案');
     }
+    if (typeof GradingTelemetry !== 'undefined') GradingTelemetry.single()?.status('running');
     if (typeof DiagnosticLog !== 'undefined') {
         DiagnosticLog.grading('grading-resumed', null, { mode: window.aiGradingState.gradingMode }, { persist: true });
     }
@@ -674,6 +675,7 @@ function toggleAutoGrading(event) {
         }
         window.aiGradingState.isPaused = true;
         window.aiGradingState.isRunning = false;
+        if (typeof GradingTelemetry !== 'undefined') GradingTelemetry.single()?.status('paused');
         invalidateGradingRun();
 
         // 清除无人值守模式的自动刷新标记，防止暂停后页面被自动重载
@@ -715,6 +717,7 @@ function toggleAutoGrading(event) {
 
 // ========== 停止打分 ==========
 function stopAutoGrading() {
+    if (typeof GradingTelemetry !== 'undefined') GradingTelemetry.single()?.stop();
     invalidateGradingRun();
     window.aiGradingState.gradingTaskId = null;
     window.aiGradingState.isRunning = false;
