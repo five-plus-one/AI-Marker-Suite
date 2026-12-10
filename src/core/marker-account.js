@@ -26,7 +26,7 @@ function markerUploadCredential() {
     return typeof account?.uploadToken === 'string' && account.expiresAt * 1000 > Date.now() ? account : null;
 }
 
-function markerServiceRequest(path, body, token, signal, method = 'POST') {
+function markerServiceRequest(path, body, token, signal, method = 'POST', timeoutMs) {
     const url = MARKER_SERVICE_ORIGIN + path;
     return new Promise((resolve, reject) => {
         let request;
@@ -42,7 +42,7 @@ function markerServiceRequest(path, body, token, signal, method = 'POST') {
         signal?.addEventListener('abort', cancel, { once: true });
         try {
             request = GM_xmlhttpRequest({
-                method, url, anonymous: true, redirect: 'error', timeout: method === 'GET' ? 3000 : path === '/v1/diagnostics' ? 45000 : 15000,
+                method, url, anonymous: true, redirect: 'error', timeout: timeoutMs ?? (method === 'GET' ? 3000 : path === '/v1/diagnostics' ? 45000 : 15000),
                 headers: { Accept: 'application/json', 'Content-Type': 'application/json',
                     ...(token ? { Authorization: 'Bearer ' + token } : {}) },
                 ...(method === 'POST' ? { data: JSON.stringify(body) } : {}),
