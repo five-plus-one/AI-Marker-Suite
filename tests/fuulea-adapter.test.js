@@ -8,7 +8,7 @@ const NEXT = ORIGINAL.replace('/a.jpg', '/b.jpg');
 function fixture(maxima = [6], step = '1') {
     const form = ADAPTERS.find(platform => platform.id === 'fuulea').own;
     const sb = makeStub(form);
-    const state = { clicks: [], writes: [], output: 'success' };
+    const state = { clicks: [], writes: [], toggles: 0, output: 'success', resources: [] };
     const node = (extra = {}) => ({
         getClientRects: () => [1],
         querySelectorAll: () => [],
@@ -20,12 +20,21 @@ function fixture(maxima = [6], step = '1') {
     const complete = node({ textContent: '0' }), remaining = node({ textContent: '2' });
     const image = node({ src: ORIGINAL, currentSrc: ORIGINAL, complete: true, naturalWidth: 735, naturalHeight: 206 });
     const choice = node({ textContent: '18' });
-    const checkbox = node({ checked: false, disabled: false });
-    const label = node({ textContent: '自动提交', querySelector: name => name === 'input[type="checkbox"]' ? checkbox : null });
+    const checkbox = node({
+        checked: false,
+        disabled: false,
+        click() {
+            state.toggles++;
+            if (!state.refuseToggle) this.checked = !this.checked;
+        },
+    });
+    const label = node({ textContent: '自动提交', querySelectorAll: () => [checkbox] });
     const stepChoice = node({ textContent: step });
     const inputs = maxima.map((max, index) => node({
         value: '', validity: { valid: true },
-        getAttribute: name => name === 'data-detailid' ? String(901 + index) : name === 'placeholder' ? '满分' + max : null,
+        getAttribute: name => name === 'data-detailid'
+            ? String(Number(complete.textContent) * 10 + 901 + index)
+            : name === 'placeholder' ? '满分' + max : null,
         dispatchEvent(event) {
             assert.equal(event.type, 'input');
             state.writes.push([index, this.value]);
@@ -38,6 +47,10 @@ function fixture(maxima = [6], step = '1') {
         textContent: '提交', disabled: true,
         click() {
             state.clicks.push(inputs.map(input => input.value));
+            if (state.output === 'forbidden') {
+                state.resources.push({ startTime: 2, initiatorType: 'xmlhttprequest', responseStatus: 403 });
+                return;
+            }
             if (state.output !== 'only-progress') changeImage(NEXT);
             if (state.output !== 'only-image') {
                 complete.textContent = '1';
@@ -67,6 +80,12 @@ function fixture(maxima = [6], step = '1') {
     })[name] || [] });
     sb.document.querySelectorAll = name => name === 'fl-mark' ? [root] : state.blocked ? [node()] : [];
     sb.abortableGradingDelay = async () => {};
+    sb.performance.now = () => 1;
+    sb.performance.getEntriesByName = (url, type) => {
+        assert.equal(url, 'https://ftbz.fuulea.com/v2/exam/101/mark/?arbitration=false');
+        assert.equal(type, 'resource');
+        return state.resources;
+    };
     sb.nativeQuestionContext = (units, question) => ({
         question, units: units.map(({ label, maxScore }) => ({ label, maxScore })),
     });
@@ -118,25 +137,44 @@ test('Fuulea 未加载、旧图、跨域异常、已阅模式及缺评分点均�
     }
 });
 
-test('Fuulea 单点和多点建议分在确认前暂存，原站关闭自动提交才可写分', async () => {
+test('Fuulea 开始批改和确认提交时均关闭原站自动提交，换卷保留题目身份', async () => {
     const f = fixture([2, 4], '0.5'), a = f.adapter;
     assert.deepEqual(Array.from(a.getScoreInputs(), unit => unit.maxScore), [2, 4]);
+    const currentTask = a.getGradingTaskIdentifier();
+    f.checkbox.checked = true;
+    assert.equal(a.prepareGrading(), true);
+    assert.equal(f.checkbox.checked, false);
+    assert.equal(f.state.toggles, 1);
+    assert.deepEqual(f.state.writes, []);
     assert.equal(a.fillScores([0, 1.5]), true);
     assert.equal(a.fillScores([0, 1.25]), false);
     assert.equal(await a.submitGrade(), false);
     assert.equal(a.fillScores([0, 1.5]), true);
     f.checkbox.checked = true;
-    assert.equal(await a.submitGrade(), false);
-    assert.match(a.lastSubmitError, /自动提交/);
-    assert.deepEqual(f.state.writes, []);
-    f.checkbox.checked = false;
-    assert.equal(a.fillScores([0, 1.5]), true);
-    assert.equal(await a.submitGrade(), true);
+    const guard = { isCurrent: () => true, verify: () => {}, isCurrentTask: () => a.getGradingTaskIdentifier() === currentTask };
+    assert.equal(await a.submitGrade(guard), true);
+    assert.equal(f.checkbox.checked, false);
+    assert.equal(f.state.toggles, 2);
     assert.deepEqual(f.state.clicks, [['0', '1.5']]);
+    assert.equal(a.getScoreInputs()[0].id, '911');
+    assert.equal(a.getGradingTaskIdentifier(), currentTask);
     assert.equal(await a.submitGrade(), false);
 });
 
-test('Fuulea 保留手写分数，给分点拒绝分数时撤回本次写入', async () => {
+test('Fuulea 无法关掉自动提交时不写分，已关闭时不重复点击', async () => {
+    const f = fixture(), a = f.adapter;
+    assert.equal(a.prepareGrading(), true);
+    assert.equal(f.state.toggles, 0);
+    assert.equal(a.fillScores([2]), true);
+    f.checkbox.checked = true;
+    f.state.refuseToggle = true;
+    assert.equal(await a.submitGrade(), false);
+    assert.match(a.lastSubmitError, /无法关闭/);
+    assert.deepEqual(f.state.writes, []);
+    assert.deepEqual(f.state.clicks, []);
+});
+
+test('Fuulea 保留手写分数，给分点改变分数时提示核对已填内容', async () => {
     const f = fixture([2, 4]), a = f.adapter;
     f.inputs[0].value = '0';
     assert.equal(a.fillScores([0, 2]), false);
@@ -147,7 +185,8 @@ test('Fuulea 保留手写分数，给分点拒绝分数时撤回本次写入', a
     };
     assert.equal(a.fillScores([0, 2]), true);
     assert.equal(await a.submitGrade(), false);
-    assert.deepEqual(f.inputs.map(input => input.value), ['', '']);
+    assert.deepEqual(f.inputs.map(input => input.value), ['0', '3']);
+    assert.match(a.lastSubmitError, /已填写/);
     assert.deepEqual(f.state.clicks, []);
 });
 
@@ -170,9 +209,23 @@ test('Fuulea 换图或计数单独变化时不确认保存，也不重复点击�
     for (const outcome of ['only-image', 'only-progress']) {
         const f = fixture(), a = f.adapter;
         f.state.output = outcome;
+        f.state.resources.push({ startTime: 0, initiatorType: 'xmlhttprequest', responseStatus: 403 });
         assert.equal(a.fillScores([2]), true);
         assert.equal(await a.submitGrade(), false);
+        assert.match(a.lastSubmitError, /尚未确认/);
         assert.equal(await a.submitGrade(), false);
         assert.deepEqual(f.state.clicks, [['2']]);
     }
+});
+
+test('Fuulea 明确区分原站拒绝保存，已阅不变且不会重复提交', async () => {
+    const f = fixture(), a = f.adapter;
+    f.state.output = 'forbidden';
+    assert.equal(a.fillScores([2]), true);
+    assert.equal(await a.submitGrade(), false);
+    assert.match(a.lastSubmitError, /拒绝保存/);
+    assert.equal(f.complete.textContent, '0');
+    assert.equal(a.fillScores([2]), false);
+    assert.equal(await a.submitGrade(), false);
+    assert.deepEqual(f.state.clicks, [['2']]);
 });

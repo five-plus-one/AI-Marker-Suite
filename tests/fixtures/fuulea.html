@@ -47,7 +47,8 @@
 <script>
 const params = new URLSearchParams(location.search);
 const kind = params.get('fixture');
-const trial = kind === 'trial';
+const forbidden = kind === 'forbidden';
+const trial = kind === 'trial' || forbidden;
 const multi = kind === 'multi';
 const cdn = 'https://s-chengdu.100tifen.com';
 const endpoint = 'https://ai.fixture.invalid/v1/chat/completions';
@@ -109,13 +110,26 @@ board.addEventListener('input', () => {
     button.disabled = fields().some(input => input.value === '');
     if (checkbox.checked && !button.disabled) button.click();
 });
-button.addEventListener('click', () => {
+button.addEventListener('click', async () => {
     submissions.push(fields().map(input => Number(input.value)));
     button.disabled = true;
+    if (forbidden) {
+        const result = await fetch('/v2/exam/101/mark/?arbitration=false', { method: 'POST' });
+        if (result.status === 403) {
+            const notice = document.createElement('div');
+            notice.className = 'ant-message-error';
+            notice.textContent = 'Request failed with status code ' + result.status;
+            document.body.append(notice);
+        }
+        return;
+    }
     fields().forEach(input => { input.value = ''; });
     marked.textContent = String(Number(marked.textContent) + 1);
     left.textContent = String(Number(left.textContent) - 1);
-    setTimeout(() => showImage(sources('b')), 80);
+    setTimeout(() => {
+        fields().forEach(input => { input.dataset.detailid = String(Number(input.dataset.detailid) + 10); });
+        showImage(sources('b'));
+    }, 80);
 });
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 const until = async (predicate, message) => {
@@ -169,15 +183,27 @@ const until = async (predicate, message) => {
                 && message.content.filter(part => part.type === 'image_url').length === 1), '试改只发送合成原图');
             assert(confirm?.textContent.trim() === '确认提交' && inputWrites === 0 && submissions.length === 0
                 && marked.textContent === '0' && fields().every(input => input.value === ''), '试改只在共享弹窗展示建议分数');
+            assert(!checkbox.checked, '开始试改自动关闭原站自动提交');
             const bounds = confirm.getBoundingClientRect();
             assert(bounds.left >= 0 && bounds.right <= innerWidth && bounds.bottom <= innerHeight, '宽窄窗口都能操作共享确认按钮');
+            if (forbidden) {
+                checkbox.checked = true;
+                confirm.click();
+                await until(() => start.classList.contains('paused'), '原站拒绝保存后未暂停');
+                assert(!checkbox.checked && /拒绝保存/.test(adapter.lastSubmitError)
+                    && document.body.innerText.includes(adapter.lastSubmitError), '评分弹窗确认后显示原站拒绝保存');
+                assert(marked.textContent === '0' && adapter.getPaperIdentity() === paperId
+                    && !await adapter.submitGrade() && submissions.length === 1, '拒绝保存时保留当前答卷且不重发');
+                report({ passed: true });
+                return;
+            }
             if (window.__captureBrowserFixture) await window.__captureBrowserFixture('trial');
             const cancel = dialog.querySelector('#cancel-submit-btn');
             if (cancel.closest('[role="menu"]')?.hidden) dialog.querySelector('.fp-embedded-more').click();
             cancel.click();
             await until(() => !document.querySelector('#auto-submit-dialog'), '试改弹窗未关闭');
             assert(inputWrites === 0 && submissions.length === 0 && marked.textContent === '0'
-                && checkbox.checked && adapter.getPaperIdentity() === paperId, '取消恢复原页面且已阅数不变');
+                && !checkbox.checked && adapter.getPaperIdentity() === paperId, '取消试改时保持原站安全给分设置和已阅进度');
             report({ passed: true });
             return;
         }
@@ -195,14 +221,18 @@ const until = async (predicate, message) => {
             && !adapter.fillScores(scores), '多余原图时暂停写分');
         duplicate.remove();
         checkbox.checked = true;
-        assert(adapter.fillScores(scores) && !await adapter.submitGrade(), '原站开启自动提交时拦住写分');
-        assert(inputWrites === 0 && submissions.length === 0, '原站给分框保持空白');
-        checkbox.checked = false;
-        assert(adapter.fillScores(scores) && fields().every(input => input.value === ''), '分数待确认且零分有效');
-        assert(await adapter.submitGrade() && submissions.length === 1 && submissions[0].join(',') === scores.join(','),
+        const task = adapter.getGradingTaskIdentifier();
+        const guard = { verify: () => {}, isCurrent: () => true, isCurrentTask: () => adapter.getGradingTaskIdentifier() === task };
+        assert(adapter.fillScores(scores) && !checkbox.checked && fields().every(input => input.value === '')
+            && inputWrites === 0 && submissions.length === 0, '建议分待确认，原站自动提交已关闭');
+        checkbox.checked = true;
+        const submitted = await adapter.submitGrade(guard);
+        assert(!checkbox.checked, '写分前再次确认原站自动提交关闭');
+        assert(submitted && submissions.length === 1 && submissions[0].join(',') === scores.join(','),
             '按当前给分点送出一次原生提交');
         assert(marked.textContent === '1' && left.textContent === '1'
             && await adapter.waitForNextPaper(source, { paperId }) && adapter.getPaperIdentity() !== paperId, '计数与新原图共同证实换卷');
+        assert(adapter.getGradingTaskIdentifier() === task && fields()[0].dataset.detailid === '911', '答卷明细变化时保留题目身份');
         assert(!await adapter.submitGrade() && submissions.length === 1, '换卷后旧分数不能再次提交');
         report({ passed: true });
     } catch (error) { report({ passed: false, error: String(error) }); }
