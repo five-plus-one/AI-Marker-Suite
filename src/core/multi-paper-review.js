@@ -339,7 +339,7 @@ function createMultiPaperReview({ readSnapshot, grade, submitGroup, receipts, on
             if (signal.aborted || row.status !== 'scoring' || stopped) return;
             row.pendingRetry = null;
             row.status = 'failed';
-            row.message = '评分失败，请重试或手动给分';
+            row.message = gradingFailureMessage(error);
             onError?.(error);
         }
     }

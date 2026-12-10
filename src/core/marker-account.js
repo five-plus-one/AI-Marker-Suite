@@ -75,6 +75,10 @@ function markerWalletCredential(providerName) {
     return markerServiceKey.test(key || '') ? { credential: key, managed: false } : null;
 }
 
+function markerWalletNeedsReconnect(credential, status) {
+    return credential?.managed === true && (!credential.credential || status === 401 || status === 403);
+}
+
 async function readMarkerWallet(credential, signal) {
     const answer = await markerServiceRequest('/v1/account/wallet', null, credential, signal, 'GET');
     if (!Number.isFinite(answer?.balance) || !['CNY', 'USD', 'quota', 'custom'].includes(answer.unit)) throw Error('wallet_unavailable');

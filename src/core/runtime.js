@@ -350,6 +350,22 @@ function missingGradingScore() {
     return error;
 }
 
+function gradingFailureMessage(error) {
+    switch (error?.code) {
+        case 'AI_MODEL_ACCESS': return '当前令牌无权使用此模型，请切换模型';
+        case 'AI_MODEL_UNAVAILABLE': return '当前模型暂不可用，请切换模型';
+        case 'BILLING_LIMIT': return '账户余额不足，请充值后重试';
+        case 'AI_TIMEOUT': return '请求超时，请稍后重试';
+        case 'GRADING_SCORE_INVALID':
+        case 'AI_RESPONSE_INVALID':
+        case 'OUTPUT_TRUNCATED': return '模型返回格式异常，请重试或切换模型';
+    }
+    if (error?.status === 401) return '连接已失效，请检查账号或 API 密钥';
+    if (error?.status === 429) return 'AI 服务繁忙，请稍后重试';
+    if (error?.status >= 500) return 'AI 服务暂不可用，请稍后重试';
+    return '评分失败，请重试或手动给分';
+}
+
 function hasUsableGradingScores(result) {
     return Number.isFinite(result?.score) && result.score >= 0
         && (!Array.isArray(result.subScores) || result.subScores.every(item =>
