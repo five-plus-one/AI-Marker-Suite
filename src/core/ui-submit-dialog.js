@@ -394,6 +394,12 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
     const batchView = extraInfo?.batchView;
     const runContext = batchView?.context || extraInfo?.runContext || window.aiGradingState.activeRun || createGradingContext(!window.aiGradingState.isRunning);
     if (!batchView && !isGradingContextCurrent(runContext)) return null;
+    if (typeof GradingTelemetry !== 'undefined' && !batchView && !runContext.manual && !runContext.telemetryGraded) {
+        runContext.telemetryGraded = true;
+        const session = GradingTelemetry.single();
+        session?.add({ graded: 1 });
+        if ((runContext.gradingMode || window.aiGradingState.gradingMode) === 'trial') session?.status('idle');
+    }
     if (!batchView && !runContext.imageUrls.length) runContext.imageUrls = (window.aiGradingState.currentImageUrls || []).slice();
     if (!batchView && !runContext.base64DataArray.length) runContext.base64DataArray = (window.aiGradingState.currentBase64DataArray || []).slice();
     // XSS 防御（#296）：AI 产出（学生答案/评语/评分依据/小题评语）均为不可信文本，
@@ -1101,6 +1107,7 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
         }
         diagnostic?.grading('platform-submit-returned', runContext, { adapterAccepted: !!submitted });
         if (submitted) {
+            if (typeof GradingTelemetry !== 'undefined' && !runContext.manual) GradingTelemetry.single()?.add({ submitted: 1 });
             rememberPendingGradingPaper(runContext, true);
             // 更新批阅份数进度（在历史记录之前，避免存储异常导致计数丢失）
             if (typeof updateBatchProgress === 'function' && (!runContext.taskId || runContext.taskId === (PresetManager.getTaskIdentifier?.() || ''))) {

@@ -375,6 +375,14 @@ async function startAutoGrading() {
         const sourceWorkflow = workflowId ? (PresetManager.getGradingWorkflow?.(presetConfig) ?? WorkflowManager.getWorkflow(workflowId)) : null;
         const workflow = sourceWorkflow ? JSON.parse(JSON.stringify(sourceWorkflow)) : null;
         const isDualEval = workflow && workflow.dualEval && workflow.dualEval.enabled;
+        if (typeof GradingTelemetry !== 'undefined') {
+            const session = GradingTelemetry.updateSingle(runContext.adapter, config, workflow,
+                window.aiGradingState.gradingMode, batch?.enabled ? batch.targetCount : 0, () => {
+                    const state = window.aiGradingState;
+                    return state.isPaused ? 'paused' : state.isRunning ? null : 'stopped';
+                });
+            session?.status('running');
+        }
         const diagnosticGradingId = typeof DiagnosticLog === 'undefined' ? undefined : DiagnosticLog.traceId();
         if (diagnosticGradingId) DiagnosticLog.record('core/main.js', '读取本卷批改配置', {
             gradingId: diagnosticGradingId, taskId: runContext.taskId, paperId: runContext.paperId,
@@ -707,6 +715,11 @@ async function startAutoGrading() {
 
         console.error('❌ 打分失败:', error);
         diagnostic?.grading('grading-paused', runContext, { reason: 'grading-error' }, { error, persist: true });
+        if (typeof GradingTelemetry !== 'undefined') {
+            const session = GradingTelemetry.single();
+            session?.add(error?.code === 'GRADING_EVIDENCE_REVIEW' ? { review: 1 } : { failed: 1 });
+            session?.status('paused');
+        }
         console.error('❌ 批改失败，已暂停:', error);
         window.aiGradingState.isRunning = false;
         window.aiGradingState.isPaused = true;
