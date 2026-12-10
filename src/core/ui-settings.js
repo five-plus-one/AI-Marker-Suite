@@ -342,7 +342,7 @@ function createSettingsPanel(options) {
             #ai-grading-settings .quick-model-body { display: grid; gap: 8px; }
             #ai-grading-settings .quick-model-body[hidden] { display: none !important; }
             #ai-grading-settings .quick-model-options { display: grid; gap: 4px; }
-            #ai-grading-settings .quick-model-roles {
+            #ai-grading-settings .quick-model-roles, #ai-grading-settings .quick-model-workflows {
                 display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; padding: 4px;
                 background: #f0f3f7; border: 1px solid #dce3ed; border-radius: 8px;
             }
@@ -352,6 +352,16 @@ function createSettingsPanel(options) {
             #ai-grading-settings .quick-model-panel .quick-model-role[aria-pressed="true"] {
                 background: #172033 !important; color: #fff !important; font-weight: 700;
             }
+            #ai-grading-settings .quick-model-workflows .quick-model-role {
+                display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 2px 5px;
+            }
+            #ai-grading-settings .quick-workflow-recommendation {
+                padding: 1px 4px; border-radius: 4px; background: #e2efff; color: #214f81; font-size: 11px;
+            }
+            #ai-grading-settings .quick-custom-workflows {
+                display: flex; flex-wrap: wrap; gap: 4px;
+            }
+            #ai-grading-settings .quick-custom-workflows .quick-model-role { padding-inline: 10px; overflow-wrap: anywhere; }
             #ai-grading-settings .quick-model-panel .quick-model-edit {
                 flex: 0 0 auto; border: 0; padding: 0 4px; background: transparent; color: #2166ad !important; font-size: 12px;
             }
@@ -1187,7 +1197,7 @@ function createSettingsPanel(options) {
                             </details>
                         </div>
                         ${markerWalletMarkup('ai')}
-                        <section class="quick-model-panel" id="quick-model-for-ai" aria-label="快捷切换模型"></section>
+                        <section class="quick-model-panel" id="quick-model-for-ai" aria-label="工作流与模型"></section>
                         <div class="form-group">
                             <label>模型列表</label>
                             <div id="model-list" style="margin-bottom:8px;"></div>
@@ -1712,7 +1722,7 @@ function createSettingsPanel(options) {
         questionOnboarding.checked = !GM_getValue(QUESTION_ONBOARDING_DISABLED, false);
         showToast('配置引导设置尚未保存，请重试。');
     };
-    const inputs = panel.querySelectorAll('input:not([name="grading-mode"]):not(#question-onboarding-enabled), textarea, select:not(#preset-select):not(#settings-channel-select)');
+    const inputs = panel.querySelectorAll('input:not([name="grading-mode"]):not(#question-onboarding-enabled), textarea, select:not(#preset-select):not(#settings-channel-select):not(#workflow-select)');
     inputs.forEach(input => {
         input.addEventListener('input', () => { refreshScoringTotal(); validateRequiredFields({ showErrors: false }); markUnsavedChanges(); updateSettingsNavBadges(); updateSettingsHeaderStatus(); });
         input.addEventListener('change', () => { refreshScoringTotal(); validateRequiredFields({ showErrors: false }); markUnsavedChanges(); updateSettingsNavBadges(); updateSettingsHeaderStatus(); });
@@ -1843,7 +1853,7 @@ function setupSettingsMenuLayout(panel) {
     const gradingModels = document.createElement('section');
     gradingModels.id = 'quick-model-for-grading';
     gradingModels.className = 'quick-model-panel';
-    gradingModels.setAttribute('aria-label', '快捷切换模型');
+    gradingModels.setAttribute('aria-label', '工作流与模型');
     pages.grading.appendChild(gradingModels);
     pages.grading.insertAdjacentHTML('beforeend', markerWalletMarkup('grading'));
     moveSection('grading', '批改上下文');
@@ -3001,6 +3011,14 @@ async function handleAddModel() {
 }
 
 // ========== 工作流管理 ==========
+const quickWorkflowLabels = { fast: '快速', normal: '普通', dual: '双评' };
+
+function workflowDisplayName(workflow, compact = false) {
+    if (!workflow?.isBuiltin || !Object.hasOwn(quickWorkflowLabels, workflow.id)) return workflow?.name || '';
+    const name = quickWorkflowLabels[workflow.id];
+    return compact || workflow.id === 'dual' ? name : name + '批改';
+}
+
 function renderWorkflowDropdown() {
     const select = document.getElementById('workflow-select');
     if (!select) { console.warn('⚠️ [UI] #workflow-select 未找到'); return; }
@@ -3011,7 +3029,7 @@ function renderWorkflowDropdown() {
     for (const wf of workflows) {
         const option = document.createElement('option');
         option.value = wf.id;
-        option.textContent = wf.name;
+        option.textContent = workflowDisplayName(wf);
         select.appendChild(option);
     }
     select.value = WorkflowManager.data.activeWorkflow;
@@ -3086,9 +3104,11 @@ function bindMarkerWalletSettings(panel) {
 
 function bindQuickModelSettings(panel) {
     const views = [...panel.querySelectorAll('.quick-model-panel')];
-    let role = 'primary', timer, observedRequest;
+    let role = 'primary', timer;
+    const observedRequests = new Set();
     const opened = new Set(views.filter(view => view.id === 'quick-model-for-ai'));
     const roles = { primary: '主模型', secondary: '副模型', arbitration: '仲裁模型' };
+    const workflowSelect = panel.querySelector('#workflow-select');
     const label = (value, className = 'marker-setting-note') =>
         Object.assign(document.createElement('p'), { textContent: value, className });
     const button = (value, action) => {
@@ -3099,13 +3119,22 @@ function bindQuickModelSettings(panel) {
 
     function paint() {
         const config = PresetManager.getCurrentConfig();
-        const workflow = config.workflowId ? WorkflowManager.getWorkflow(config.workflowId) : null;
+        const workflows = WorkflowManager.getAll();
+        const workflow = workflows.find(entry => entry.id === workflowSelect.value);
         const reviewing = workflow?.dualEval?.enabled === true;
         const mode = panel.querySelector('input[name="grading-mode"]:checked')?.value || config.gradingMode || 'normal';
-        const draftWorkflowId = panel.querySelector('#workflow-select')?.value;
-        const draftPending = draftWorkflowId && draftWorkflowId !== config.workflowId;
         const activeRole = reviewing ? role : 'primary';
         const choice = workflow && getGradingModelChoice(workflow, config.quickModels, mode, activeRole);
+        const catalog = readOfficialModelCache();
+        const formattedModel = candidate => {
+            const id = candidate?.model?.model;
+            const model = candidate?.models.find(entry => entry.id === id);
+            return [model?.name || id, model?.multiplierLabel].filter(Boolean).join(' ');
+        };
+        const summary = [workflowDisplayName(workflow), reviewing
+            ? ['主 ' + formattedModel(getGradingModelChoice(workflow, config.quickModels, mode, 'primary')),
+                '副 ' + formattedModel(getGradingModelChoice(workflow, config.quickModels, mode, 'secondary'))].join(' / ')
+            : formattedModel(choice)].filter(Boolean).join(' · ');
         for (const view of views) {
             const oldFocus = document.activeElement;
             const focusKey = view.contains(oldFocus) ? oldFocus.dataset.quickModelFocus : null;
@@ -3120,20 +3149,19 @@ function bindQuickModelSettings(panel) {
             toggle.dataset.quickModelFocus = 'expand';
             toggle.setAttribute('aria-expanded', String(opened.has(view)));
             toggle.setAttribute('aria-controls', view.id + '-options');
-            const title = Object.assign(document.createElement('strong'), { textContent: '快捷切换模型' });
+            const title = Object.assign(document.createElement('strong'), { textContent: '工作流与模型' });
             const arrow = document.createElement('span');
             arrow.className = 'quick-model-arrow';
             arrow.setAttribute('aria-hidden', 'true');
             toggle.append(title, arrow);
-            if (choice?.model?.model && !draftPending) {
-                const currentModel = choice.models.find(model => model.id === choice.model.model);
-                const text = [reviewing ? '当前' + roles[activeRole] : '当前', currentModel?.name || choice.model.model,
-                    currentModel?.multiplierLabel].filter(Boolean).join(' ');
-                const current = Object.assign(document.createElement('span'), { className: 'quick-model-current', textContent: text });
+            if (summary) {
+                const current = Object.assign(document.createElement('span'), {
+                    className: 'quick-model-current', textContent: '当前：' + summary
+                });
                 toggle.append(current);
             }
             header.append(toggle);
-            if (workflow && (reviewing || !workflow.isBuiltin)) {
+            if (workflow) {
                 const edit = button('编辑工作流', handleEditWorkflow);
                 edit.className = 'quick-model-edit';
                 edit.dataset.quickModelFocus = 'edit';
@@ -3145,8 +3173,40 @@ function bindQuickModelSettings(panel) {
             body.hidden = !opened.has(view);
             view.replaceChildren(header, body);
             if (focusKey === 'expand') toggle.focus({ preventScroll: true });
-            if (!choice?.models.length || draftPending) {
-                body.append(label(draftPending ? '保存工作流后，可为当前方案选择模型。' : '请先在 AI 设置中选择工作流和模型。'));
+            const builtinGroup = document.createElement('div');
+            const customGroup = document.createElement('div');
+            builtinGroup.className = 'quick-model-workflows';
+            customGroup.className = 'quick-custom-workflows';
+            for (const [group, name] of [[builtinGroup, '工作流'], [customGroup, '自定义工作流']]) {
+                group.setAttribute('role', 'group');
+                group.setAttribute('aria-label', name);
+            }
+            for (const entry of workflows) {
+                const selector = button(workflowDisplayName(entry, true), () => {
+                    if (workflowSelect.value === entry.id) return;
+                    workflowSelect.value = entry.id;
+                    handleWorkflowChange();
+                });
+                selector.className = 'quick-model-role';
+                selector.dataset.quickModelFocus = 'workflow:' + entry.id;
+                selector.setAttribute('aria-pressed', String(workflow?.id === entry.id));
+                if (entry.isBuiltin && catalog.workflows?.[entry.id]?.recommended) {
+                    selector.append(Object.assign(document.createElement('span'), {
+                        className: 'quick-workflow-recommendation', textContent: '推荐'
+                    }));
+                }
+                (entry.isBuiltin ? builtinGroup : customGroup).append(selector);
+            }
+            body.append(builtinGroup);
+            if (customGroup.childElementCount) body.append(customGroup);
+            if (focusKey?.startsWith('workflow:')) [...builtinGroup.children, ...customGroup.children]
+                .find(node => node.dataset.quickModelFocus === focusKey)?.focus({ preventScroll: true });
+            if (choice?.checkingPermission) {
+                body.append(label('正在核对令牌可用的模型…'));
+                continue;
+            }
+            if (!choice?.models.length) {
+                body.append(label(choice?.permission ? '当前令牌没有可用的阅卷模型，请检查密钥权限。' : '编辑工作流后即可选择模型。'));
                 continue;
             }
             if (reviewing) {
@@ -3165,7 +3225,8 @@ function bindQuickModelSettings(panel) {
                 body.append(roleGroup);
             }
             if (choice.fallback) {
-                const notice = label(choice.catalog.revision ? '原选模型已下架，已自动切换为当前推荐模型。' :
+                const notice = label(choice.permissionFallback ? '当前令牌无权使用原选模型，已切换为可用的推荐模型。' :
+                    choice.catalog.revision ? '原选模型已下架，已自动切换为当前推荐模型。' :
                     '暂时无法读取原选模型，已使用离线应急模型。', 'quick-model-fallback');
                 notice.setAttribute('role', 'status');
                 body.append(notice);
@@ -3178,8 +3239,13 @@ function bindQuickModelSettings(panel) {
                 const item = button('', () => {
                     if (PresetManager.getCurrentConfig() !== config) { paint(); return; }
                     const current = config.quickModels;
-                    config.quickModels = { ...(current?.workflowId === workflow.id ? current : {}), workflowId: workflow.id,
-                        [activeRole]: { provider: choice.original.provider, model: modelId } };
+                    const { byWorkflow = {}, workflowId, primary, secondary, arbitration } = current || {};
+                    const history = workflowId ? { [workflowId]: { primary, secondary, arbitration }, ...byWorkflow } : byWorkflow;
+                    const choices = Object.hasOwn(history, workflow.id) ? history[workflow.id] : {};
+                    const selected = { ...choices, [activeRole]: { provider: choice.original.provider, model: modelId } };
+                    config.quickModels = {
+                        workflowId: workflow.id, ...selected, byWorkflow: { ...history, [workflow.id]: selected }
+                    };
                     let saved = false;
                     try { saved = PresetManager.save() === true; } catch (_) { /* 恢复本次选择前的方案。 */ }
                     if (!saved) {
@@ -3216,12 +3282,14 @@ function bindQuickModelSettings(panel) {
         paint();
         if (panel.classList.contains('open')) timer ??= setInterval(refresh, 300000);
         else if (timer) { clearInterval(timer); timer = null; }
-        if (!officialModelRequest || observedRequest === officialModelRequest) return;
-        const request = observedRequest = officialModelRequest;
-        request.then(() => {
-            if (observedRequest === request) observedRequest = null;
-            if (panel.isConnected) paint();
-        });
+        for (const request of [officialModelRequest, officialModelAccess?.request]) {
+            if (!request || observedRequests.has(request)) continue;
+            observedRequests.add(request);
+            request.then(() => {
+                observedRequests.delete(request);
+                if (panel.isConnected) refresh();
+            });
+        }
     }
 
     panel.addEventListener('marker-quick-model-refresh', refresh);
@@ -3232,7 +3300,7 @@ function bindQuickModelSettings(panel) {
 
 function renderWorkflowInfo() {
     const configured = PresetManager.getCurrentConfig();
-    const draft = WorkflowManager.getActiveWorkflow();
+    const draft = WorkflowManager.getWorkflow(document.getElementById('workflow-select')?.value);
     const wf = draft?.id === configured.workflowId ? PresetManager.getGradingWorkflow?.(configured) || draft : draft;
     const panel = document.getElementById('ai-grading-settings');
     panel?.dispatchEvent(new Event('marker-quick-model-refresh'));
@@ -3273,14 +3341,26 @@ function renderWorkflowInfo() {
 }
 
 function handleWorkflowChange() {
-    const id = document.getElementById('workflow-select').value;
-    if (WorkflowManager.setActive(id) === false) return;
+    const select = document.getElementById('workflow-select');
+    const id = select.value;
+    const config = PresetManager.getCurrentConfig();
+    const previous = config.workflowId;
+    if (!WorkflowManager.getWorkflow(id)) return;
+    config.workflowId = id;
+    let persisted = false;
+    try { persisted = PresetManager.save() === true; } catch (_) { /* 恢复已选方案。 */ }
+    if (!persisted) {
+        config.workflowId = previous;
+        select.value = previous;
+        showToast('工作流暂未保存，请重试');
+    } else {
+        WorkflowManager.data.activeWorkflow = id;
+    }
     renderWorkflowInfo();
-    markUnsavedChanges();
 }
 
 async function handleDeleteWorkflow() {
-    const wf = WorkflowManager.getActiveWorkflow();
+    const wf = WorkflowManager.getWorkflow(document.getElementById('workflow-select').value);
     if (!wf) return;
     if (wf.isBuiltin) {
         showAlertModal("默认工作流不允许删除！");
@@ -3318,7 +3398,7 @@ async function handleNewWorkflow() {
 }
 
 async function handleEditWorkflow() {
-    const wf = WorkflowManager.getActiveWorkflow();
+    const wf = WorkflowManager.getWorkflow(document.getElementById('workflow-select').value);
     if (!wf) return;
     showWorkflowEditModal(wf);
 }

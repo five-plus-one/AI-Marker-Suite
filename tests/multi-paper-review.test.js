@@ -11,6 +11,15 @@ const { createMultiPaperReview, createMultiPaperReceipts } = vm.runInNewContext(
 const nextTick = () => new Promise(resolve => setImmediate(resolve));
 const paper = (key, revision = key) => ({ key, revision, label: key, imageUrls: [key] });
 
+test('评分失败显示可操作的原因，服务商错误正文不进入答卷卡', () => {
+    const explain = vm.runInNewContext(runtime + '\n gradingFailureMessage', {});
+    assert.match(explain({ code: 'AI_MODEL_ACCESS', message: 'private error payload' }), /令牌无权.*切换模型/);
+    assert.match(explain({ code: 'BILLING_LIMIT' }), /余额不足/);
+    assert.match(explain({ code: 'AI_TIMEOUT' }), /超时/);
+    assert.match(explain({ code: 'AI_RESPONSE_INVALID' }), /返回格式异常/);
+    assert.doesNotMatch(explain(new Error('private error payload')), /private/);
+});
+
 test('批量图片 403 留在阅卷页，单卷沿用已启用的刷新策略', async () => {
     const imageSource = readFileSync(path.join(__dirname, '../src/core/image.js'), 'utf8');
     const schedules = [], storageWrites = [];
