@@ -2005,11 +2005,11 @@ let settingsReturnFocus;
 const settingsCoveredDialogs = new Set();
 
 function isGradingSettingsOpen() {
-    return document.documentElement.hasAttribute('data-marker-settings-open');
+    return document.getElementById('ai-settings-overlay')?.style.pointerEvents === 'auto';
 }
 
 function coverGradingDialog(node) {
-    if (!node || node.inert || !isGradingSettingsOpen()) return;
+    if (!node || node.inert || !document.documentElement.hasAttribute('data-marker-settings-open')) return;
     node.inert = true;
     settingsCoveredDialogs.add(node);
 }
