@@ -57,7 +57,8 @@ const FuuleaAdapter = {
         if (!units.length || !(roundStep > 0) || new Set(units.map(unit => unit.id)).size !== units.length
             || units.some(unit => !/^\d+$/.test(unit.id || '') || !(unit.maxScore > 0)
                 || !MarkingPaper.visible(unit.element) || unit.element.disabled || unit.element.readOnly)) return null;
-        const task = 'fuulea_' + JSON.stringify([route.exam, route.subject, question, units.map(unit => unit.id)]);
+        // data-detailid 属于答卷明细，下一份答卷的同一题会换 ID。
+        const task = 'fuulea_' + JSON.stringify([route.exam, route.subject, question]);
         const scoring = JSON.stringify([roundStep, units.map(unit => unit.maxScore)]);
         return { root, panel, question, units, task, scoring };
     },
@@ -100,7 +101,9 @@ const FuuleaAdapter = {
             && before.original.image === now.original.image && before.original.url === now.original.url
             && before.progress.done === now.progress.done && before.progress.left === now.progress.left
             && before.scoring === now.scoring
-            && before.units.every((unit, index) => unit.element === now.units[index]?.element);
+            && before.units.length === now.units.length
+            && before.units.every((unit, index) => unit.element === now.units[index].element
+                && unit.id === now.units[index].id);
     },
     getScoreInputs() { return this._layout()?.units || []; },
     getTaskIdentifier() { return this._layout()?.task || ''; },
@@ -125,13 +128,23 @@ const FuuleaAdapter = {
         if (!this._samePaper(paper, this._paper())) throw changed();
         return image;
     },
-    prepareGrading() {
+    prepareGrading({ signal, verify } = {}) {
         this.lastFillError = '';
+        verify?.();
         const paper = this._paper();
-        if (!paper || this._blocked() || this._submitting || this._attempted === paper.identity) {
+        if (signal?.aborted || !paper || this._blocked() || this._submitting || this._attempted === paper.identity) {
             this.lastFillError = '请核对当前待阅答卷和评分栏后继续';
             return false;
         }
+        if (!this._disableAutoSubmit(paper.panel)) {
+            this.lastFillError = '暂时无法关闭 Fuulea 的自动提交，请刷新阅卷页后重试';
+            return false;
+        }
+        if (signal?.aborted || this._blocked() || !this._samePaper(paper, this._paper())) {
+            this.lastFillError = '当前答卷或评分栏已变化，请重新批改';
+            return false;
+        }
+        verify?.();
         return true;
     },
     _validScore(paper, unit, score) {
@@ -160,11 +173,18 @@ const FuuleaAdapter = {
         this._pending = { paper, scores: [...scores] };
         return true;
     },
-    _manualScoring(panel) {
+    _autoSubmitControl(panel) {
         const labels = Array.from(panel.querySelectorAll(FUULEA_SELECTORS.AUTO_LABEL))
             .filter(label => MarkingPaper.visible(label) && label.textContent.trim() === '自动提交');
-        const control = labels.length === 1 ? labels[0].querySelector('input[type="checkbox"]') : null;
-        return !!control && !control.disabled && control.checked === false;
+        const controls = labels.length === 1 ? labels[0].querySelectorAll('input[type="checkbox"]') : [];
+        const control = controls.length === 1 ? controls[0] : null;
+        return control && !control.disabled && control.getAttribute('aria-disabled') !== 'true' ? control : null;
+    },
+    _disableAutoSubmit(panel) {
+        const control = this._autoSubmitControl(panel);
+        if (!control) return false;
+        if (control.checked === true) control.click();
+        return control === this._autoSubmitControl(panel) && control.checked === false;
     },
     _write(element, value) {
         element.value = value;
@@ -172,33 +192,58 @@ const FuuleaAdapter = {
     },
     _stillPrepared(paper, guard) {
         return !guard?.signal?.aborted && !this._blocked() && this._samePaper(paper, this._paper())
-            && this._manualScoring(paper.panel);
+            && this._autoSubmitControl(paper.panel)?.checked === false;
+    },
+    _nativeSaveStatus(startedAt) {
+        const route = this._route();
+        if (!route) return 0;
+        const url = FUULEA_PAGE_ORIGIN + '/v2/exam/' + route.exam + '/mark/?arbitration=false';
+        const requests = performance.getEntriesByName?.(url, 'resource') || [];
+        const status = requests.findLast(entry => entry.startTime >= startedAt
+            && (entry.initiatorType === 'xmlhttprequest' || entry.initiatorType === 'fetch'))?.responseStatus;
+        if (status) return status;
+        // 部分浏览器不提供失败请求的状态。原站也会用 Axios 默认错误文案提示。
+        const errors = document.querySelectorAll(FUULEA_SELECTORS.ERROR);
+        for (const notice of errors) {
+            if (!MarkingPaper.visible(notice)) continue;
+            const match = notice.textContent.trim().match(/^Request failed with status code ([45]\d{2})$/);
+            if (match) return Number(match[1]);
+        }
+        return 0;
     },
     async submitGrade(guard) {
         const pending = this._pending;
         this._pending = null;
         if (!pending || this._submitting) return false;
-        this.lastSubmitError = '请核对当前答卷、平台分数和提交结果后继续';
+        this.lastSubmitError = '当前答卷或评分栏已变化，请核对后重新批改';
         this._submitting = true;
         const { paper, scores } = pending;
-        const written = [];
-        let clicked = false;
         try {
             if (guard && !guard.isCurrent()) return false;
             if (guard) await guard.verify();
-            if (!this._manualScoring(paper.panel)) {
-                this.lastSubmitError = '请先关闭平台的“自动提交”，核对当前答卷后继续';
+            if (guard?.signal?.aborted || this._blocked() || !this._samePaper(paper, this._paper())
+                || (guard && !guard.isCurrent())) return false;
+            if (paper.units.some(unit => unit.element.value.trim() !== '')) {
+                this.lastSubmitError = 'Fuulea 评分栏已有分数，请核对后继续';
+                return false;
+            }
+            if (!this._disableAutoSubmit(paper.panel)) {
+                this.lastSubmitError = '暂时无法关闭 Fuulea 的自动提交，请刷新阅卷页后重试';
                 return false;
             }
             if (!this._stillPrepared(paper, guard) || (guard && !guard.isCurrent())
                 || paper.units.some(unit => unit.element.value.trim() !== '')
                 || !paper.units.every((unit, index) => this._validScore(paper, unit, scores[index]))) return false;
             const button = this._one(paper.panel, FUULEA_SELECTORS.SUBMIT);
-            if (!button || !/^提交(?:评分|分数)?$/.test(button.textContent.trim())) return false;
+            if (!button || !/^提交(?:评分|分数)?$/.test(button.textContent.trim())) {
+                this.lastSubmitError = '未找到 Fuulea 的提交按钮，请检查评分栏后重试';
+                return false;
+            }
+            // Fuulea 会把空输入事件当作 0 分。保留已填写的内容，供阅卷人核对。
+            this.lastSubmitError = 'Fuulea 未能提交分数，请核对评分栏中已填写的内容';
             for (const [index, unit] of paper.units.entries()) {
                 if (!this._stillPrepared(paper, guard)) return false;
                 this._write(unit.element, String(scores[index]));
-                written.push({ element: unit.element, value: unit.element.value });
                 if (unit.element.validity?.valid === false || unit.element.classList.contains('ng-invalid')
                     || this._score(unit.element.value) !== scores[index]) return false;
             }
@@ -213,37 +258,43 @@ const FuuleaAdapter = {
                     && !unit.element.classList.contains('ng-invalid')
                     && this._score(unit.element.value) === scores[index])) return false;
             this._attempted = paper.identity;
-            clicked = true;
+            this.lastSubmitError = 'Fuulea 尚未确认保存，请查看已阅记录后继续';
+            const startedAt = performance.now();
             button.click();
             // 换图和计数单独变化都不能证实提交成功。
             for (let attempt = 0; attempt < 80; attempt++) {
-                if (guard?.signal?.aborted || this._blocked()
-                    || (guard?.isCurrentTask && !guard.isCurrentTask())) return false;
+                if (guard?.signal?.aborted || (guard?.isCurrentTask && !guard.isCurrentTask())) return false;
                 const layout = this._layout();
                 if (layout && layout.task !== paper.task) return false;
+                const status = this._nativeSaveStatus(startedAt);
+                if (status >= 400) {
+                    console.warn('Fuulea 原站保存失败，HTTP', status);
+                    this.lastSubmitError = status === 403
+                        ? 'Fuulea 拒绝保存这份答卷，请查看原站提示并核对阅卷权限'
+                        : 'Fuulea 未能保存这份答卷，请查看原站提示';
+                    return false;
+                }
+                if (this._blocked()) {
+                    this.lastSubmitError = 'Fuulea 显示保存失败，请查看原站提示';
+                    return false;
+                }
                 const progress = this._progress(paper.root);
                 if (progress?.done === paper.progress.done + 1 && progress.left === paper.progress.left - 1) {
                     const next = this._paper();
-                    if (next?.task === paper.task && next.original.key !== paper.original.key) return true;
-                    if (progress.left === 0 && (!this._original(paper.root) || button.disabled)) return true;
+                    if ((next?.task === paper.task && next.original.key !== paper.original.key)
+                        || (progress.left === 0 && (!this._original(paper.root) || button.disabled))) {
+                        this.lastSubmitError = '';
+                        return true;
+                    }
                 }
                 await abortableGradingDelay(100, guard?.signal);
             }
-            this.lastSubmitError = '平台尚未确认提交，请核对已阅记录后继续';
             return false;
         } catch (error) {
             if (error?.code === 'GRADING_CONTEXT_CHANGED') throw error;
             return false;
         } finally {
-            try {
-                if (!clicked) {
-                    // 仅撤回本次写入且仍属于当前卷的字段，保留其他原站操作。
-                    for (const { element, value } of written.reverse()) {
-                        if (!this._stillPrepared(paper)) break;
-                        if (element.value === value && value !== '') this._write(element, '');
-                    }
-                }
-            } finally { this._submitting = false; }
+            this._submitting = false;
         }
     },
     async waitForNextPaper(_oldUrl, options = {}) {
