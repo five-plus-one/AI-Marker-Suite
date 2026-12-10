@@ -71,7 +71,6 @@ function fixture(maxima = [6], step = '1') {
         question, units: units.map(({ label, maxScore }) => ({ label, maxScore })),
     });
     sb.fetchImageAsBase64 = async (url, _signal, options) => {
-        assert.equal(options.logSourceUrl, false);
         assert.equal(options.autoRefreshOn403, false);
         state.onFetch?.();
         return url;

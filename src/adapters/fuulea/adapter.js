@@ -121,7 +121,7 @@ const FuuleaAdapter = {
         const paper = this._paper();
         const changed = () => new Error('答卷已切换，请核对原图后继续');
         if (!paper || paper.original.url !== url) throw changed();
-        const image = await fetchImageAsBase64(url, signal, { autoRefreshOn403: false, logSourceUrl: false });
+        const image = await fetchImageAsBase64(url, signal, { autoRefreshOn403: false });
         if (!this._samePaper(paper, this._paper())) throw changed();
         return image;
     },

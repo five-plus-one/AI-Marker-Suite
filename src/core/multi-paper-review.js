@@ -29,21 +29,24 @@ function multiPaperTotal(scores) {
 }
 
 function createMultiPaperGrader(adapter, config, mode = 'normal') {
-    const incompleteImage = { reviewRequired: true, retryStage: 'image', retryReason: '答卷图片不完整',
-        message: '答卷图片不完整，请核对原卷' };
+    const imageReview = message => ({ reviewRequired: true, retryStage: 'image', retryReason: message, message });
 
     return async (paper, signal, { skipBlank = false, previousReview, requestRetryBudget } = {}) => {
         const fetchImage = adapter.fetchImageAsBase64?.bind(adapter) ?? fetchImageAsBase64;
-        let images;
-        try {
-            images = await Promise.all(paper.imageUrls.map(url => fetchImage(url, signal, { autoRefreshOn403: false })));
-        } catch (error) {
-            if (signal.aborted) return;
-            return { ...incompleteImage, imageError: error.message };
-        }
+        const downloads = await Promise.allSettled(paper.imageUrls.map(async url =>
+            fetchImage(url, signal, { autoRefreshOn403: false, respectGlobalPause: false })));
         if (signal.aborted) return;
-        const { kept, removed } = filterUsableImagesForAI(images);
-        if (!kept.length || removed.length) return incompleteImage;
+        const failedIndex = downloads.findIndex(download => download.status === 'rejected');
+        if (failedIndex !== -1) {
+            const { reason: error } = downloads[failedIndex];
+            const reason = imageDownloadError(error?.code, error?.status).message;
+            return imageReview(downloads.length > 1 ? `第 ${failedIndex + 1} 张答卷图片：${reason}` : reason);
+        }
+        const { kept, removed } = filterUsableImagesForAI(downloads.map(download => download.value));
+        if (removed.length) {
+            return imageReview(removed.map(({ index, reason }) => `第 ${index + 1} 张答卷图片：${reason}`).join('；'));
+        }
+        if (!kept.length) return imageReview('没有可读取的答卷图片');
 
         const blank = config.blankDetection;
         const reference = !skipBlank && blank?.enabled ? BlankDetector.getReference() : null;
