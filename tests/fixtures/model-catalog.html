@@ -104,10 +104,15 @@ window.GM_xmlhttpRequest=options=>{
    assert(selected(workflow(grading,'single')) && workflow(grading,'single').textContent==='单评推荐' &&
        workflow(grading,'dual').textContent==='双评推荐' && [...id('workflow-select').options].map(o=>o.textContent).join() === '单评,双评',
        '两处均显示单评和双评，推荐标记由目录下发');
+   const segments = grading.querySelector('.quick-model-workflows');
+   const segmentWidth = key => workflow(grading,key).getBoundingClientRect().width;
+   assert(Math.abs(segmentWidth('single') - segmentWidth('dual')) < 1 &&
+       segmentWidth('single') + segmentWidth('dual') >= segments.clientWidth - 14,
+       '单评和双评平分整个切换栏');
    assert(selected(get(grading,'aimarker-fast')) && get(grading,'aimarker-fast').textContent.includes('1x') &&
        !grading.querySelector('.quick-model-roles'),'单评仅显示单模型，选中极速版');
    id('mode-trial').click();
-   assert(get(grading,'aimarker-fast').textContent.includes('推荐'),'快速工作流的推荐独立于试改模式');
+   assert(get(grading,'aimarker-fast').textContent.includes('推荐'),'试改模式也推荐极速版');
    id('mode-unattended').click();
    assert(get(grading,'aimarker-fast').textContent.includes('推荐'),'无人模式仍推荐极速版');
    await capture('single-model-recommendation');
@@ -118,7 +123,7 @@ window.GM_xmlhttpRequest=options=>{
    assert(PresetManager.getGradingWorkflow().model.model==='mimo-v2.6-flash' && get(ai,'mimo-v2.6-flash').getAttribute('aria-pressed')==='true','直接保存主模型并同步两个入口');
    await capture('grading-quick-models');
    grading.querySelector('.quick-model-edit').click();
-   assert(id('wf-edit-model')?.value === 'mimo-v2.6-flash' &&
+   assert(id('wf-edit-name')?.value === '单评' && id('wf-edit-model')?.value === 'mimo-v2.6-flash' &&
        [...id('wf-edit-model').options].some(option => option.value === 'qwen3.8-flash') &&
        WorkflowManager.getWorkflow('fast').model.model === 'mimo-v2.6-flash',
        '快捷选择与工作流编辑使用相同模型，并载入云控选项');
