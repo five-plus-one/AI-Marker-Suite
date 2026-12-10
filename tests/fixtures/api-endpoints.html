@@ -23,6 +23,10 @@ window.getUIRoot = () => document.body;
 window.showToast = () => {};
 window.GM_xmlhttpRequest = request => {
     if (request.method === 'GET') {
+        if (new URL(request.url).pathname === '/v1/models') {
+            queueMicrotask(() => request.onload({ status: 200, finalUrl: request.url, responseText: '{"data":[{"id":"aimarker-fast"},{"id":"aimarker-pro"}]}' }));
+            return { abort() {} };
+        }
         if (request.url.endsWith('/v1/account/wallet')) {
             queueMicrotask(() => request.onload({ status: 200, responseText: '{"balance":0,"unit":"CNY"}' }));
             return { abort() {} };
