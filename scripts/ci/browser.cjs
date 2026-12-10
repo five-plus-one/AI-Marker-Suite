@@ -1,45 +1,10 @@
 'use strict';
 const fs = require('node:fs');
 const {fork, spawn} = require('node:child_process');
-const {once} = require('node:events');
 const assert = require('node:assert/strict');
 const C = require('./common.cjs');
 const {prepareBrowser} = require('./browser-ready.cjs');
-
-const smokeFixtures = ['embedded-ui', 'workflow', 'bundle', 'startup', 'question-guard'];
-const adapterFixtures = new Set([
-  'ameqp', 'baishi', 'bolexue', 'dameijia', 'dcesa', 'dongni', 'eiduo', 'hanhan',
-  'jzsmartedu', 'kaow', 'qiguang', 'qitian', 'qiwang', 'taowei', 'txdat', 'willclass',
-  'xiangshangxue', 'xiaoleyouyue', 'xiaoxianai', 'xinjiaoyu', 'xkw-cloud', 'youfen',
-  'yuandingbang', 'yunhen'
-]);
-
-function affectedAdapter(files) {
-  const adapters = new Set(files.map(file => /^src\/adapters\/([a-z0-9-]+)\/[^/]+\.js$/.exec(file)?.[1]).filter(Boolean));
-  if (adapters.size !== 1) return null;
-  const [adapter] = adapters;
-  if (!adapterFixtures.has(adapter)) return null;
-  const adapterPath = new RegExp('^src/adapters/' + adapter + '/[^/]+\\.js$');
-  const testPath = new RegExp('^tests/' + adapter + '(?:-[a-z0-9-]+)?\\.test\\.js$');
-  return files.every(file => adapterPath.test(file) || testPath.test(file)) ? adapter : null;
-}
-
-function belongsTo(fixture, name) {
-  return fixture === name || fixture.startsWith(name + '-');
-}
-
-function scopedFixtures(fixtures, adapter) {
-  if (!adapterFixtures.has(adapter) || !smokeFixtures.every(fixture => fixtures.includes(fixture))) return fixtures;
-  if (!fixtures.some(fixture => belongsTo(fixture, adapter))) return fixtures;
-  return fixtures.filter(fixture => [adapter, ...smokeFixtures].some(name => belongsTo(fixture, name)));
-}
-
-function fixtureGroups(fixtures, includesDescendants) {
-  const groups = includesDescendants
-    ? fixtures.filter(name => !fixtures.some(parent => name.startsWith(parent + '-')))
-    : fixtures;
-  return groups;
-}
+const {belongsTo, targetedFixtures, orderFixtures, detectBrowserJobs} = require('./browser-policy.cjs');
 
 function runBrowser(name) {
   return new Promise((resolve, reject) => {
@@ -67,11 +32,13 @@ function runBrowser(name) {
   });
 }
 
-function startBrowserWorker() {
-  const child = fork('scripts/verify-browser.cjs', ['--ci-browser-worker'], {
+function startBrowserWorker(exact) {
+  const args = exact ? ['--ci-browser-worker', '--ci-browser-exact'] : ['--ci-browser-worker'];
+  const child = fork('scripts/verify-browser.cjs', args, {
     env: C.projectEnv(), stdio: ['ignore', 'ignore', 'pipe', 'ipc']
   });
-  let stderr = '';
+  const pending = new Map();
+  let stderr = '', nextId = 0, terminalError;
   child.stderr.on('data', data => { stderr = (stderr + data).slice(-4000); });
   const exited = new Promise(resolve => {
     child.once('exit', (code, signal) => resolve({code, signal}));
@@ -80,14 +47,33 @@ function startBrowserWorker() {
   function exitError({code, signal, error}) {
     return error ?? new Error('Chromium worker exited (code ' + code + ', signal ' + signal + '): ' + stderr);
   }
+  exited.then(outcome => {
+    terminalError = exitError(outcome);
+    for (const {reject} of pending.values()) reject(terminalError);
+    pending.clear();
+  });
+  child.on('message', reply => {
+    const id = exact ? reply.id : pending.keys().next().value;
+    const request = pending.get(id);
+    if (!request) return;
+    pending.delete(id);
+    if (exact && reply.error) request.reject(Error('Browser fixture ' + request.name + ': ' + reply.error));
+    else request.resolve(exact ? reply.results : reply);
+  });
   return {
     async run(name) {
-      const report = once(child, 'message');
-      child.send(name);
-      const [results] = await Promise.race([report, exited.then(outcome => {
-        throw new Error('Browser group ' + name + ' failed: ' + exitError(outcome).message);
-      })]);
+      if (terminalError) throw terminalError;
+      const id = nextId++;
+      const results = await new Promise((resolve, reject) => {
+        pending.set(id, {name, resolve, reject});
+        child.send(exact ? {id, fixture: name} : name, error => {
+          if (!error) return;
+          pending.delete(id);
+          reject(error);
+        });
+      });
       assert.ok(Array.isArray(results) && results.length > 0, 'Browser group ' + name + ' must report its cases');
+      if (exact) assert.ok(results.every(row => row.fixture === name), 'Browser fixture ' + name + ' returned a different fixture');
       return results;
     },
     async close() {
@@ -98,29 +84,55 @@ function startBrowserWorker() {
   };
 }
 
-async function runGroups(groups, useWorker) {
+async function runGroups(groups, useWorker, exact, initialCapacity) {
   const results = [];
-  let next = 0, failure;
-  async function worker() {
-    const browser = useWorker ? startBrowserWorker() : null;
+  const timings = {};
+  const maximum = initialCapacity.maximum;
+  const workers = useWorker ? Array.from({length: exact ? 1 : maximum},
+    () => startBrowserWorker(exact)) : [];
+  const active = new Map();
+  let next = 0, failure, peakJobs = 0, capacity = initialCapacity;
+  async function runFixture(name, browser) {
     try {
-      while (next < groups.length && !failure) {
-        const name = groups[next++];
-        const started = performance.now();
-        const cases = await (browser ? browser.run(name) : runBrowser(name));
-        results.push(...cases);
-        console.log('Browser group ' + name + ': ' + cases.length + ' cases passed in ' +
-          ((performance.now() - started) / 1000).toFixed(1) + 's');
-      }
+      const started = performance.now();
+      const cases = await (browser ? browser.run(name) : runBrowser(name));
+      results.push(...cases);
+      const seconds = Number(((performance.now() - started) / 1000).toFixed(1));
+      timings[name] = {cases: cases.length, seconds};
+      console.log('Browser group ' + name + ': ' + cases.length + ' cases passed in ' + seconds + 's');
     } catch (error) {
       failure ??= error;
-    } finally {
-      try { await browser?.close(); } catch (error) { failure ??= error; }
     }
   }
-  await Promise.all([worker(), worker()]);
+  try {
+    while (active.size || (next < groups.length && !failure)) {
+      for (let lane = 0; lane < capacity.jobs && active.size < capacity.jobs && next < groups.length && !failure; lane++) {
+        if (active.has(lane)) continue;
+        const browser = useWorker ? workers[lane % workers.length] : null;
+        const task = runFixture(groups[next++], browser).finally(() => active.delete(lane));
+        active.set(lane, task);
+      }
+      peakJobs = Math.max(peakJobs, active.size);
+      if (!active.size) break;
+      let timer;
+      const resample = new Promise(resolve => { timer = setTimeout(resolve, 5000); });
+      try { await Promise.race([...active.values(), resample]); }
+      finally { clearTimeout(timer); }
+      const updated = detectBrowserJobs(maximum, capacity.jobs);
+      if (updated.jobs !== capacity.jobs) {
+        console.log('Browser concurrency adjusted: ' + capacity.jobs + ' → ' + updated.jobs +
+          ' (' + Math.round(updated.availableMemory / 1024 ** 2) + ' MiB available on the runner)');
+      }
+      capacity = updated;
+    }
+  } catch (error) {
+    failure ??= error;
+    await Promise.all(active.values());
+  }
+  const closed = await Promise.allSettled(workers.map(browser => browser.close()));
+  failure ??= closed.find(result => result.status === 'rejected')?.reason;
   if (failure) throw failure;
-  return results;
+  return {results, timings, jobs: peakJobs};
 }
 
 async function main() {
@@ -132,13 +144,29 @@ async function main() {
   assert.ok(fixtures.length > 0, 'Browser fixture matrix must have cases');
   assert.equal(new Set(fixtures).size, fixtures.length, 'Fixture names must be unique');
 
+  const useWorker = source.includes("'--ci-browser-worker'");
+  const exact = source.includes("'--ci-browser-exact'");
+  const prefixes = !exact && source.includes('fixture.startsWith(selected');
+  const targeted = process.argv.includes('--changed-paths');
   const adapter = process.argv.find(arg => arg.startsWith('--adapter='))?.slice('--adapter='.length);
-  const selected = scopedFixtures(fixtures, adapter);
-  const scope = selected === fixtures ? 'full' : 'adapter';
-  const groups = fixtureGroups(selected, source.includes('fixture.startsWith(selected'));
-  console.log('Browser acceptance scope: ' + (scope === 'full' ? 'full matrix' : adapter) + ' (' +
-    selected.length + '/' + fixtures.length + ' fixtures)');
-  const results = await runGroups(groups, source.includes("'--ci-browser-worker'"));
+  const platformPaths = fs.readdirSync('src/adapters', {withFileTypes: true})
+    .filter(entry => entry.isDirectory()).map(entry => entry.name).sort((a, b) => b.length - a.length);
+  const paths = targeted ? JSON.parse(fs.readFileSync(0, 'utf8'))
+    : adapter && fixtures.some(fixture => belongsTo(fixture, adapter)) ? ['src/adapters/' + adapter + '/adapter.js'] : undefined;
+  assert.ok(paths === undefined || paths === null || (Array.isArray(paths) && paths.every(file => typeof file === 'string')));
+  let selected = paths === undefined ? fixtures : targetedFixtures(fixtures, paths, platformPaths);
+  if (prefixes) selected = fixtures.filter(name => selected.some(parent => belongsTo(name, parent)));
+  const groups = prefixes ? selected.filter(name => !selected.some(parent => name !== parent && belongsTo(name, parent))) : selected;
+  const scope = paths === undefined ? 'full' : 'targeted';
+  const requested = Number(process.env.CI_BROWSER_JOBS ?? 5);
+  assert.ok(Number.isSafeInteger(requested) && requested >= 1 && requested <= 5, 'CI_BROWSER_JOBS must be 1 through 5');
+  assert.ok(groups.length > 0, 'Browser acceptance must schedule cases');
+  const capacity = detectBrowserJobs(Math.min(requested, groups.length, exact ? 5 : 2));
+  console.log('Browser acceptance scope: ' + (scope === 'full' ? 'full matrix' : 'targeted') + ' (' +
+    selected.length + '/' + fixtures.length + ' fixtures; ' + capacity.jobs + ' initial contexts, up to ' +
+    capacity.maximum + '; ' +
+    capacity.cpus + ' CPUs; ' + Math.round(capacity.availableMemory / 1024 ** 2) + ' MiB available)');
+  const {results, timings, jobs} = await runGroups(orderFixtures(groups), useWorker, exact, capacity);
   assert.deepEqual([...new Set(results.map(row => row.fixture))].sort(), [...selected].sort(),
     'All selected fixtures must be covered');
   const keys = results.map(row => JSON.stringify([row.fixture, row.width, row.theme, row.touch]));
@@ -146,10 +174,10 @@ async function main() {
   assert.ok(results.every(row => row.passed === true));
   fs.mkdirSync('ci-output', {recursive: true});
   fs.writeFileSync('ci-output/browser-results.json', JSON.stringify({
-    passed: true, scope, fixtures: selected.length, totalFixtures: fixtures.length, results
+    passed: true, scope, fixtures: selected.length, totalFixtures: fixtures.length, jobs, timings, results
   }));
-  console.log('Browser acceptance passed: ' + selected.length + ' fixtures, ' + results.length + ' cases');
+  console.log('Browser acceptance passed: ' + selected.length + ' fixtures, ' + results.length +
+    ' cases, peak ' + jobs + ' concurrent contexts');
 }
 
 if (require.main === module) C.cli(main);
-module.exports = {affectedAdapter, scopedFixtures};
