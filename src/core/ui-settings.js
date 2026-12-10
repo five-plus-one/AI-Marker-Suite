@@ -363,6 +363,9 @@ function createSettingsPanel(options) {
             #ai-grading-settings .quick-model-panel .quick-model-role[aria-pressed="true"] {
                 background: #172033 !important; color: #fff !important; font-weight: 700;
             }
+            #ai-grading-settings .quick-model-workflows {
+                grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr);
+            }
             #ai-grading-settings .quick-model-workflows .quick-model-role {
                 display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 2px 5px;
             }
@@ -3568,7 +3571,7 @@ function showWorkflowEditModal(wf) {
             <div class="ai-modal-header">编辑工作流</div>
             <div class="ai-modal-body" style="overflow-y:auto;flex:1;min-height:0;">
                 ${reasoningEffortOptions}
-                <div class="form-group"><label>名称</label><input type="text" id="wf-edit-name" value="${escapeSettingsHtml(wf.name)}" ${wf.isBuiltin ? 'readonly' : ''}></div>
+                <div class="form-group"><label>名称</label><input type="text" id="wf-edit-name" value="${escapeSettingsHtml(workflowDisplayName(wf))}" ${wf.isBuiltin ? 'readonly' : ''}></div>
                 <div class="form-group"><label>描述</label><input type="text" id="wf-edit-desc" value="${escapeSettingsHtml(wf.description || '')}"></div>
                 <div class="checkbox-group"><input type="checkbox" id="wf-edit-output-limit" ${wf.outputLimitEnabled !== false ? 'checked' : ''}><label for="wf-edit-output-limit">限制单次回答长度</label></div>
                 <div class="form-group" id="wf-output-limit-value"><label>回答长度上限 <span style="font-size:11px;color:#86868b;">(超出时会再尝试一次)</span></label><input type="number" id="wf-edit-max-output" min="1" step="1" value="${wf.maxOutputTokens || 2048}"></div>
@@ -3744,7 +3747,7 @@ function showWorkflowEditModal(wf) {
             let saved;
             if (wf.isBuiltin) {
                 // 修改默认工作流需要确认
-                if (!await showConfirmModal(`确定要修改默认工作流【${escapeSettingsHtml(wf.name)}】吗？`)) return;
+                if (!await showConfirmModal(`确定要修改默认工作流【${escapeSettingsHtml(workflowDisplayName(wf))}】吗？`)) return;
                 saved = WorkflowManager.updateWorkflow(wf.name, config);
             } else {
                 const newName = document.getElementById('wf-edit-name').value.trim();
