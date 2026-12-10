@@ -32,6 +32,11 @@ const interaction = mode.endsWith('interactions');
 const transportErrors = mode.endsWith('-errors');
 const telemetryTrial = mode.endsWith('-telemetry-trial');
 const heartbeats = [];
+if (telemetryTrial) {
+    const setIntervalForFixture = window.setInterval.bind(window);
+    window.setInterval = (callback, delay, ...args) =>
+        setIntervalForFixture(callback, delay === 20000 ? 300 : delay, ...args);
+}
 const afterQuestionSwitch = mode.includes('-image-after-switch-');
 const imageErrors = mode.includes('-image-errors-');
 const stripAnswers = afterQuestionSwitch || imageErrors;
@@ -549,10 +554,12 @@ if (spa) {
                 await until(() => parent.readProgressInfo.myselfReadCount >= 15, '心跳不可达时同屏提交未完成');
                 const eligible = document.querySelector('.channel-badge-dev,.channel-badge-preview');
                 if (eligible) {
-                    await until(() => heartbeats.some(x => x.body.submitted === 15), '没有上报同屏确认提交的 15 份答卷');
+                    await until(() => heartbeats.some(x => x.body.submitted === 15), '没有上报同屏确认提交的 15 份答卷', 14000);
                     const last = heartbeats.find(x => x.body.submitted === 15);
                     assert(last.body.graded >= 15 && last.body.graded <= 16 && last.body.platform === 'dongni' && last.body.gradingMode === 'trial',
                         '同屏上报 15 份提交并继续累计下一屏');
+                    assert(last.body.progress?.presetId && last.body.progress.questionNumber === '1(1)(1)',
+                        '同屏心跳随批阅计数发送方案标识和题号');
                     assert(!last.auth && last.timeout === 5000 && !/山河|fixture-api-secret|answerCard/.test(JSON.stringify(last.body)),
                         '匿名心跳仅发送结构化数据，超时设置为 5 秒');
                     assert(![...document.querySelectorAll('.toast-notification')].some(t => /心跳|统计|上报/.test(t.textContent)),

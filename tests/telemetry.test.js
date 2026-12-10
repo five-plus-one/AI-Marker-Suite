@@ -30,28 +30,33 @@ function setup({ channel = 'preview', fail = false } = {}) {
         },
         onPageHide(callback) { pageHide = callback; return () => { pageHide = undefined; }; }
     });
-    function start(dual = false) {
+    function start(dual = false, context) {
         return grading.start({ id: 'dongni' }, { provider: '5plus1官方', model: 'aimarker-fast', apiKey: secret,
             endpoint: 'https://official.example/v1/secret-path', question: 'private-question', answer: 'private-student-answer' },
         { id: 'student-name-in-workflow', dualEval: dual && { enabled: true,
             secondary: { provider: 'private-provider-label', model: 'vendor-model' },
-            arbitration: { provider: '5plus1官方', model: 'aimarker-pro' } } }, 'trial', 15);
+            arbitration: { provider: '5plus1官方', model: 'aimarker-pro' } } }, 'trial', 15, undefined, context);
     }
-    return { calls, values, timeouts, intervals, start, setProof: value => { proof = value; }, leave: () => pageHide?.() };
+    const tick = () => intervals.values().next().value.callback();
+    return { calls, values, timeouts, intervals, start, tick, setProof: value => { proof = value; }, leave: () => pageHide?.() };
 }
 
 test('心跳只发送白名单字段，双评保留三套模型且排除凭据和答卷', async () => {
     const env = setup();
     env.setProof('existing-signed-connection');
-    const review = env.start(true);
+    const review = env.start(true, { presetName: 'private-preset', question: '第１２题',
+        units: [{ label: '（１）' }, { label: '12.2' }, { label: '12(2)①' }, { label: 'private-label' }] });
     await settle();
     review.add({ graded: 5, review: 1, submitted: 2, failed: 1, answer: 'private-delta' });
+    assert.equal(env.calls.length, 1);
+    assert.equal(env.intervals.values().next().value.delay, 20000);
+    env.tick();
     await settle();
     const last = env.calls.at(-1);
     assert.deepEqual(Object.keys(last.payload).sort(), [
         'sessionId', 'installId', 'sequence', 'scriptVersion', 'channel', 'platform', 'gradingMode',
         'workflowId', 'provider', 'modelId', 'secondaryProvider', 'secondaryModelId', 'arbitrationProvider',
-        'arbitrationModelId', 'batchTotal', 'status', 'graded', 'submitted', 'failed', 'review'
+        'arbitrationModelId', 'batchTotal', 'status', 'graded', 'submitted', 'failed', 'review', 'progress'
     ].sort());
     assert.equal(last.auth, 'existing-signed-connection');
     assert.equal(last.payload.provider, '5plus1API');
@@ -61,6 +66,9 @@ test('心跳只发送白名单字段，双评保留三套模型且排除凭据�
     assert.equal(last.payload.workflowId, 'custom');
     assert.equal(last.payload.graded, 5);
     assert.equal(last.payload.submitted, 2);
+    assert.match(last.payload.progress.presetId, /^[0-9a-f-]{36}$/);
+    assert.equal(last.payload.progress.questionNumber, '12');
+    assert.deepEqual(last.payload.progress.subquestionNumbers, ['(1)', '12.2', '12(2)(1)']);
     assert.doesNotMatch(JSON.stringify(last.payload), /private|secret|signed|student-name|accountId/i);
     env.leave();
     await settle();
@@ -94,6 +102,7 @@ test('认证状态切换后使用独立的会话计数，网络失败只进行�
     const session = env.start();
     await settle();
     session.add({ graded: 5 });
+    env.tick();
     await settle();
     const first = env.calls.at(-1).payload;
     env.setProof('new-connection-proof');

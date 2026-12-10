@@ -493,7 +493,8 @@ async function openMultiPaperReview(adapter) {
     }
 
     if (typeof GradingTelemetry !== 'undefined') {
-        telemetry = GradingTelemetry.start(adapter, config, config.workflowSnapshot, mode, ready.papers.length);
+        telemetry = GradingTelemetry.start(adapter, config, config.workflowSnapshot, mode, ready.papers.length, undefined,
+            { presetName, question: ready.question, units: config.scoring.units });
     }
 
     function selectedRows(state) {

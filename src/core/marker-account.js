@@ -7,10 +7,29 @@ const MARKER_CONNECTION_LIFETIME = 10 * 60 * 1000;
 const MARKER_SCRIPT_FLOW = '/v1/account/script-flows';
 const markerFlowID = /^[a-f0-9]{32}$/;
 const markerServiceKey = /^sk-[A-Za-z0-9_-]{16,256}$/;
+const markerConnectionToken = /^mkc_[a-f0-9]{64}$/;
+const markerInstallKey = 'aimarker-telemetry-install-v1';
+const markerInstallPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 let markerConnection;
 
 function markerRandomHex(bytes) {
     return Array.from(crypto.getRandomValues(new Uint8Array(bytes)), byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+function markerUUID() {
+    const bytes = crypto.getRandomValues(new Uint8Array(16));
+    bytes[6] = (bytes[6] & 15) | 64;
+    bytes[8] = (bytes[8] & 63) | 128;
+    const id = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+    return [id.slice(0, 8), id.slice(8, 12), id.slice(12, 16), id.slice(16, 20), id.slice(20)].join('-');
+}
+
+function markerInstallID() {
+    const saved = GM_getValue(markerInstallKey, '');
+    if (markerInstallPattern.test(saved)) return saved;
+    const id = markerUUID();
+    GM_setValue(markerInstallKey, id);
+    return id;
 }
 
 function markerManagedAccount() {
@@ -27,7 +46,7 @@ function markerUploadCredential() {
 }
 
 function markerServiceRequest(path, body, token, signal, method = 'POST', timeoutMs) {
-    const url = MARKER_SERVICE_ORIGIN + path;
+    const url = (path === '/v1/portal/connection' ? MARKER_TOOLS_ORIGIN : MARKER_SERVICE_ORIGIN) + path;
     return new Promise((resolve, reject) => {
         let request;
         const fail = error => {
@@ -70,9 +89,24 @@ function markerWalletCredential(providerName) {
     const provider = ProviderManager.getProvider(providerName);
     if (!isOfficialModelProvider(provider)) return null;
     const managed = markerManagedAccount();
-    if (managed) return { credential: markerUploadCredential()?.uploadToken || '', managed: true };
+    if (managed) return { credential: markerAccountToken(managed), managed: true };
     const key = provider?.apiKey?.trim();
     return markerServiceKey.test(key || '') ? { credential: key, managed: false } : null;
+}
+
+function markerAccountToken(account = markerManagedAccount()) {
+    if (markerConnectionToken.test(account?.connectionToken || '')) {
+        return account.connectionToken;
+    }
+    return typeof account?.uploadToken === 'string' && account.expiresAt * 1000 > Date.now() ? account.uploadToken : '';
+}
+
+async function readMarkerAccountProfile(account, signal) {
+    const token = markerAccountToken(account);
+    if (!markerConnectionToken.test(token)) return null;
+    const profile = await markerServiceRequest('/v1/portal/connection', null, token, signal, 'GET', 8000);
+    if (profile?.accountId !== account.accountId || typeof profile.username !== 'string') throw Error('unexpected_response');
+    return profile;
 }
 
 function markerWalletNeedsReconnect(credential, status) {
@@ -80,7 +114,8 @@ function markerWalletNeedsReconnect(credential, status) {
 }
 
 async function readMarkerWallet(credential, signal) {
-    const answer = await markerServiceRequest('/v1/account/wallet', null, credential, signal, 'GET');
+    const timeout = markerConnectionToken.test(credential) ? 8000 : undefined;
+    const answer = await markerServiceRequest('/v1/account/wallet', null, credential, signal, 'GET', timeout);
     if (!Number.isFinite(answer?.balance) || !['CNY', 'USD', 'quota', 'custom'].includes(answer.unit)) throw Error('wallet_unavailable');
     if (answer.unit === 'CNY' || answer.unit === 'USD') {
         return new Intl.NumberFormat('zh-CN', { style: 'currency', currency: answer.unit }).format(answer.balance);
@@ -124,6 +159,7 @@ async function connectMarkerAccount({ expectedAccountId, onWaiting, signal } = {
     };
     try {
         if (typeof GM_openInTab !== 'function') throw Error('tab_unavailable');
+        let installId;
         try {
             if (typeof GM_listValues === 'function') {
                 for (const key of GM_listValues()) {
@@ -131,9 +167,10 @@ async function connectMarkerAccount({ expectedAccountId, onWaiting, signal } = {
                 }
             }
             GM_setValue(MARKER_ACTIVE_CONNECTION, claim);
+            installId = markerInstallID();
         } catch (_) { throw Error('storage'); }
         checkCurrent();
-        const start = await markerServiceRequest(MARKER_SCRIPT_FLOW, { claim, approval, expectedAccountId }, null, operation.controller.signal);
+        const start = await markerServiceRequest(MARKER_SCRIPT_FLOW, { claim, approval, expectedAccountId, installId }, null, operation.controller.signal);
         if (!markerFlowID.test(start?.id || '') || !Number.isInteger(start.expiresAt)) throw Error('unexpected_response');
         id = start.id;
         checkCurrent();
@@ -173,19 +210,27 @@ async function connectMarkerAccount({ expectedAccountId, onWaiting, signal } = {
             }
             if (!Number.isSafeInteger(account?.accountId) || account.accountId <= 0 || !markerServiceKey.test(account.apiKey || '') ||
                 typeof account.uploadToken !== 'string' || !account.uploadToken || !Number.isInteger(account.expiresAt) ||
-                account.expiresAt * 1000 <= Date.now()) throw Error('unexpected_response');
+                account.expiresAt * 1000 <= Date.now() || (account.connectionToken !== undefined &&
+                (!markerConnectionToken.test(account.connectionToken) || !Number.isInteger(account.connectionExpiresAt) ||
+                    account.connectionExpiresAt * 1000 <= Date.now()))) throw Error('unexpected_response');
             if (previous) {
                 const current = markerManagedAccount();
                 if (account.accountId !== previous.accountId || current?.accountId !== previous.accountId ||
-                    current.apiKey !== previous.apiKey || current.uploadToken !== previous.uploadToken) throw Error('account_changed');
+                    current.apiKey !== previous.apiKey || current.uploadToken !== previous.uploadToken ||
+                    current.connectionToken !== previous.connectionToken) throw Error('account_changed');
             }
             try {
                 GM_setValue(MARKER_ACCOUNT_KEY, {
                     accountId: account.accountId, apiKey: account.apiKey, uploadToken: account.uploadToken, expiresAt: account.expiresAt,
+                    ...(account.connectionToken ? { connectionToken: account.connectionToken, connectionExpiresAt: account.connectionExpiresAt } : {}),
                 });
-                if (markerManagedAccount()?.uploadToken !== account.uploadToken) throw Error('storage');
+                const current = markerManagedAccount();
+                if (current?.uploadToken !== account.uploadToken || current.connectionToken !== account.connectionToken) throw Error('storage');
             } catch (_) { throw Error('storage'); }
             saved = true;
+            if (previous?.connectionToken && previous.connectionToken !== account.connectionToken) {
+                void revokeMarkerAccountToken(previous.connectionToken).catch(() => {});
+            }
             return;
         }
         throw Error('expired');
@@ -210,13 +255,22 @@ function cancelMarkerConnection(operation = markerConnection) {
     operation.wake?.();
 }
 
-function disconnectMarkerAccount() {
+async function disconnectMarkerAccount() {
     cancelMarkerConnection();
+    const previous = markerManagedAccount();
     try {
         GM_deleteValue(MARKER_ACTIVE_CONNECTION);
+        await revokeMarkerAccountToken(previous?.connectionToken);
+        const current = markerManagedAccount();
+        if (current?.accountId !== previous?.accountId || current?.connectionToken !== previous?.connectionToken ||
+            current?.uploadToken !== previous?.uploadToken || current?.apiKey !== previous?.apiKey) return false;
         GM_deleteValue(MARKER_ACCOUNT_KEY);
-        return !GM_getValue(MARKER_ACCOUNT_KEY, null) && !GM_getValue(MARKER_ACTIVE_CONNECTION, null);
+        return !GM_getValue(MARKER_ACCOUNT_KEY, null);
     } catch (_) { return false; }
+}
+
+async function revokeMarkerAccountToken(token) {
+    if (markerConnectionToken.test(token || '')) await markerServiceRequest('/v1/account/disconnect', null, token, undefined, 'POST', 8000);
 }
 
 function markerAccountPortalUrl(path = '/wallet') {
@@ -252,9 +306,11 @@ function bindMarkerAccountControls(container, onChange) {
     const status = controls.querySelector('[data-marker-status]');
     const billing = controls.querySelector('[data-marker-billing]');
     const linked = controls.querySelector('[data-marker-linked]');
+    let profileToken;
     function refresh(message) {
         if (typeof message === 'string' && !controls.isConnected) return;
-        const connected = Boolean(markerManagedAccount());
+        const account = markerManagedAccount();
+        const connected = Boolean(account);
         login.style.display = connected ? 'none' : '';
         if (disconnect) disconnect.style.display = connected ? '' : 'none';
         status.textContent = message ?? (controls.dataset.markerAccountControls === 'onboarding' || connected
@@ -262,6 +318,16 @@ function bindMarkerAccountControls(container, onChange) {
         if (billing) {
             billing.hidden = !connected;
             linked.hidden = !connected;
+            const token = markerAccountToken(account);
+            if (profileToken !== token) {
+                profileToken = token;
+                linked.textContent = '已连接';
+                if (markerConnectionToken.test(token)) void readMarkerAccountProfile(account).then(profile => {
+                    if (profile && controls.isConnected && token === markerAccountToken()) {
+                        linked.textContent = profile.displayName || profile.username || '已连接';
+                    }
+                }).catch(() => { if (profileToken === token) profileToken = undefined; });
+            }
         }
         onChange?.();
     }
@@ -279,7 +345,13 @@ function bindMarkerAccountControls(container, onChange) {
     cancel.onclick = () => cancelMarkerConnection();
     if (billing) billing.onclick = () => { billing.href = markerAccountPortalUrl(); };
     if (disconnect) {
-        disconnect.onclick = () => refresh(disconnectMarkerAccount() ? '已解除本机连接，可随时重新登录。' : markerConnectionMessage('storage'));
+        disconnect.onclick = async () => {
+            disconnect.disabled = true;
+            try {
+                const disconnected = await disconnectMarkerAccount();
+                refresh(disconnected ? '已解除本机连接，可随时重新登录。' : '暂未解除账号连接，请稍后重试。');
+            } finally { disconnect.disabled = false; }
+        };
     }
     refresh();
     return refresh;
