@@ -475,6 +475,9 @@ async function openMultiPaperReview(adapter) {
         closeDialog();
         return true;
     }
+    let telemetry;
+    const counted = new Map();
+    let trackedOffset;
     const review = createMultiPaperReview({
         readSnapshot: read, grade, receipts,
         onSaved: saveHistory, onReview: preservePendingReview, startPaused: !!startError,
@@ -486,6 +489,10 @@ async function openMultiPaperReview(adapter) {
     if (!review) {
         showToast('请核对本题的满分和给分档位');
         return;
+    }
+
+    if (typeof GradingTelemetry !== 'undefined') {
+        telemetry = GradingTelemetry.start(adapter, config, config.workflowSnapshot, mode, ready.papers.length);
     }
 
     function selectedRows(state) {
@@ -518,6 +525,7 @@ async function openMultiPaperReview(adapter) {
 
     function dispose() {
         disposed = true;
+        telemetry?.stop();
         clearInterval(poll);
         marker = focusMultiPaperCard(null, marker);
         closeDialog();
@@ -857,7 +865,30 @@ async function openMultiPaperReview(adapter) {
     }
 
     function render(state) {
-        if (disposed || correcting) return;
+        if (disposed) return;
+        if (telemetry && !state.stopped) {
+            if (trackedOffset !== state.offset) {
+                counted.clear();
+                trackedOffset = state.offset;
+            }
+            telemetry.update(config, config.workflowSnapshot, mode, state.rows.length || ready.papers.length);
+            const delta = { graded: 0, submitted: 0, failed: 0, review: 0 };
+            for (const row of state.rows) {
+                const fields = { ready: ['graded'], saved: ['graded', 'submitted'], failed: ['failed'], review: ['review'] }[row.status];
+                if (!fields) continue;
+                const observed = counted.get(row.key) || new Set();
+                counted.set(row.key, observed);
+                for (const field of fields) {
+                    if (observed.has(field)) continue;
+                    observed.add(field);
+                    delta[field]++;
+                }
+            }
+            telemetry.add(delta);
+            const working = state.submitting || state.rows.some(row => row.status === 'queued' || row.status === 'scoring');
+            telemetry.status(state.paused || correcting ? 'paused' : working ? 'running' : 'idle');
+        }
+        if (correcting) return;
         if (state.stopped) {
             dispose();
             showToast('题块或给分规则已变化，请核对后重新开始');

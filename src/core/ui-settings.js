@@ -1342,6 +1342,11 @@ function createSettingsPanel(options) {
                         </div>
                     </div>
 
+                    ${['dev', 'preview'].includes(getBuildChannel()) ? `
+                    <div class="about-section">
+                        <div class="about-section-title">运行统计</div>
+                        <p class="about-channel-hint">此版本向官方服务发送版本、平台、模型和批改进度，用于改善服务稳定性。未连接时使用随机编号汇总，连接五加一账号后可用于个人使用统计。统计内容不包含 API 密钥、学生信息或答卷内容。</p>
+                    </div>` : ''}
                     <div class="about-section">
                         <div class="about-section-title">帮助与支持</div>
                         <div class="about-links">

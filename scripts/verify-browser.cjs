@@ -169,7 +169,7 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
             'dongni-multi-paper', 'dongni-multi-paper-keyboard', 'dongni-multi-paper-trial', 'dongni-multi-paper-unattended',
             'dongni-multi-paper-spa', 'dongni-multi-paper-retry', 'dongni-multi-paper-interactions', 'dongni-multi-paper-conflict',
             'dongni-multi-paper-slow-load', 'dongni-multi-paper-errors', 'dongni-multi-paper-live-settings',
-            'dongni-multi-paper-image-after-switch-trial', 'dongni-multi-paper-image-errors-trial',
+            'dongni-multi-paper-image-after-switch-trial', 'dongni-multi-paper-image-errors-trial', 'dongni-multi-paper-telemetry-trial',
             'dongni-multi-paper-switch-normal', 'dongni-multi-paper-switch-trial', 'dongni-multi-paper-switch-unattended',
             'dongni-multi-paper-recovery-unattended', 'dongni-multi-paper-recovery-normal', 'dongni-multi-paper-recovery-trial',
             'dongni-multi-paper-recovery-exhausted',

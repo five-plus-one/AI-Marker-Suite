@@ -3,7 +3,7 @@
 
 const SCRIPT_CONFIG = {
     /** 当前脚本版本号，修改此处即可同步更新所有引用 */
-    VERSION: '1.21.43.37',
+    VERSION: '1.21.43.38',
 
     /** 轻量级更新检查 UL（优先使用，~1KB）—— stable 渠道默认值 */
     MANIFEST_URL: 'https://auto-update.aimarking.five-plus-one.com/ota/manifest.json',
@@ -47,6 +47,9 @@ const SCRIPT_CONFIG = {
      * 运行时从远端 manifest.json 加载，此处作为构建时的数据源
      */
     CHANGELOG: {
+        '1.21.43.38': [
+            '【新功能】预览版向官方服务汇总运行状态与批改进度，帮助改善服务稳定性。'
+        ],
         '1.21.43.37': [
             '【新平台】支持 Fuulea 阅卷，可读取当前题答卷、试改并确认评分。'
         ],
