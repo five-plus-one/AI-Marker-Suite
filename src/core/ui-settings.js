@@ -3279,6 +3279,7 @@ function bindQuickModelSettings(panel) {
     }
 
     function refresh() {
+        void refreshOfficialModelCatalog();
         paint();
         if (panel.classList.contains('open')) timer ??= setInterval(refresh, 300000);
         else if (timer) { clearInterval(timer); timer = null; }
