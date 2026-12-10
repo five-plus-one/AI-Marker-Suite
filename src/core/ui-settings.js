@@ -317,8 +317,16 @@ function createSettingsPanel(options) {
                 justify-content: space-between; gap: 6px 12px; min-width: 0; margin: 10px 0;
             }
             #ai-grading-settings .marker-wallet-line[hidden] { display: none !important; }
-            #ai-grading-settings .marker-wallet-actions { display: flex; gap: 6px; }
+            #ai-grading-settings .marker-wallet-summary { display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; }
+            #ai-grading-settings .marker-wallet-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
             #ai-grading-settings .marker-wallet-actions :is(button,a) { min-height: 44px; }
+            #ai-grading-settings .marker-wallet-actions .fp-embedded-text-link {
+                border: 0; background: transparent; color: #2166ad; font: inherit;
+                padding: 4px 8px; border-radius: 6px; cursor: pointer;
+            }
+            #ai-grading-settings .marker-wallet-actions .fp-embedded-text-link:hover { background: #f1f5f9; }
+            #ai-grading-settings .marker-wallet-actions .fp-embedded-text-link:focus-visible { outline: 2px solid #2166ad; }
+            #ai-grading-settings .marker-wallet-actions button[hidden] { display: none !important; }
             #ai-grading-settings .quick-model-panel {
                 color-scheme: light only; color: #172033; background: #fff; border: 1px solid #dce3ed;
                 border-radius: 12px; padding: 14px; display: grid; gap: 10px; min-width: 0;
@@ -3038,22 +3046,44 @@ function renderWorkflowDropdown() {
 
 function markerWalletMarkup(location) {
     return '<div class="marker-wallet-line" id="marker-wallet' + (location === 'grading' ? '-grading' : '') + '" hidden>' +
-        '<span><strong>5plus1API 余额</strong> <output role="status" data-marker-wallet-value></output></span>' +
-        '<span class="marker-wallet-actions"><button type="button" class="preset-btn" data-marker-wallet-refresh>刷新</button>' +
-        '<a class="preset-btn marker-balance-link" data-marker-wallet-recharge target="_blank" rel="noopener noreferrer">充值</a></span></div>';
+        '<span class="marker-wallet-summary"><strong>5plus1API 余额</strong> <output role="status" data-marker-wallet-value></output></span>' +
+        '<span class="marker-wallet-actions"><button type="button" class="preset-btn" data-marker-wallet-refresh data-fp-tooltip="查询最新余额">刷新</button>' +
+        '<button type="button" class="preset-btn" data-marker-wallet-reconnect data-fp-tooltip="重新授权当前五加一账号" hidden>重新连接</button>' +
+        '<a class="preset-btn marker-balance-link" data-marker-wallet-recharge target="_blank" rel="noopener noreferrer" data-fp-tooltip="打开五加一钱包">充值</a>' +
+        '<button type="button" class="fp-embedded-text-link" data-marker-wallet-disconnect data-fp-tooltip="解除此浏览器的账号绑定" hidden>解除绑定</button>' +
+        '<button type="button" class="fp-embedded-text-link" data-marker-wallet-cancel hidden>取消授权</button></span></div>';
 }
 
 function bindMarkerWalletSettings(panel) {
     const views = [...panel.querySelectorAll('.marker-wallet-line')];
-    const values = views.map(view => view.querySelector('[data-marker-wallet-value]'));
-    const buttons = views.map(view => view.querySelector('[data-marker-wallet-refresh]'));
+    const cards = views.map(view => ({
+        value: view.querySelector('[data-marker-wallet-value]'),
+        refresh: view.querySelector('[data-marker-wallet-refresh]'),
+        reconnect: view.querySelector('[data-marker-wallet-reconnect]'),
+        disconnect: view.querySelector('[data-marker-wallet-disconnect]'),
+        cancel: view.querySelector('[data-marker-wallet-cancel]')
+    }));
     views.forEach(view => { view.querySelector('[data-marker-wallet-recharge]').href = markerAccountPortalUrl(); });
-    const showValue = value => values.forEach(node => { node.textContent = value; });
-    const disableRefresh = disabled => buttons.forEach(node => { node.disabled = disabled; });
-    let active, current, checkedAt = 0;
+    const showValue = value => cards.forEach(card => { card.value.textContent = value; });
+    let active, current, reconnection, needsReconnect = false, confirming = false, checkedAt = 0;
+    function updateActions() {
+        for (const card of cards) {
+            card.refresh.hidden = needsReconnect || !!reconnection;
+            card.refresh.disabled = !!active;
+            card.reconnect.hidden = !needsReconnect;
+            card.reconnect.disabled = !!reconnection;
+            card.disconnect.hidden = !current?.managed;
+            card.disconnect.disabled = !!reconnection || confirming;
+            card.cancel.hidden = !reconnection;
+        }
+    }
     function clearRequest() {
         active?.abort();
         active = null;
+    }
+    function accountChanged() {
+        panel.dispatchEvent(new Event('marker-account-refresh'));
+        panel.dispatchEvent(new Event('marker-quick-model-refresh'));
     }
     async function sync(force = false) {
         const workflow = WorkflowManager.getWorkflow(panel.querySelector('#workflow-select').value);
@@ -3061,45 +3091,95 @@ function bindMarkerWalletSettings(panel) {
         const provider = panel.querySelector('#ai-provider').value;
         const credential = principal && principal !== '5plus1官方' ? null : markerWalletCredential(provider);
         views.forEach(view => { view.hidden = !credential; });
+        if (current?.credential !== credential?.credential || current?.managed !== credential?.managed) {
+            clearRequest();
+            current = credential;
+            needsReconnect = markerWalletNeedsReconnect(credential);
+            checkedAt = 0;
+        }
         if (!credential || !panel.classList.contains('open') ||
             !views.some(view => view.closest('.settings-page.active'))) {
             clearRequest();
-            if (!credential) { showValue(''); current = null; }
-            disableRefresh(false);
+            if (!credential) showValue('');
+            updateActions();
             return;
         }
-        if (current?.credential !== credential.credential || current?.managed !== credential.managed) {
-            clearRequest();
-            current = credential;
-            checkedAt = 0;
-        }
-        if (!credential.credential) {
+        updateActions();
+        if (reconnection) return;
+        if (needsReconnect) {
             showValue('重新连接账号后可读取余额');
-            disableRefresh(true);
             return;
         }
         if (active || (!force && checkedAt && Date.now() - checkedAt < 60000)) return;
         const request = new AbortController();
         active = request;
-        disableRefresh(true);
+        updateActions();
         showValue('正在查询…');
         try {
             const balance = await readMarkerWallet(credential.credential, request.signal);
             if (!request.signal.aborted) showValue(balance);
         } catch (error) {
             if (request.signal.aborted) return;
+            needsReconnect = markerWalletNeedsReconnect(credential, error.status);
             showValue(!credential.managed && error.status === 403 ? '请在 5plus1API 密钥设置中开启查询用户额度' :
-                credential.managed && error.status === 401 ? '重新连接账号后可读取余额' : '暂未获取余额，可稍后刷新');
+                needsReconnect ? '重新连接账号后可读取余额' : '暂未获取余额，可稍后刷新');
         } finally {
             if (active === request) {
                 checkedAt = Date.now();
                 active = null;
-                disableRefresh(false);
+                updateActions();
             }
         }
     }
     panel.addEventListener('marker-wallet-refresh', () => { void sync(); });
-    buttons.forEach(node => node.addEventListener('click', () => { void sync(true); }));
+    for (const card of cards) {
+        card.refresh.onclick = () => { void sync(true); };
+        card.cancel.onclick = () => reconnection?.abort();
+        card.reconnect.onclick = async event => {
+            const account = markerManagedAccount();
+            if (!event.isTrusted || !needsReconnect || !current?.managed || !account || reconnection || confirming) return;
+            clearRequest();
+            reconnection = new AbortController();
+            updateActions();
+            showValue('正在打开五加一账号授权页…');
+            try {
+                await connectMarkerAccount({
+                    expectedAccountId: account.accountId, signal: reconnection.signal,
+                    onWaiting: () => showValue(markerConnectionMessage('pending'))
+                });
+                current = undefined;
+                needsReconnect = false;
+                showToast('五加一账号已重新连接');
+            } catch (error) {
+                showValue(markerConnectionMessage(error.code || error.message));
+            } finally {
+                reconnection = null;
+                if (needsReconnect) updateActions();
+                else accountChanged();
+            }
+        };
+        card.disconnect.onclick = async () => {
+            const account = markerManagedAccount();
+            if (!current?.managed || !account || reconnection || confirming) return;
+            confirming = true;
+            updateActions();
+            let cancelled = false;
+            try {
+                cancelled = !await showConfirmModal('解除此浏览器的五加一账号绑定？之后仍可重新连接。');
+                if (cancelled) return;
+                const latest = markerManagedAccount();
+                if (latest?.accountId !== account.accountId || latest?.uploadToken !== account.uploadToken ||
+                    latest?.apiKey !== account.apiKey) return;
+                const disconnected = disconnectMarkerAccount();
+                showToast(disconnected ? '已解除五加一账号绑定' : '暂未解除账号绑定，请重试');
+                accountChanged();
+            } finally {
+                confirming = false;
+                updateActions();
+                if (cancelled) card.disconnect.focus();
+            }
+        };
+    }
 }
 
 function bindQuickModelSettings(panel) {
