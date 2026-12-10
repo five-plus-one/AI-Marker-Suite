@@ -160,7 +160,7 @@ function createMultiPaperReceipts(task, storage) {
     };
 }
 
-function createMultiPaperReview({ readSnapshot, grade, submitGroup, receipts, onSaved, onReview, onChange, onError,
+function createMultiPaperReview({ readSnapshot, grade, submitGroup, receipts, onSaved, onReview, onChange, onError, submitIndividually = false,
     concurrency = 3, startPaused = false, retryLimit = 0, retryDelay = 600, unattended = false }) {
     const initial = readSnapshot();
     if (!initial?.taskKey || !Number.isFinite(initial.maxScore) || initial.maxScore <= 0) return null;
@@ -472,7 +472,7 @@ function createMultiPaperReview({ readSnapshot, grade, submitGroup, receipts, on
         for (const key of keys) {
             const row = rows.get(key);
             if (row?.status !== 'ready' || present.papers.get(key)?.revision !== row.revision || multiPaperScoreError(row.scores, units)) return null;
-            const vector = JSON.stringify(row.scores);
+            const vector = submitIndividually ? key : JSON.stringify(row.scores);
             if (!groups.has(vector)) groups.set(vector, { score: row.score, scores: Object.freeze([...row.scores]), papers: [] });
             groups.get(vector).papers.push(Object.freeze({ key, revision: row.revision }));
         }

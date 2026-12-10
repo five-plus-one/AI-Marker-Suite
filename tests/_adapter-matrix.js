@@ -232,7 +232,7 @@ const ADAPTERS = [
       own: { host: 'yue.cyeeedu.com', path: '/', hash: '#/review/read/101/1',
           dom: { '.subject-mark #scoringBoard': 1, '.subject-mark .subjectmark_content_svg': 1 } },
       near: [{ label: '从一教育近似域名', form: { host: 'yue.cyeeedu.com.example.com' } },
-             { label: '从一教育多人模式', form: { hash: '#/review/read-multiple/101/1' } },
+             { label: '从一教育多人布局加载中', form: { hash: '#/review/read-multiple/101/1' } },
              { label: '从一教育阅卷进度页', form: { hash: '#/minions/subject/101/review/progress' } },
              { label: '从一教育阅卷结构加载中', form: { dom: {} } }] },
     { dir: 'fuulea', id: 'fuulea', name: 'Fuulea 阅卷',
