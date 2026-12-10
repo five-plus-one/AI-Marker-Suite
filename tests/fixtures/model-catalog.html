@@ -104,11 +104,28 @@ window.GM_xmlhttpRequest=options=>{
    assert(selected(workflow(grading,'single')) && workflow(grading,'single').textContent==='单评推荐' &&
        workflow(grading,'dual').textContent==='双评推荐' && [...id('workflow-select').options].map(o=>o.textContent).join() === '单评,双评',
        '两处均显示单评和双评，推荐标记由目录下发');
+   const segmentRows = group => {
+       const rows = new Map();
+       for (const button of group.children) {
+           const rect = button.getBoundingClientRect();
+           const top = Math.round(rect.top);
+           if (!rows.has(top)) rows.set(top, []);
+           rows.get(top).push(rect);
+       }
+       return [...rows.values()];
+   };
+   const equalAndFilled = (group, rows) => {
+       const bounds = group.getBoundingClientRect();
+       return rows.every(row => Math.max(...row.map(rect => rect.width)) - Math.min(...row.map(rect => rect.width)) < 1 &&
+           Math.abs(row[0].left - bounds.left - 5) < 1 && Math.abs(bounds.right - row.at(-1).right - 5) < 1);
+   };
    const segments = grading.querySelector('.quick-model-workflows');
-   const segmentWidth = key => workflow(grading,key).getBoundingClientRect().width;
-   assert(Math.abs(segmentWidth('single') - segmentWidth('dual')) < 1 &&
-       segmentWidth('single') + segmentWidth('dual') >= segments.clientWidth - 14,
+   assert(segmentRows(segments).length === 1 && equalAndFilled(segments, segmentRows(segments)),
        '单评和双评平分整个切换栏');
+   const badgeStyle = key => getComputedStyle(workflow(grading,key).querySelector('.quick-workflow-recommendation'));
+   assert(badgeStyle('single').backgroundColor === 'rgba(255, 255, 255, 0.18)' &&
+       badgeStyle('single').color === 'rgb(231, 239, 250)' && badgeStyle('dual').backgroundColor === 'rgb(226, 239, 255)',
+       '深色选中态使用半透明浅色推荐标记');
    assert(selected(get(grading,'aimarker-fast')) && get(grading,'aimarker-fast').textContent.includes('1x') &&
        !grading.querySelector('.quick-model-roles'),'单评仅显示单模型，选中极速版');
    id('mode-trial').click();
@@ -156,13 +173,32 @@ window.GM_xmlhttpRequest=options=>{
        '原快速方案的模型选择仍独立保存');
    WorkflowManager.addWorkflow('作文批改',{id:'custom-composition',model:WorkflowManager.getWorkflow('fast').model});
    renderWorkflowDropdown();
-   workflow(grading,'custom-composition').click();
+   const customChoice = workflow(grading,'custom:custom-composition');
+   const combined = grading.querySelector('.quick-model-workflows');
+   const combinedRows = segmentRows(combined);
+   assert(customChoice.parentElement === combined && combined.children.length === 3 &&
+       combinedRows.length === 1 && equalAndFilled(combined, combinedRows),
+       '单评、双评和自定义工作流在同一行等宽排列');
+   combined.style.maxWidth = '178px';
+   const wrappedRows = segmentRows(combined);
+   assert(wrappedRows.length === 2 && equalAndFilled(combined, wrappedRows) && combined.scrollWidth <= combined.clientWidth,
+       '空间不足时仍在同一分段容器内整齐折行');
+   combined.style.removeProperty('max-width');
+   await capture('workflow-segments-with-custom');
+   customChoice.focus();
+   customChoice.click();
    assert(id('workflow-select').value==='custom-composition' && !grading.querySelector('.quick-model-roles') &&
-       get(grading,'aimarker-fast').textContent.includes('推荐'),'单模型自定义工作流仍可选择，并采用云控推荐');
+       get(grading,'aimarker-fast').textContent.includes('推荐') &&
+       document.activeElement === workflow(grading,'custom:custom-composition'),
+       '自定义工作流支持键盘操作并保留焦点，同时采用云控推荐');
+   workflow(grading,'custom:custom-composition').blur();
    const dual = WorkflowManager.getWorkflow('dual');
    workflow(grading,'dual').click();
    assert(id('workflow-select').value==='dual' && selected(workflow(ai,'dual')) && selected(get(grading,'aimarker-fast')),
        '双评与 AI 页联动，并默认选中推荐的极速版主模型');
+   assert(workflow(ai,'custom:custom-composition').parentElement === workflow(ai,'dual').parentElement &&
+       badgeStyle('dual').backgroundColor === 'rgba(255, 255, 255, 0.18)',
+       'AI 页与批改页使用同一个工作流分段布局，双评选中徽章同步变色');
    await until(()=>grading.querySelector('[data-quick-model-focus=secondary]'),'双评副模型入口未显示');
    assert(get(grading,'aimarker-fast').textContent.includes('推荐'),'双评主模型推荐极速版');
    await capture('dual-primary-recommendation');
