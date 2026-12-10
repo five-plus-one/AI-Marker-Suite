@@ -34,6 +34,7 @@ window.addEventListener('error',event=>failures.push(event.message));
   assert(saved.dualEval.threshold===0.5,'小数分差保留');
   const source=storage['ai-grading-workflows'];
   const obsolete=JSON.parse(JSON.stringify(saved));obsolete.model.model='removed-model';showWorkflowEditModal(obsolete);
+  assert(el('model').value==='removed-model' && el('model').selectedOptions[0].textContent.includes('当前不可用'),'已配置的下架模型仍可核对');
   await el('save').onclick();assert(storage['ai-grading-workflows']===source,'无效模型不能覆盖配置');
   el('cancel').click();
   obsolete.model.provider='Removed';obsolete.model.model='aimarker-fast';showWorkflowEditModal(obsolete);

@@ -3526,7 +3526,8 @@ function showWorkflowEditModal(wf) {
             : Object.entries(provider.models || {}).map(([id, info]) => [id, info.label || id]));
         if (current && !options.has(current)) {
             const entry = catalog.find(item => item.id === current);
-            options.set(current, (entry?.name || current) + '（当前不可用）');
+            const name = entry?.name || provider.models?.[current]?.label || current;
+            options.set(current, ProviderManager.getCallConfig(providerName, current) ? name : name + '（当前不可用）');
         }
         const opts = [...options].map(([id, name]) =>
             `<option value="${escapeSettingsHtml(id)}">${escapeSettingsHtml(name === id ? id : name + ' · ' + id)}</option>`
@@ -3619,8 +3620,12 @@ function showWorkflowEditModal(wf) {
     }
 
     const preset = PresetManager.getCurrentConfig();
-    const effective = role => getGradingModelChoice(wf, preset.quickModels, preset.gradingMode, role)?.model;
-    const primary = effective('primary') || wf.model;
+    const editableModel = role => {
+        const configured = role === 'primary' ? wf.model : wf.dualEval?.[role];
+        if (configured?.explicit) return configured;
+        return getGradingModelChoice(wf, preset.quickModels, preset.gradingMode, role)?.model || configured;
+    };
+    const primary = editableModel('primary');
     const resolvedMainProvider = resolveProvider(primary.provider);
     mainProvider.value = resolvedMainProvider;
     mainModel.innerHTML = getModelOptions(resolvedMainProvider, primary.model);
@@ -3628,8 +3633,8 @@ function showWorkflowEditModal(wf) {
     mainReasoning.value = primary.reasoningEffort || '';
 
     {
-        const secondary = effective('secondary') || wf.dualEval?.secondary || primary;
-        const arbitration = effective('arbitration') || wf.dualEval?.arbitration || primary;
+        const secondary = editableModel('secondary') || primary;
+        const arbitration = editableModel('arbitration') || primary;
         const resolvedSecProvider = resolveProvider(secondary.provider);
         secProvider.value = resolvedSecProvider;
         secModel.innerHTML = getModelOptions(resolvedSecProvider, secondary.model);
