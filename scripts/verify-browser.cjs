@@ -242,6 +242,15 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
             const requestNavigation = navigation;
             (async () => {
                 const url = new URL(event.params.request.url);
+                // Telemetry tests supply their own GM response. A final heartbeat from another fixture can race page teardown.
+                if (url.href === 'https://api.aimarking.five-plus-one.com/v1/telemetry/heartbeat') {
+                    try {
+                        await client.send('Fetch.failRequest', { requestId: event.params.requestId, errorReason: 'Aborted' });
+                    } catch (error) {
+                        if (!/^Invalid InterceptionId\.?$/.test(error.message)) throw error;
+                    }
+                    return;
+                }
                 let body = '', type = 'text/plain', status = 404;
                 if (url.origin === 'https://ftbz.fuulea.com' && ['/mark', '/marking'].includes(url.pathname)) {
                     body = fuuleaHtml; type = 'text/html; charset=utf-8'; status = 200;
