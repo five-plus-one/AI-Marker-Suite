@@ -143,6 +143,9 @@ window.GM_getValue = (name, fallback) => config[name] ?? fallback;
 window.GM_setValue = (name, value) => { config[name] = value; };
 window.GM_registerMenuCommand = () => {};
 window.GM_deleteValue = name => { delete config[name]; };
+const setIntervalForFixture = window.setInterval.bind(window);
+window.setInterval = (callback, delay, ...args) =>
+    setIntervalForFixture(callback, delay === 20000 ? 300 : delay, ...args);
 const canvas = document.createElement('canvas');
 canvas.width = 500;
 canvas.height = 100;
