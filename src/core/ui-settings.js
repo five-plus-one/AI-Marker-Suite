@@ -1796,7 +1796,11 @@ function createSettingsPanel(options) {
 
     // 初始化后打开侧边栏（除非调用方要求延迟打开，如 OOBE 场景）
     if (!options || !options.deferOpen) {
-        requestAnimationFrame(() => openSettingsPanel());
+        requestAnimationFrame(() => {
+            const state = window.aiGradingState;
+            const batch = typeof activeMultiPaperReview !== 'undefined' && activeMultiPaperReview;
+            if (!state.isRunning && !state.isPaused && !batch) openSettingsPanel();
+        });
     }
 }
 
