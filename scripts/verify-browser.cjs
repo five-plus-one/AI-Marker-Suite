@@ -58,7 +58,56 @@ async function connect(url) {
     };
 }
 
-async function verifyGroup(browserClient, selected, bundle) {
+async function verifyIsolatedStorage(browserClient, browserContextId, client, fixture) {
+    const { browserContextId: seedContextId } = await browserClient.send('Target.createBrowserContext');
+    let seedClient;
+    try {
+        const key = 'aimarker-ci-isolation';
+        if (fixture === 'browser-context-cookies') {
+            await browserClient.send('Storage.setCookies', {
+                browserContextId: seedContextId,
+                cookies: [{ name: key, value: 'seeded', url: 'https://isolation.fixture.invalid/' }]
+            });
+            const seed = await browserClient.send('Storage.getCookies', { browserContextId: seedContextId });
+            const current = await browserClient.send('Storage.getCookies', { browserContextId });
+            if (!seed.cookies.some(cookie => cookie.name === key && cookie.value === 'seeded') ||
+                current.cookies.some(cookie => cookie.name === key)) throw Error('Browser contexts must isolate cookies');
+            return;
+        }
+
+        const url = pathToFileURL(path.join(__dirname, 'ci/browser-context-isolation.html')).href;
+        const { targetId } = await browserClient.send('Target.createTarget', { url: 'about:blank', browserContextId: seedContextId });
+        const { sessionId } = await browserClient.send('Target.attachToTarget', { targetId, flatten: true });
+        seedClient = browserClient.session(sessionId);
+        for (const target of [seedClient, client]) {
+            await target.send('Page.navigate', { url });
+            for (let attempt = 0; ; attempt++) {
+                const { result } = await target.send('Runtime.evaluate', {
+                    expression: "document.title === 'Browser context storage isolation'", returnByValue: true
+                });
+                if (result.value) break;
+                if (attempt === 100) throw Error('Browser context isolation page did not load');
+                await pause(25);
+            }
+        }
+        const storageKey = JSON.stringify(key);
+        const seeded = await seedClient.send('Runtime.evaluate', {
+            expression: "localStorage.setItem(" + storageKey + ", 'seeded'); localStorage.getItem(" + storageKey + ")",
+            returnByValue: true
+        });
+        const current = await client.send('Runtime.evaluate', {
+            expression: 'localStorage.getItem(' + storageKey + ')', returnByValue: true
+        });
+        if (seeded.result.value !== 'seeded' || current.result.value !== null) {
+            throw Error('Browser contexts must isolate local storage');
+        }
+    } finally {
+        seedClient?.close();
+        await browserClient.send('Target.disposeBrowserContext', { browserContextId: seedContextId });
+    }
+}
+
+async function verifyGroup(browserClient, selected, bundle, exact = false) {
     async function verifyFixtures(client) {
         const results = [];
         await client.send('Page.enable');
@@ -109,6 +158,7 @@ async function verifyGroup(browserClient, selected, bundle) {
         const markviewHosts = Object.values(markviewOrigins).map(origin => new URL(origin).hostname);
         const markviewPath = '/mark/v6/view/fixture';
         const fixtures = ['embedded-ui', 'diagnostic-export', 'workflow', 'model-catalog', 'api-endpoints', 'renderer', 'bundle', 'output-mode', 'subscore', 'xinkao-cloud', 'xinkao-campus', 'xinkao-intranet', 'xinkao-public', 'qiwang', 'marking-oss-xinkao', 'yunhen', 'willclass', 'qitian', 'taowei', 'yuejuantong', 'bfzks', 'mxlm', 'baishi', 'xkw-cloud', 'wentongyun', 'eiduo', 'dcesa', 'review-evidence', 'question-guard', 'startup', 'startup-registration', 'startup-navigation', 'qiguang',
+            'browser-context-cookies', 'browser-context-local-storage',
             'qiguang-original-deployment', 'qiguang-public-deployment', 'qiguang-private-deployment', 'qiguang-domain-deployment',
             'qiguang-late-deployment', 'qiguang-module-negative', 'qiguang-form-negative', 'ameqp-fast', 'ameqp-slow',
             'ameqp-multi', 'ameqp-fill-palette', 'ameqp-fill-keyboard', 'ameqp-fill-single', 'ameqp-unknown', 'ameqp-prefixed', 'ameqp-query', 'ameqp-unknown-multi', 'ameqp-mixed', 'qiguang-zhenxue-deployment',
@@ -127,7 +177,7 @@ async function verifyGroup(browserClient, selected, bundle) {
             'jiukexing-ready', 'jiukexing-multi', 'jiukexing-late', 'jiukexing-spa', 'zhixue', 'zhixue-homework',
             'zhixue-continuity-exam', 'zhixue-continuity-homework', 'zhixue-multi-paper', 'zhixue-multi-paper-container', 'haofenshu', 'yuandingbang',
             'hanhan', 'xinjiaoyu', 'wzedu-ready', 'wzedu-keyboard', 'wzedu-late', 'wzedu-spa', 'wzedu-bound', 'wzedu-review', 'youfen-ready', 'xiaoleyouyue-ready', 'xiaoleyouyue-multi', 'xiaoleyouyue-late', 'xiaoxianai-ready', 'xiaoxianai-late', 'xiaoxianai-spa', 'xiaoxianai-exam', 'huixue-ready', 'huixue-late', 'huixue-spa', 'huizhou-ready', 'huizhou-late', 'huizhou-spa', 'xiangshangxue-ready', 'xiangshangxue-multi', 'xiangshangxue-late']
-            .filter(fixture => !selected || fixture === selected || fixture.startsWith(selected + '-'));
+            .filter(fixture => !selected || fixture === selected || (!exact && fixture.startsWith(selected + '-')));
         if (!fixtures.length) throw Error('Unknown browser fixture');
         let consoleMessages = [];
         let interceptionEnabled = false, interceptionError, navigation = 0, cancelledInterceptions = 0;
@@ -440,6 +490,15 @@ async function verifyGroup(browserClient, selected, bundle) {
             await client.send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
             await client.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }] });
             await client.send('Emulation.setTouchEmulationEnabled', { enabled: touch, maxTouchPoints: 1 });
+            if (fixture.startsWith('browser-context-')) {
+                if (interceptionEnabled) {
+                    await client.send('Fetch.disable');
+                    interceptionEnabled = false;
+                }
+                await verifyIsolatedStorage(browserClient, browserContextId, client, fixture);
+                results.push({ fixture, width, theme, touch, passed: true });
+                continue;
+            }
             const runId = `${fixture}-${width}-${theme}-${Date.now()}`;
             const startup = fixture.startsWith('startup');
             const mode = fixture === 'startup-registration' ? 'late-registration' : fixture === 'startup-navigation' ? 'spa-entry' : 'late-dom';
@@ -618,11 +677,15 @@ async function verifyGroup(browserClient, selected, bundle) {
 async function main() {
     const messages = process.argv.includes('--ci-browser-worker')
         ? on(process, 'message', { close: ['disconnect'] }) : null;
+    const exactWorker = process.argv.includes('--ci-browser-exact');
     const scriptPath = process.argv.find(arg => arg.startsWith('--script='))?.slice(9);
     const bundle = fs.readFileSync(scriptPath || path.join(root, 'dist/ai_marker.user.js'));
     const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'aimarker-browser-'));
     const flags = ['--headless=new', '--no-sandbox', '--disable-gpu', '--no-first-run', '--disable-background-networking',
         '--allow-file-access-from-files', '--remote-debugging-port=0', '--user-data-dir=' + profile, 'about:blank'];
+    if (messages) flags.unshift('--disable-background-timer-throttling', '--disable-renderer-backgrounding',
+        '--disable-backgrounding-occluded-windows');
+    if (messages && process.platform === 'linux') flags.unshift('--disable-dev-shm-usage');
     const useChildReaper = process.env.CI === 'true' && process.platform === 'linux' && process.arch === 'x64';
     const child = useChildReaper
         ? spawn('perl', [path.join(__dirname, 'ci', 'chromium-subreaper.pl'), browser, ...flags], { stdio: 'ignore' })
@@ -649,10 +712,22 @@ async function main() {
         const [port, browserPath] = endpoint;
         browserClient = await connect('ws://127.0.0.1:' + port + browserPath);
         if (messages) {
-            for await (const [name] of messages) {
-                const result = await verifyGroup(browserClient, name, bundle);
-                if (process.connected) process.send(result.results);
+            const active = new Set();
+            for await (const [request] of messages) {
+                if (!exactWorker) {
+                    const result = await verifyGroup(browserClient, request, bundle);
+                    if (process.connected) process.send(result.results);
+                    continue;
+                }
+                const verification = verifyGroup(browserClient, request.fixture, bundle, true)
+                    .then(result => {
+                        if (process.connected) process.send({ id: request.id, results: result.results });
+                    }, error => {
+                        if (process.connected) process.send({ id: request.id, error: error.stack || error.message });
+                    }).finally(() => active.delete(verification));
+                active.add(verification);
             }
+            await Promise.all(active);
         } else {
             const selected = process.argv.find(arg => arg.startsWith('--fixture='))?.slice(10);
             const report = await verifyGroup(browserClient, selected, bundle);
