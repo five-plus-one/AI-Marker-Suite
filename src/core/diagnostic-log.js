@@ -1,11 +1,11 @@
 function diagnosticModelId(value, apiKey) {
-    if (typeof value !== 'string' || value === apiKey || /^(?:sk-|eyJ[A-Za-z0-9_-]+\.)/.test(value)) return undefined;
+    if (typeof value !== 'string' || value === apiKey || /^(?:sk-|mkc_|eyJ[A-Za-z0-9_-]+\.)/.test(value)) return undefined;
     return /^[A-Za-z0-9][A-Za-z0-9_.:/@+~-]{0,159}$/.test(value) && !value.includes('://') ? value : undefined;
 }
 
 // 诊断包用于排查，保留业务内容和错误上下文，凭证在写日志前过滤。
 function diagnosticSnapshot(input, { limit = Infinity, depth = Infinity, secrets = [], omitImageData = false } = {}) {
-    const credentialField = /^(?:(?:x[-_]?)?(?:api[-_]?key|auth[-_]?token)|(?:access|refresh|id|session|security)[-_]?token|authorization|proxy[-_]?authorization|(?:proxy[-_]?)?authentication[-_]?info|(?:www|proxy)[-_]?authenticate|x[-_](?:access[-_]?token|auth|secret|session[-_]?token)|auth|key|access[-_]?key(?:[-_]?id)?|ossaccesskeyid|q[-_](?:ak|signature|security[-_]?token)|(?:set[-_]?)?cookie|password|passwd|client[-_]?secret|private[-_]?key|secret|token|signature|session[-_]?id|jsessionid|phpsessid|sid|sig|credential|policy|x[-_](?:amz|oss|goog|cos)[-_].+)$/i;
+    const credentialField = /^(?:(?:x[-_]?)?(?:api[-_]?key|auth[-_]?token)|(?:access|refresh|connection|id|session|security)[-_]?token|authorization|proxy[-_]?authorization|(?:proxy[-_]?)?authentication[-_]?info|(?:www|proxy)[-_]?authenticate|x[-_](?:access[-_]?token|auth|secret|session[-_]?token)|auth|key|access[-_]?key(?:[-_]?id)?|ossaccesskeyid|q[-_](?:ak|signature|security[-_]?token)|(?:set[-_]?)?cookie|password|passwd|client[-_]?secret|private[-_]?key|secret|token|signature|session[-_]?id|jsessionid|phpsessid|sid|sig|credential|policy|x[-_](?:amz|oss|goog|cos)[-_].+)$/i;
     const seen = new WeakSet();
     function redact(text) {
         for (const secret of secrets) {
@@ -18,7 +18,7 @@ function diagnosticSnapshot(input, { limit = Infinity, depth = Infinity, secrets
             .replace(/(^|\r?\n)([A-Za-z][\w-]*):[^\r\n]*/g, (field, prefix, key) =>
                 credentialField.test(key) ? prefix + key + ': [凭证]' : field)
             .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+\/=-]+/gi, '$1 [凭证]')
-            .replace(/\bsk-[A-Za-z0-9_-]{12,}\b/g, '[凭证]')
+            .replace(/\b(?:sk-[A-Za-z0-9_-]{12,}|mkc_[a-f0-9]{64})\b/g, '[凭证]')
             .replace(/\beyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g, '[凭证]')
             .replace(/(https?:\/\/)[^\s\/?#@]+@/gi, '$1')
             .replace(/([?&#])([^\s=?&#"'<>]+)=([^\s&#"'<>]*)/g, (field, prefix, key) => {

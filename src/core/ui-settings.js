@@ -533,7 +533,7 @@ function createSettingsPanel(options) {
                 color-scheme: light only !important;
             }
             #ai-grading-settings,
-            #ai-grading-settings * { color: #172033 !important; }
+            #ai-grading-settings :where(:not(.md-edit-btn)) { color: #172033 !important; }
             #ai-grading-settings .about-link-icon-svg,
             #ai-grading-settings .about-link-icon-svg * { color: inherit !important; }
             #ai-grading-settings .sidebar-header,
@@ -1344,11 +1344,6 @@ function createSettingsPanel(options) {
                         </div>
                     </div>
 
-                    ${['dev', 'preview'].includes(getBuildChannel()) ? `
-                    <div class="about-section">
-                        <div class="about-section-title">运行统计</div>
-                        <p class="about-channel-hint">此版本向官方服务发送版本、平台、模型和批改进度，用于改善服务稳定性。未连接时使用随机编号汇总，连接五加一账号后可用于个人使用统计。统计内容不包含 API 密钥、学生信息或答卷内容。</p>
-                    </div>` : ''}
                     <div class="about-section">
                         <div class="about-section-title">帮助与支持</div>
                         <div class="about-links">
@@ -1706,7 +1701,7 @@ function createSettingsPanel(options) {
             if (ProviderManager.save() === false) return;
             WorkflowManager.data = WorkflowManager._getDefault();
             if (WorkflowManager.save() === false) return;
-            if (!disconnectMarkerAccount() || !saveQuestionOnboardingPreference(false)) {
+            if (!await disconnectMarkerAccount() || !saveQuestionOnboardingPreference(false)) {
                 panel.dispatchEvent(new Event('marker-account-refresh'));
                 showToast('方案与工作流已重置，部分本地设置未能恢复，请重试。');
                 return;
@@ -3212,8 +3207,9 @@ function bindMarkerWalletSettings(panel) {
                 if (cancelled) return;
                 const latest = markerManagedAccount();
                 if (latest?.accountId !== account.accountId || latest?.uploadToken !== account.uploadToken ||
+                    latest?.connectionToken !== account.connectionToken ||
                     latest?.apiKey !== account.apiKey) return;
-                const disconnected = disconnectMarkerAccount();
+                const disconnected = await disconnectMarkerAccount();
                 showToast(disconnected ? '已解除五加一账号绑定' : '暂未解除账号绑定，请重试');
                 accountChanged();
             } finally {

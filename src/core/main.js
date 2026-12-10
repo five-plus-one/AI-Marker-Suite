@@ -376,11 +376,14 @@ async function startAutoGrading() {
         const workflow = sourceWorkflow ? JSON.parse(JSON.stringify(sourceWorkflow)) : null;
         const isDualEval = workflow && workflow.dualEval && workflow.dualEval.enabled;
         if (typeof GradingTelemetry !== 'undefined') {
+            const question = runContext.questionBaseline || readGradingQuestionContext(runContext.adapter);
+            const units = presetConfig.questionEvidence?.enabled && presetConfig.questionEvidence.questions?.length
+                ? presetConfig.questionEvidence.questions : effectiveUnits;
             const session = GradingTelemetry.updateSingle(runContext.adapter, config, workflow,
                 window.aiGradingState.gradingMode, batch?.enabled ? batch.targetCount : 0, () => {
                     const state = window.aiGradingState;
                     return state.isPaused ? 'paused' : state.isRunning ? null : 'stopped';
-                });
+                }, { presetName: runContext.presetName, question: question?.question, units });
             session?.status('running');
         }
         const diagnosticGradingId = typeof DiagnosticLog === 'undefined' ? undefined : DiagnosticLog.traceId();
