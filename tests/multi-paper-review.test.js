@@ -6,6 +6,10 @@ const vm = require('node:vm');
 
 const source = readFileSync(path.join(__dirname, '../src/core/multi-paper-review.js'), 'utf8');
 const runtime = readFileSync(path.join(__dirname, '../src/core/runtime.js'), 'utf8');
+const imageSource = readFileSync(path.join(__dirname, '../src/core/image.js'), 'utf8');
+const engine = readFileSync(path.join(__dirname, '../src/core/ai-engine.js'), 'utf8');
+const imageGate = engine.slice(engine.indexOf('function probeImageDimensions('), engine.indexOf('function filterUsableImagesForAI(')) +
+    engine.match(/function filterUsableImagesForAI\(list\) \{[\s\S]*?\n\}/)[0];
 const { createMultiPaperReview, createMultiPaperReceipts } = vm.runInNewContext(runtime + '\n' + source +
     '\n({ createMultiPaperReview, createMultiPaperReceipts })', { AbortController, setTimeout, clearTimeout });
 const nextTick = () => new Promise(resolve => setImmediate(resolve));
@@ -21,7 +25,6 @@ test('评分失败显示可操作的原因，服务商错误正文不进入答�
 });
 
 test('批量图片 403 留在阅卷页，单卷沿用已启用的刷新策略', async () => {
-    const imageSource = readFileSync(path.join(__dirname, '../src/core/image.js'), 'utf8');
     const schedules = [], storageWrites = [];
     const { fetchImageAsBase64, createMultiPaperGrader } = vm.runInNewContext(
         imageSource + '\n' + runtime + '\n' + source + '\n({ fetchImageAsBase64, createMultiPaperGrader })', {
@@ -37,12 +40,103 @@ test('批量图片 403 留在阅卷页，单卷沿用已启用的刷新策略', 
     const signal = new AbortController().signal;
     const outcome = await createMultiPaperGrader({}, {})(paper('https://example.test/answer.png'), signal);
     assert.equal(outcome.retryStage, 'image');
-    assert.match(outcome.imageError, /状态码: 403/);
+    assert.equal(outcome.message, '图片下载失败（HTTP 403）');
+    assert.equal(outcome.retryReason, outcome.message);
     assert.equal(schedules.length, 0);
     assert.deepEqual(storageWrites, []);
     await assert.rejects(fetchImageAsBase64('https://example.test/answer.png', signal), /页面刷新中/);
     assert.equal(schedules.length, 1);
     assert.deepEqual(storageWrites, [['ai-grading-auto-resume', 'true']]);
+});
+
+function imageFixture(request) {
+    const state = { isPaused: true };
+    const downloads = [], evaluations = [];
+    const { fetchImageAsBase64, createMultiPaperGrader } = vm.runInNewContext(
+        imageSource + '\n' + imageGate + '\n' + runtime + '\n' + source + '\n({ fetchImageAsBase64, createMultiPaperGrader })', {
+            atob,
+            window: { aiGradingState: state, btoa },
+            GM_xmlhttpRequest(options) {
+                downloads.push(options.url);
+                return request(options);
+            },
+            setTimeout(callback) { queueMicrotask(callback); },
+            clearTimeout() {},
+            console: { warn() {} },
+            callAIGrading: async images => {
+                evaluations.push(images);
+                return { score: 3 };
+            },
+            calculateGradingResult: result => ({ finalScore: result.score }),
+            isExplicitlyBlankGradingResult: () => false
+        });
+    return {
+        state, downloads, evaluations, fetchImageAsBase64,
+        grade: createMultiPaperGrader({}, { scoring: { maxScore: 3, units: [] } })
+    };
+}
+
+function pngResponse(width, height) {
+    const header = new Uint8Array(24);
+    header.set([0x89, 0x50, 0x4e, 0x47]);
+    const digits = new DataView(header.buffer);
+    digits.setUint32(16, width);
+    digits.setUint32(20, height);
+    return { status: 200, response: header.buffer };
+}
+
+test('单份暂停残留不影响同屏十五张合法长条答卷，单份仍响应暂停', async () => {
+    const env = imageFixture(options => {
+        queueMicrotask(() => options.onload(pngResponse(1380, 28)));
+        return { abort() {} };
+    });
+    const signal = new AbortController().signal;
+    await assert.rejects(env.fetchImageAsBase64('single', signal), /用户主动暂停/);
+    assert.equal(env.downloads.length, 0);
+    const results = await Promise.all(Array.from({length: 15}, (_, i) => env.grade(paper(String(i)), signal)));
+    assert.ok(results.every(result => result.score === 3));
+    assert.equal(env.state.isPaused, true);
+    assert.equal(env.downloads.length, 15);
+    assert.equal(env.evaluations.length, 15);
+});
+
+test('同屏取图报告各自的 HTTP、超时、网络、空图与尺寸原因，并隔离敏感内容', async () => {
+    const env = imageFixture(options => {
+        const respond = {
+            'http403': () => options.onload({ status: 403, responseText: 'private response' }),
+            timeout: () => options.ontimeout(),
+            network: () => options.onerror(),
+            empty: () => options.onload({ status: 200, response: new ArrayBuffer(0) }),
+            small: () => options.onload(pngResponse(900, 4)),
+            wide: () => options.onload(pngResponse(3000, 20))
+        };
+        queueMicrotask(respond[options.url] ?? (() => options.onload(pngResponse(1380, 28))));
+        return { abort() {} };
+    });
+    const signal = new AbortController().signal;
+    for (const [url, expected] of [
+        ['http403', /HTTP 403/], ['timeout', /图片下载超时/], ['network', /无法连接图片服务器/],
+        ['empty', /图片下载结果为空/], ['small', /第 2 张.*尺寸过小.*900×4/], ['wide', /第 2 张.*极端比例.*3000×20/]
+    ]) {
+        const result = await env.grade({ imageUrls: ['good', url] }, signal);
+        assert.equal(result.retryStage, 'image');
+        assert.equal(result.retryReason, result.message);
+        assert.match(result.message, expected);
+        assert.doesNotMatch(result.message, /private|不完整/);
+    }
+    assert.deepEqual(env.evaluations, []);
+});
+
+test('取消同屏批改会中止取图且不产生图片异常记录', async () => {
+    const controller = new AbortController();
+    let aborts = 0;
+    const env = imageFixture(options => ({ abort() { aborts++; options.onabort(); } }));
+    const outcome = env.grade(paper('pending'), controller.signal);
+    assert.equal(env.downloads.length, 1);
+    controller.abort();
+    assert.equal(await outcome, undefined);
+    assert.equal(aborts, 1);
+    assert.deepEqual(env.evaluations, []);
 });
 
 function fixture(options = {}) {

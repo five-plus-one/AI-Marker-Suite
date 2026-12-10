@@ -573,10 +573,12 @@ const ZhixueAdapter = {
     },
 
     async fetchImageAsBase64(url, signal = window.aiGradingState?.abortController?.signal, options) {
-        if (signal?.aborted || window.aiGradingState?.isPaused) throw new Error('用户主动暂停');
+        if (signal?.aborted || (options?.respectGlobalPause !== false && window.aiGradingState?.isPaused)) {
+            throw imageDownloadError('IMAGE_ABORTED');
+        }
         if (url.startsWith('data:')) {
             const match = url.match(/^data:image\/(?:png|jpe?g|webp|gif);base64,([A-Za-z0-9+/]+=*)$/);
-            if (!match) throw new Error('答题卡图片格式无效，请重新加载后继续');
+            if (!match) throw imageDownloadError('IMAGE_FORMAT');
             return match[1];
         }
         return fetchImageAsBase64(url, signal, options);
