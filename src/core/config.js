@@ -3,7 +3,7 @@
 
 const SCRIPT_CONFIG = {
     /** 当前脚本版本号，修改此处即可同步更新所有引用 */
-    VERSION: '1.21.43.41',
+    VERSION: '1.21.43.42',
 
     /** 轻量级更新检查 UL（优先使用，~1KB）—— stable 渠道默认值 */
     MANIFEST_URL: 'https://auto-update.aimarking.five-plus-one.com/ota/manifest.json',
@@ -47,6 +47,9 @@ const SCRIPT_CONFIG = {
      * 运行时从远端 manifest.json 加载，此处作为构建时的数据源
      */
     CHANGELOG: {
+        '1.21.43.42': [
+            '【优化】首次引导说明单评与双评的适用题型、默认模型和切换方法。'
+        ],
         '1.21.43.41': [
             '【优化】单评与双评并排均分宽度，设置和工作流编辑使用同一名称。'
         ],

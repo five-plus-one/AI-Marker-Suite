@@ -130,7 +130,7 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
             const reply = await client.send('Runtime.evaluate', { returnByValue: true, expression: `
                 (() => {
                     if (!window.__fixtureScreenshot || top !== window) return null;
-                    const selector = ['#correction-panel .cor-container','#ai-history-detail-drawer','#ai-grading-settings.open','#asd-minimized-bar','#auto-submit-dialog']
+                    const selector = ['#ai-onboarding .ai-modal-card','#correction-panel .cor-container','#ai-history-detail-drawer','#ai-grading-settings.open','#asd-minimized-bar','#auto-submit-dialog']
                         .find(selector => document.querySelector(selector)?.getClientRects().length);
                     const rect = selector && document.querySelector(selector).getBoundingClientRect();
                     return { name: window.__fixtureScreenshot.name, clip: rect && {
