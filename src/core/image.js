@@ -1,8 +1,8 @@
 // ========== 图片下载处理 ==========
-function _fetchImageAsBase64Single(url, signal, autoRefreshOn403) {
+function _fetchImageAsBase64Single(url, signal, autoRefreshOn403, logSourceUrl) {
     let abortRequest;
     return new Promise((resolve, reject) => {
-        console.log(`📥 正在请求下载图片: ${url.substring(0, 60)}...`);
+        if (logSourceUrl) console.log(`📥 正在请求下载图片: ${url.substring(0, 60)}...`);
         if (signal?.aborted || window.aiGradingState.isPaused) return reject(new Error('用户主动暂停'));
 
         const request = GM_xmlhttpRequest({
@@ -51,14 +51,15 @@ function _fetchImageAsBase64Single(url, signal, autoRefreshOn403) {
 }
 
 // 带重试的图片下载（超时/网络错误自动重试1次）
-async function fetchImageAsBase64(url, signal = window.aiGradingState.abortController?.signal, { autoRefreshOn403 = true } = {}) {
+async function fetchImageAsBase64(url, signal = window.aiGradingState.abortController?.signal,
+    { autoRefreshOn403 = true, logSourceUrl = true } = {}) {
     const maxRetries = 1;
     let lastError = null;
 
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
         try {
             if (signal?.aborted) throw new Error('用户主动暂停');
-            return await _fetchImageAsBase64Single(url, signal, autoRefreshOn403);
+            return await _fetchImageAsBase64Single(url, signal, autoRefreshOn403, logSourceUrl);
         } catch (error) {
             lastError = error;
             const msg = error.message || '';
