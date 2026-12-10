@@ -2,6 +2,7 @@
 <script>
 const vmStore={}, walletCalls=[], accountCalls=[], messages=[];
 const syntheticKey = 'sk-fixture-account-wallet-123456';
+const connectionToken = 'mkc_' + 'b'.repeat(64);
 let balanceResponse = { balance: 12.34, unit: "CNY", username: "private-fixture-username" }, walletStatus = 200;
 let availableModels, accessCalls = 0;
 const row = (id,name,multiplier,summary)=>({id,name,multiplier,multiplierLabel:multiplier+'x',family:name,summary,enabled:true,vision:true});
@@ -43,12 +44,18 @@ window.GM_xmlhttpRequest=options=>{
       walletCalls.push({url:options.url,auth:options.headers.Authorization,method:options.method,data:options.data});
       return options.onload({status:walletStatus,responseText:JSON.stringify(balanceResponse)});
     }
+    if(options.url==='https://tools.aimarking.five-plus-one.com/v1/portal/connection') {
+      if(options.headers.Authorization!=='Bearer '+connectionToken) return options.onerror?.();
+      return options.onload({status:200,responseText:JSON.stringify({accountId:7,username:'fixture-user',displayName:'测试账号'})});
+    }
+    if(options.url.endsWith('/v1/account/disconnect')) return options.onload({status:204});
     if(new URL(options.url).pathname.startsWith('/v1/account/script-flows')){
       const path = new URL(options.url).pathname;
       accountCalls.push({path, expectedAccountId:JSON.parse(options.data).expectedAccountId});
       const expiresAt=Math.floor(Date.now()/1000)+600;
       const data=path.endsWith('/script-flows')?{id:'a'.repeat(32),expiresAt,pollAfter:2}:
-        path.endsWith('/claim')?{accountId:7,apiKey:syntheticKey,uploadToken:'reconnected-grant',expiresAt}:null;
+        path.endsWith('/claim')?{accountId:7,apiKey:syntheticKey,uploadToken:'reconnected-grant',expiresAt,
+          connectionToken,connectionExpiresAt:expiresAt+86400}:null;
       return options.onload({status:data?200:204,responseText:JSON.stringify(data)});
     }
     options.onerror?.();
@@ -66,6 +73,7 @@ window.GM_xmlhttpRequest=options=>{
 <script src="../../src/core/ai-engine.js"></script>
 <script src="../../src/core/preset.js"></script>
 <script src="../../src/core/ui-modal.js"></script>
+<script src="../../src/core/ui-markdown.js"></script>
 <script src="../../src/core/ui-settings.js"></script>
 <script src="../../src/core/correction.js"></script>
 
@@ -87,6 +95,7 @@ window.GM_xmlhttpRequest=options=>{
    window.dockFloatingButtons=()=>{};window.undockFloatingButtons=()=>{};
    ProviderManager.getProvider('5plus1官方').apiKey=syntheticKey;
    renderChangelog=()=>{};
+   injectMarkdownStyles();
    createSettingsPanel({deferOpen:true});
    openSettingsPanel();
    nav('grading');
@@ -97,6 +106,23 @@ window.GM_xmlhttpRequest=options=>{
        !get(grading,'aimarker-fast').offsetHeight,'批改页默认折叠，在标题显示已选模型和倍率');
    assert(id('answer-preview').getBoundingClientRect().top < innerHeight &&
        id('rubric-preview').getBoundingClientRect().top < innerHeight, '折叠时参考答案和评分标准保留在首屏');
+   const hostTheme = document.createElement('style');
+   hostTheme.textContent = 'button.md-edit-btn { color: #111 !important; -webkit-text-fill-color: #111 !important; }';
+   document.head.append(hostTheme);
+   const editors = [...document.querySelectorAll('#ai-grading-settings .md-edit-btn')];
+   const legible = button => getComputedStyle(button).color === 'rgb(255, 255, 255)' &&
+       getComputedStyle(button).webkitTextFillColor === 'rgb(255, 255, 255)' && button.offsetWidth > 0;
+   if (editors.length !== 3 || !editors.every(legible)) {
+       throw Error('批改上下文编辑按钮样式 ' + JSON.stringify(editors.map(button => [
+           getComputedStyle(button).color, getComputedStyle(button).webkitTextFillColor, button.offsetWidth
+       ])));
+   }
+   checks.push('批改上下文三个编辑按钮使用可读的白色文字');
+   editors[0].focus();
+   assert(document.activeElement === editors[0] && legible(editors[0]),'编辑按钮可聚焦并保持文字对比度');
+   id('question-preview').scrollIntoView({block:'nearest'});
+   await capture('grading-context-edit');
+   hostTheme.remove();
    assert(!grading.querySelector('.quick-model-header .quick-model-edit') &&
        !grading.querySelector('.quick-model-edit').getClientRects().length, '折叠时标题栏只显示展开入口');
    await capture('grading-models-collapsed');
@@ -284,7 +310,13 @@ window.GM_xmlhttpRequest=options=>{
        action('marker-wallet','reconnect').hidden && !action('marker-wallet','disconnect').hidden &&
        messages.includes('五加一账号已重新连接'),'同账号完成重连，两个入口同步更新');
    nav('ai');
-   assert(!id('official-account-field').querySelector('[data-marker-linked]').hidden,'AI 设置账号显示已连接');
+   const linked=id('official-account-field').querySelector('[data-marker-linked]');
+   await until(()=>!linked.hidden && linked.textContent==='测试账号','AI 设置显示工具站账号资料');
+   GM_setValue(MARKER_ACCOUNT_KEY,{...markerManagedAccount(),expiresAt:1});
+   balanceResponse.balance=2.34;
+   action('marker-wallet','refresh').click();
+   await until(()=>id('marker-wallet').querySelector('[data-marker-wallet-value]').textContent.includes('2.34'),'上传授权到期后仍能查看余额');
+   assert(walletCalls.at(-1).auth==='Bearer '+connectionToken,'余额使用持久凭证');
    walletStatus=401;
    action('marker-wallet','refresh').click();
    await until(()=>!action('marker-wallet','reconnect').hidden,'服务拒绝授权后未提供重连');
@@ -304,7 +336,10 @@ window.GM_xmlhttpRequest=options=>{
    GM_setValue(MARKER_ACCOUNT_KEY,account);
    notifyAccount();
    id('official-account-field').querySelector('[data-marker-disconnect]').click();
-   assert(!markerManagedAccount() && action(gradingWallet,'disconnect').hidden,'从 AI 页解除连接时也同步余额卡');
+   await until(()=>!markerManagedAccount() && action(gradingWallet,'disconnect').hidden,'从 AI 页解除连接时也同步余额卡');
+   nav('about');
+   const about=panel.querySelector('.about-page');
+   assert(about.textContent.includes('帮助与支持') && !about.textContent.includes('运行统计'),'关于页保留帮助入口');
    result({passed:true,checks});
  }catch(error){result({passed:false,checks,error:error.message,stack:error.stack});}
 })();
