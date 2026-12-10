@@ -214,20 +214,24 @@ const KuyuuAdapter = {
         const run = state?.activeRun;
         const signal = state?.abortController?.signal;
         const hasTarget = !!(paperId && params.get('examid') && params.get('itemid'));
+        const ownership = {};
         let invalidated = false;
+        const sameTask = () => hasTarget && this._scoreAction === ownership && this.isMarkingPage() &&
+            window.aiGradingState === state && state?.activeRun === run && !state?.isPaused &&
+            !signal?.aborted && !guard?.signal?.aborted && this.getTaskIdentifier() === taskId;
         const action = {
             isCurrent: () => {
-                if (invalidated) return false;
-                invalidated = !hasTarget || this._scoreAction !== action || !this.isMarkingPage() ||
-                    window.aiGradingState !== state || state?.activeRun !== run || state?.isPaused ||
-                    signal?.aborted || guard?.signal?.aborted || guard?.isCurrent?.() === false ||
-                    this.getTaskIdentifier() !== taskId || this.getPaperIdentity() !== paperId;
+                invalidated ||= !sameTask() || this.getPaperIdentity() !== paperId || guard?.isCurrent?.() === false;
                 return !invalidated;
             },
-            verify: () => guard?.verify?.(),
-            confirmedByUser: guard?.confirmedByUser === true
+            canConfirm: () => action.isCurrent() && (!state?.countdownPaused || guard?.confirmedByUser === true),
+            hasAdvanced: () => {
+                const currentPaper = this.getPaperIdentity();
+                return sameTask() && !!currentPaper && currentPaper !== paperId;
+            },
+            verify: () => guard?.verify?.()
         };
-        this._scoreAction = action;
+        this._scoreAction = ownership;
         return action;
     },
 
@@ -272,47 +276,42 @@ const KuyuuAdapter = {
      * 弹窗可能在填分后或提交后出现，延迟不定，故多次重试。
      * 只点确定（key="ok"），绝不动取消（key="cancel"）。
      */
-    _autoConfirmScoreDialog(action) {
+    async _autoConfirmScoreDialog(action) {
         const confirmed = new WeakSet();
-        let verifying = false;
-        const canConfirm = () => action.isCurrent() &&
-            (!window.aiGradingState?.countdownPaused || action.confirmedByUser);
-        const readConfirmButton = () => {
-            const buttons = Array.from(document.querySelectorAll('.plg-dialog button[key="ok"]'))
-                .filter(button => button.isConnected && !button.disabled && button.offsetParent !== null);
-            return buttons.length === 1 ? buttons[0] : null;
-        };
-        const tryClick = async () => {
-            if (verifying || !canConfirm()) return false;
-            const okBtn = readConfirmButton();
-            if (!okBtn || confirmed.has(okBtn)) return false;
-            verifying = true;
+        let awaitingConfirmation = false;
+        const readButtons = () => Array.from(document.querySelectorAll('.plg-dialog button[key="ok"]'))
+            .filter(button => button.isConnected && button.offsetParent !== null &&
+                button.checkVisibility?.({ visibilityProperty: true }) !== false);
+
+        // 保留原站延迟弹窗的观察窗口，也给连锁弹窗一次复查机会。
+        for (const delay of [150, 250, 400, 700, 300]) {
+            await new Promise(resolve => setTimeout(resolve, delay));
+            if (!action.canConfirm()) return action.hasAdvanced();
+            const buttons = readButtons();
+            const unconfirmed = buttons.filter(button => !confirmed.has(button));
+            if (!unconfirmed.length) continue;
+            awaitingConfirmation = true;
+            const [button] = unconfirmed;
+            if (buttons.length !== 1 || button.disabled) continue;
             try {
-                if (await action.verify() === false || !canConfirm() || readConfirmButton() !== okBtn) return false;
-                confirmed.add(okBtn);
-                console.log('[酷鱼网] 检测到分数确认弹窗，自动点击确定');
-                okBtn.click();
-                return true;
+                if (await action.verify() === false) continue;
             } catch (_) {
-                return false;
-            } finally {
-                verifying = false;
+                continue;
             }
-        };
-        // 覆盖不同弹出延迟；多弹窗场景下一次点击后重新计时
-        [150, 400, 800, 1500].forEach(delay => {
-            setTimeout(async () => {
-                if (await tryClick()) {
-                    // 二次确认：点完再兜底一轮，防连锁弹窗
-                    setTimeout(() => tryClick(), 300);
-                }
-            }, delay);
-        });
+            if (!action.canConfirm()) return action.hasAdvanced();
+            const currentButtons = readButtons();
+            if (currentButtons.length !== 1 || currentButtons[0] !== button || button.disabled) continue;
+            console.log('[酷鱼网] 检测到分数确认弹窗，自动点击确定');
+            button.click();
+            confirmed.add(button);
+            awaitingConfirmation = false;
+        }
+        return action.hasAdvanced() || (action.canConfirm() && !awaitingConfirmation);
     },
 
-    submitGrade(guard) {
+    async submitGrade(guard) {
         const action = this._beginScoreAction(guard);
-        if (!action.isCurrent()) return false;
+        if (!action.canConfirm()) return false;
         const btn = document.querySelector(KUYUU_SELECTORS.SUBMIT_BUTTON);
         if (!btn || !btn.isConnected || btn.disabled || btn.offsetParent === null) {
             console.warn('[酷鱼网] 未找到提交按钮');
@@ -321,10 +320,8 @@ const KuyuuAdapter = {
         btn.click();
         console.log('[酷鱼网] 点击提交按钮');
 
-        // 提交后可能弹分数确认弹窗，异步处理不阻塞主流程
-        this._autoConfirmScoreDialog(action);
-
-        return true;
+        // 确认窗口结束后再允许主流程计入进度，避免达到份数上限后提前暂停。
+        return this._autoConfirmScoreDialog(action);
     },
 
     async waitForNextPaper(_oldImageUrl, { paperId, taskId, signal } = {}) {

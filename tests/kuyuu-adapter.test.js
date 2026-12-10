@@ -57,7 +57,12 @@ function setup() {
     return {
         adapter: sb.__AI_MARKER_ADAPTER__, input, events, state, location, paper, submit, confirm, nextTimer,
         showDialog(buttons = [confirm]) { dialogButtons = buttons; },
-        async finishTimers() { while (timers.length) await nextTimer(); },
+        async finishTimers() {
+            while (timers.length) {
+                nextTimer();
+                await settle();
+            }
+        },
     };
 }
 
@@ -99,19 +104,19 @@ test('Kuyuu rechecks the original paper after an asynchronous submission guard',
     let resolveVerification;
     const verification = new Promise(resolve => { resolveVerification = resolve; });
     let calls = 0;
-    assert.equal(f.adapter.submitGrade({
+    const submission = f.adapter.submitGrade({
         isCurrent: () => true,
         verify() { calls++; return verification; },
-    }), true);
+    });
     assert.equal(f.submit.clicks, 1);
     f.showDialog();
-    const confirmation = f.nextTimer();
+    f.nextTimer();
     await settle();
     assert.equal(calls, 1);
     f.paper.textContent = '正常卷：5580019';
     resolveVerification(true);
-    await confirmation;
     await f.finishTimers();
+    assert.equal(await submission, true);
     assert.equal(f.confirm.clicks, 0);
 });
 
@@ -121,15 +126,44 @@ test('Kuyuu uses one current guard when filling and submitting the same paper', 
     f.state.countdownPaused = true;
     let calls = 0;
     const guard = { confirmedByUser: true, verify() { calls++; return true; } };
-    assert.equal(f.adapter.submitGrade(guard), true);
+    let completed = false;
+    const submission = f.adapter.submitGrade(guard).then(accepted => {
+        completed = true;
+        f.state.isPaused = true;
+        return accepted;
+    });
+    await settle();
+    assert.equal(completed, false);
     f.showDialog();
     await f.finishTimers();
+    assert.equal(await submission, true);
     assert.equal(f.submit.clicks, 1);
     assert.equal(f.confirm.clicks, 1);
     assert.equal(calls, 1);
 });
 
-test('Kuyuu rejects a missing target, invalid scores, and an aborted submit before writing or clicking', () => {
+test('Kuyuu reports a pending confirmation as unsuccessful when the running session is paused', async () => {
+    const f = setup();
+    const submission = f.adapter.submitGrade();
+    f.showDialog();
+    f.state.isPaused = true;
+    await f.finishTimers();
+    assert.equal(await submission, false);
+    assert.equal(f.confirm.clicks, 0);
+});
+
+test('Kuyuu rejects ambiguous native confirmation buttons', async () => {
+    const f = setup();
+    const anotherButton = { ...f.confirm };
+    const submission = f.adapter.submitGrade();
+    f.showDialog([f.confirm, anotherButton]);
+    await f.finishTimers();
+    assert.equal(await submission, false);
+    assert.equal(f.confirm.clicks, 0);
+    assert.equal(anotherButton.clicks, 0);
+});
+
+test('Kuyuu rejects a missing target, invalid scores, and an aborted submit before writing or clicking', async () => {
     const f = setup();
     assert.equal(f.adapter.fillScores([2, 3]), false);
     assert.equal(f.adapter.fillScores([NaN]), false);
@@ -138,7 +172,7 @@ test('Kuyuu rejects a missing target, invalid scores, and an aborted submit befo
     f.paper.textContent = '正常卷：5580018';
     const controller = new AbortController();
     controller.abort();
-    assert.equal(f.adapter.submitGrade({ signal: controller.signal }), false);
+    assert.equal(await f.adapter.submitGrade({ signal: controller.signal }), false);
     assert.deepEqual(f.events, []);
     assert.equal(f.input.value, '');
     assert.equal(f.submit.clicks, 0);
