@@ -1,6 +1,6 @@
 <!doctype html><meta charset="utf-8"><title>Model catalog acceptance</title>
 <script>
-const vmStore={}, walletCalls=[];
+const vmStore={}, walletCalls=[], accountCalls=[], messages=[];
 const syntheticKey = 'sk-fixture-account-wallet-123456';
 let balanceResponse = { balance: 12.34, unit: "CNY", username: "private-fixture-username" }, walletStatus = 200;
 let availableModels, accessCalls = 0;
@@ -22,8 +22,10 @@ let directory = {
 };
 window.GM_getValue=(key,fallback)=>vmStore[key]??fallback;
 window.GM_setValue=(key,value)=>{vmStore[key]=value;};
+window.GM_deleteValue=key=>{delete vmStore[key];};
+window.GM_openInTab=()=>({close(){}});
 window.getUIRoot=()=>document.body;
-window.showToast=()=>{};
+window.showToast=message=>messages.push(message);
 window.getChannelName=()=> 'dev';window.getBuildChannel=()=> 'dev';window.getBuildChannelLabel=()=> 'dev';
 window.clearUnsavedChanges=()=>{};window.markUnsavedChanges=()=>{};
 window.GM_xmlhttpRequest=options=>{
@@ -38,6 +40,14 @@ window.GM_xmlhttpRequest=options=>{
     if(options.url.endsWith('/v1/account/wallet')) {
       walletCalls.push({url:options.url,auth:options.headers.Authorization,method:options.method,data:options.data});
       return options.onload({status:walletStatus,responseText:JSON.stringify(balanceResponse)});
+    }
+    if(new URL(options.url).pathname.startsWith('/v1/account/script-flows')){
+      const path = new URL(options.url).pathname;
+      accountCalls.push({path, expectedAccountId:JSON.parse(options.data).expectedAccountId});
+      const expiresAt=Math.floor(Date.now()/1000)+600;
+      const data=path.endsWith('/script-flows')?{id:'a'.repeat(32),expiresAt,pollAfter:2}:
+        path.endsWith('/claim')?{accountId:7,apiKey:syntheticKey,uploadToken:'reconnected-grant',expiresAt}:null;
+      return options.onload({status:data?200:204,responseText:JSON.stringify(data)});
     }
     options.onerror?.();
   });
@@ -154,6 +164,9 @@ window.GM_xmlhttpRequest=options=>{
    await until(()=>id('marker-wallet').querySelector('[data-marker-wallet-value]').textContent.includes('12.34'),'未显示官方余额');
    assert(walletCalls[0]?.method==='GET'&&walletCalls[0].auth==='Bearer '+syntheticKey&&!walletCalls[0].url.includes(syntheticKey)&&walletCalls[0].data===undefined,'凭证只在官方请求授权头');
    assert(!id('marker-wallet').textContent.includes(syntheticKey)&&!id('marker-wallet').textContent.includes('private-fixture-username'),'仅显示余额，不展示账号名或密钥');
+   const action=(location,name)=>id(location).querySelector('[data-marker-wallet-'+name+']');
+   assert(action('marker-wallet','disconnect').hidden && action('marker-wallet','reconnect').hidden &&
+       !action('marker-wallet','refresh').hidden,'手填密钥只显示适用的余额操作');
    balanceResponse.balance=0;id('marker-wallet').querySelector('[data-marker-wallet-refresh]').click();
    await until(()=>id('marker-wallet').querySelector('[data-marker-wallet-value]').textContent.includes('0.00'),'刷新未更新零余额');
    id('marker-wallet').scrollIntoView({block:'start'});
@@ -167,6 +180,56 @@ window.GM_xmlhttpRequest=options=>{
    id('ai-provider').value='OpenAI兼容';id('ai-provider').dispatchEvent(new Event('change'));
    await wait();
    assert(id('marker-wallet').hidden&&walletCalls.length===officialCount,'第三方不展示也不查询官方余额');
+   id('ai-provider').value='5plus1官方';id('ai-provider').dispatchEvent(new Event('change'));
+   const panel=id('ai-grading-settings');
+   const notifyAccount=()=>panel.dispatchEvent(new Event('marker-account-refresh'));
+   const account={accountId:7,apiKey:syntheticKey,uploadToken:'',expiresAt:0};
+   GM_setValue(MARKER_ACCOUNT_KEY,account);
+   notifyAccount();
+   nav('grading');
+   const gradingWallet='marker-wallet-grading';
+   await until(()=>!action(gradingWallet,'reconnect').hidden,'余额卡未显示重新连接');
+   assert(action(gradingWallet,'refresh').hidden && !action(gradingWallet,'disconnect').hidden &&
+       getComputedStyle(action(gradingWallet,'refresh')).display==='none' &&
+       action(gradingWallet,'reconnect').offsetHeight>=44 && !action(gradingWallet,'reconnect').hasAttribute('title'),
+       '过期账号显示重新连接与解除绑定，可触控，隐藏无效刷新');
+   id(gradingWallet).scrollIntoView({block:'nearest'});
+   await capture('wallet-reconnect');
+   action(gradingWallet,'reconnect').click();
+   assert(accountCalls.length===0,'程序点击不能开启授权');
+   const first=action(gradingWallet,'reconnect').onclick({isTrusted:true});
+   await until(()=>!action(gradingWallet,'cancel').hidden && accountCalls.length>0,'未进入授权等待');
+   action(gradingWallet,'cancel').click();
+   await first;
+   assert(markerManagedAccount().uploadToken==='' && !action(gradingWallet,'reconnect').hidden,'取消重连保留原绑定');
+   walletStatus=200;
+   await action(gradingWallet,'reconnect').onclick({isTrusted:true});
+   await until(()=>id(gradingWallet).querySelector('[data-marker-wallet-value]').textContent.includes('0.00'),'重连后未重新读取余额');
+   assert(accountCalls.filter(call=>call.path.endsWith('/script-flows')).every(call=>call.expectedAccountId===7) &&
+       action('marker-wallet','reconnect').hidden && !action('marker-wallet','disconnect').hidden &&
+       messages.includes('五加一账号已重新连接'),'同账号完成重连，两个入口同步更新');
+   nav('ai');
+   assert(!id('official-account-field').querySelector('[data-marker-linked]').hidden,'AI 设置账号显示已连接');
+   walletStatus=401;
+   action('marker-wallet','refresh').click();
+   await until(()=>!action('marker-wallet','reconnect').hidden,'服务拒绝授权后未提供重连');
+   const unlink=action('marker-wallet','disconnect');
+   unlink.click();
+   document.querySelector('.ai-modal-overlay .ai-modal-btn-cancel').click();
+   await wait();
+   assert(Boolean(markerManagedAccount())&&document.activeElement===unlink,'取消解绑保留连接并恢复焦点');
+   id('marker-wallet').scrollIntoView({block:'nearest'});
+   unlink.click();
+   await capture('wallet-unbind-confirmation');
+   walletStatus=200;
+   document.querySelector('.ai-modal-overlay .ai-modal-btn-confirm').click();
+   await until(()=>!markerManagedAccount() && id('official-account-field').querySelector('[data-marker-linked]').hidden,'余额卡解绑未同步 AI 页');
+   assert(action(gradingWallet,'disconnect').hidden && action(gradingWallet,'reconnect').hidden &&
+       messages.includes('已解除五加一账号绑定'),'解绑后两页恢复手填密钥操作并显示回执');
+   GM_setValue(MARKER_ACCOUNT_KEY,account);
+   notifyAccount();
+   id('official-account-field').querySelector('[data-marker-disconnect]').click();
+   assert(!markerManagedAccount() && action(gradingWallet,'disconnect').hidden,'从 AI 页解除连接时也同步余额卡');
    result({passed:true,checks});
  }catch(error){result({passed:false,checks,error:error.message,stack:error.stack});}
 })();

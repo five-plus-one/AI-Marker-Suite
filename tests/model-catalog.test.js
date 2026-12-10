@@ -159,3 +159,14 @@ test('余额查询只用官方 Tools API，不把凭证放入正文、URL或结�
     sb.GM_xmlhttpRequest = options => { queueMicrotask(options.ontimeout); return {}; };
     await assert.rejects(() => sb.readMarkerWallet(key), error => error.message === 'network' && !String(error).includes(key));
 });
+
+test('余额需要重新授权的状态仅适用于已绑定的五加一账号', () => {
+    const { sb } = setup();
+    load({ sb }, 'src/core/marker-account.js');
+    assert.equal(sb.markerWalletNeedsReconnect(null, 401), false);
+    assert.equal(sb.markerWalletNeedsReconnect({ managed: false, credential: 'manual-key' }, 403), false);
+    assert.equal(sb.markerWalletNeedsReconnect({ managed: true, credential: '' }), true);
+    assert.equal(sb.markerWalletNeedsReconnect({ managed: true, credential: 'account-grant' }, 401), true);
+    assert.equal(sb.markerWalletNeedsReconnect({ managed: true, credential: 'account-grant' }, 403), true);
+    assert.equal(sb.markerWalletNeedsReconnect({ managed: true, credential: 'account-grant' }, 502), false);
+});
