@@ -19,6 +19,7 @@ function env() {
             children: [], dataset: {}, listeners: {},
             setAttribute(name, value) { attributes.set(name, String(value)); },
             getAttribute(name) { return attributes.get(name) ?? null; },
+            removeAttribute(name) { attributes.delete(name); },
             appendChild(n) { this.children.push(n); n.parentNode = this; if (n.id) ids.set(n.id, n); },
             append(...nodes) { for (const child of nodes) this.appendChild(child); },
             before(n) { this.beforeNode = n; },

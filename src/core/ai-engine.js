@@ -260,16 +260,16 @@ function getGradingModelChoice(workflow, preferences, mode, role) {
     const byWorkflow = preferences?.byWorkflow || {};
     const workflowPreferences = Object.hasOwn(byWorkflow, workflow.id) ? byWorkflow[workflow.id] :
         (preferences?.workflowId === workflow.id ? preferences : null);
-    const selected = workflowPreferences?.[role]?.provider === original.provider ? workflowPreferences[role].model : null;
+    const selected = !original.explicit && workflowPreferences?.[role]?.provider === original.provider ? workflowPreferences[role].model : null;
     const preferred = selected ? models.find(model => model.id === selected) : null;
     const originalCatalogModel = catalog?.models.find(model => model.id === original.model);
     const permissionFallback = choices.permission && !choices.permission.has(selected || original.model);
     const fallback = !!(choices.official && (permissionFallback || (selected && !preferred) ||
-        (originalCatalogModel && !originalCatalogModel.enabled)));
+        (originalCatalogModel && !originalCatalogModel.enabled) || (original.explicit && !originalCatalogModel)));
     const defaults = workflowRecommendation
         ? Object.values(WorkflowManager._getDefault().workflows).find(entry => entry.id === workflow.id) : null;
     const defaultModel = role === 'primary' ? defaults?.model : defaults?.dualEval?.[role];
-    const useRecommendation = workflowRecommendation && original.model !== recommended && original.model === defaultModel?.model;
+    const useRecommendation = !original.explicit && workflowRecommendation && original.model !== recommended && original.model === defaultModel?.model;
     const effective = preferred || ((fallback || useRecommendation) ? models.find(model => model.id === recommended) : null);
     const model = !effective ? original : { ...original, model: effective.id,
         reasoningEffort: effective.id === original.model ? original.reasoningEffort || effective.defaultReasoning : effective.defaultReasoning };
@@ -636,8 +636,9 @@ const ProviderManager = {
         const catalogModel = officialApiLine && readOfficialModelCache().models.find(model => model.id === modelId);
         if (catalogModel ? !catalogModel.enabled : !Object.hasOwn(provider.models || {}, modelId)) return null;
         return {
+            provider: providerName,
             endpoint: officialApiLine ? getOfficialApiEndpoint(officialApiLine) : provider.endpoint,
-            ...(officialApiLine ? { officialApiLine } : {}),
+            officialApiLine,
             ...this.getCredentialConfig(providerName),
             model: modelId
         };
@@ -916,9 +917,18 @@ const WorkflowManager = {
         return this.save();
     },
     updateWorkflow(name, config) {
-        if (!this.data.workflows[name]) return false;
-        Object.assign(this.data.workflows[name], config);
-        return this.save();
+        if (!Object.hasOwn(this.data.workflows, name)) return false;
+        const previous = this.data.workflows[name];
+        const next = { ...previous, ...config };
+        this.data.workflows[name] = next;
+        try {
+            if (this.save() === true) return true;
+        } catch (error) {
+            if (this.data.workflows[name] === next) this.data.workflows[name] = previous;
+            throw error;
+        }
+        if (this.data.workflows[name] === next) this.data.workflows[name] = previous;
+        return false;
     },
     deleteWorkflow(name) {
         const wf = this.data.workflows[name];
@@ -1061,18 +1071,24 @@ function aiHttpModelError(status, code, detail) {
 }
 
 function callAIOnce(prompt, base64DataArray, config, onStreamUpdate, extraImages, maxTokens) {
+    const fail = error => withGradingModel(error, config);
     let apiKey = config.apiKey;
     if (config.officialAccountId) {
         const account = markerManagedAccount();
         if (!account || account.accountId !== config.officialAccountId || !isTrustedOfficialEndpoint(config.endpoint)) {
-            return Promise.reject(Error('五加一账号连接已变化，请确认账号后继续'));
+            return Promise.reject(fail(Object.assign(new Error('五加一账号连接已变化，请确认账号后继续'), { status: 401 })));
         }
         apiKey = account.apiKey;
+    }
+    const catalogEntry = config.officialApiLine && typeof readOfficialModelCache === 'function'
+        ? readOfficialModelCache().models.find(entry => entry.id === config.model) : null;
+    if (catalogEntry && !catalogEntry.enabled) {
+        return Promise.reject(fail(Object.assign(new Error('当前模型暂不可用，请切换模型'), { code: 'AI_MODEL_UNAVAILABLE' })));
     }
     if (config.officialApiLine && officialModelAccess?.ids && officialModelAccess.apiKey === apiKey &&
         officialModelAccess.url === new URL('/v1/models', config.endpoint).href &&
         !officialModelAccess.ids.has(config.model)) {
-        return Promise.reject(Object.assign(new Error('当前令牌无权使用此模型，请切换模型'), { code: 'AI_MODEL_ACCESS' }));
+        return Promise.reject(fail(Object.assign(new Error('当前令牌无权使用此模型，请切换模型'), { code: 'AI_MODEL_ACCESS' })));
     }
     const signal = config.signal || window.aiGradingState.abortController?.signal;
     let abortRequest, timeout, diagnosticRequest, diagnosticUsage, diagnosticResponseText;
@@ -1132,7 +1148,7 @@ function callAIOnce(prompt, base64DataArray, config, onStreamUpdate, extraImages
             requestBody.reasoning_effort = config.reasoningEffort;
         }
 
-        console.log(`📤 发送请求到: ${config.endpoint} (模型: ${config.model}${config.reasoningEffort ? ', 思考深度: ' + config.reasoningEffort : ''})`);
+        console.log('📤 发送模型请求', formatGradingModel(config));
 
         if (typeof DiagnosticLog !== 'undefined') {
             diagnosticRequest = DiagnosticLog.request(config.diagnosticCallId, config, requestBody);
@@ -1248,12 +1264,7 @@ function callAIOnce(prompt, base64DataArray, config, onStreamUpdate, extraImages
                         if (errObj.error?.message) errorMsg = errObj.error.message;
                         errorCode = errObj.error?.code || errObj.error?.type;
                     } catch (e) {}
-                    // 清理 HTML 错误页（如 openresty 504），只保留有意义的文案
-                    if (/<html|<!doctype/i.test(errorMsg)) {
-                        const titleMatch = errorMsg.match(/<title>([^<]+)<\/title>/i);
-                        errorMsg = titleMatch ? titleMatch[1].trim() : `HTTP ${res.status}`;
-                    }
-                    console.error(`❌ [诊断] API返回错误: ${res.status} — ${errorMsg}`);
+                    console.error('❌ [诊断] 模型请求返回 HTTP', res.status, formatGradingModel(config));
 
                     const billingLimit = isBillingLimitError(res.status, errorCode);
                     if (billingLimit) showInsufficientBalanceDialog(isOfficialModelProvider(config));
@@ -1288,7 +1299,7 @@ function callAIOnce(prompt, base64DataArray, config, onStreamUpdate, extraImages
                     } catch (e) {}
                 }
 
-                if (progressCallCount === 0 && fullText && onStreamUpdate) {
+                if (progressCallCount === 0 && typeof fullText === 'string' && fullText && onStreamUpdate) {
                     onStreamUpdate(fullText);
                 }
 
@@ -1302,9 +1313,9 @@ function callAIOnce(prompt, base64DataArray, config, onStreamUpdate, extraImages
                     error.code = 'OUTPUT_TRUNCATED';
                     return reject(error);
                 }
-                if (finishReason && finishReason !== 'stop') return reject(new Error(`AI响应未正常完成 (${finishReason})`));
-                if (sawSSE && !finishReason && !streamDone) return reject(new Error('AI响应未完整结束，请检查网络后继续批改'));
-                if (!fullText.trim()) return reject(Object.assign(new Error('AI未返回可用内容，请检查模型输出设置'), { code: 'AI_RESPONSE_INVALID' }));
+                if (finishReason && finishReason !== 'stop') return reject(Object.assign(new Error('AI响应未正常完成'), { code: 'AI_RESPONSE_INVALID' }));
+                if (sawSSE && !finishReason && !streamDone) return reject(Object.assign(new Error('AI响应未完整结束，请检查网络后继续批改'), { code: 'AI_RESPONSE_INCOMPLETE' }));
+                if (typeof fullText !== 'string' || !fullText.trim()) return reject(Object.assign(new Error('AI未返回可用内容，请检查模型输出设置'), { code: 'AI_RESPONSE_INVALID' }));
                 diagnosticOutcome = 'success';
                 resolve(fullText);
             },
@@ -1313,7 +1324,7 @@ function callAIOnce(prompt, base64DataArray, config, onStreamUpdate, extraImages
                 settled = true;
                 diagnosticOutcome = 'network-error';
                 if (diagnostic) reportTransport('network-error');
-                const error = new Error('网络请求被拦截，请检查跨域权限');
+                const error = Object.assign(new Error('网络请求被拦截，请检查跨域权限'), { code: 'AI_NETWORK' });
                 error.routeUnavailable = !receivedHeaders && !parsedResponseLength;
                 reject(error);
             },
@@ -1348,7 +1359,7 @@ function callAIOnce(prompt, base64DataArray, config, onStreamUpdate, extraImages
             };
             signal.addEventListener('abort', abortRequest, { once: true });
         }
-    }).finally(() => {
+    }).catch(error => { throw fail(error); }).finally(() => {
         diagnosticRequest?.finish(diagnosticOutcome, diagnosticUsage, diagnosticResponseText);
         if (timeout !== undefined) clearTimeout(timeout);
         if (abortRequest) signal?.removeEventListener('abort', abortRequest);
@@ -1422,7 +1433,8 @@ async function callAI(prompt, base64DataArray, config, onStreamUpdate, extraImag
     let transientRetried = 0;
     for (let attempt = 0; ; attempt++) {
         if (config.signal?.aborted) throw new Error('用户主动暂停');
-        if (budget && budget.remaining-- <= 0) throw new Error('AI请求次数已达到上限');
+        requireGradingRequestSettings(config);
+        if (budget && budget.remaining-- <= 0) throw withGradingModel(new Error('AI请求次数已达到上限'), config);
         try {
             const result = await callAIOnce(prompt, base64DataArray, config, onStreamUpdate, extraImages, maxTokens);
             if (switched && !config.signal?.aborted && routes.revision === officialApiRoutes.revision) {
@@ -1431,6 +1443,7 @@ async function callAI(prompt, base64DataArray, config, onStreamUpdate, extraImag
             if (upgraded && config.outputObservation) config.outputObservation.upgraded = true;
             return result;
         } catch (error) {
+            withGradingModel(error, config);
             const canRetry = unattendedBudget ? unattendedBudget.remaining > 0
                 : attempt < retryPolicy.maxRetries && (!budget || budget.remaining > 0);
             if (!canRetry || config.signal?.aborted) throw error;
@@ -1565,17 +1578,28 @@ function buildDualEvalDetail(detailA, detailB, finalSubScores, finalScore, merge
         const mergeLabel = mergeMode === 'min' ? '双评取低分' : mergeMode === 'max' ? '双评取高分' : '双评平均';
         sections['分数计算'] = `${mergeLabel} = 总得分${finalScore}分`;
     }
-    const basisA = detailA?._sections?.['评分依据'] || '';
-    const basisB = detailB?._sections?.['评分依据'] || '';
-    sections['评分依据'] = (basisA && basisB)
-        ? `【模型A】\n${basisA}\n\n【模型B】\n${basisB}`
-        : (basisA || basisB || '');
+    sections['评分依据'] = [[detailA, '模型A'], [detailB, '模型B']].flatMap(([detail, label]) => {
+        const basis = detail?._sections?.['评分依据'];
+        if (!basis) return [];
+        const target = formatGradingModel(detail.gradingModel);
+        return [`【${label}】${target ? ' ' + target : ''}\n${basis}`];
+    }).join('\n\n');
     return {
         sections,
         scoringBasis: sections['评分依据'],
         calculation: sections['分数计算'],
         comment: sections['评分依据']
     };
+}
+
+function dualModelFailure(errors) {
+    const settingsChanged = errors.find(error => error.code === 'GRADING_SETTINGS_CHANGED');
+    if (settingsChanged) return settingsChanged;
+    if (errors.length === 1) return errors[0];
+    const error = new AggregateError(errors, '双评未能完成');
+    error.code = 'DUAL_MODEL_FAILURE';
+    if (errors.every(item => item.code === 'GRADING_SCORE_INVALID')) error.scoreInvalid = true;
+    return error;
 }
 
 async function callDualEvaluation(base64DataArray, config, onStreamUpdate) {
@@ -1608,17 +1632,23 @@ async function callDualEvaluation(base64DataArray, config, onStreamUpdate) {
         secondaryConfig.reasoningEffort = dualConfig.secondary.reasoningEffort;
     }
 
-    if (!primaryConfig || !secondaryConfig) {
-        throw new Error('双评模型配置不完整，请重新选择主模型和副模型');
-    }
+    const selectedSides = [[workflow.model, primaryConfig, 'a'], [dualConfig.secondary, secondaryConfig, 'b']];
+    const unavailable = selectedSides.flatMap(([selection, callConfig, modelRole]) => callConfig ? []
+        : [withGradingModel(Object.assign(new Error('双评模型配置不完整'), { code: 'AI_MODEL_UNAVAILABLE' }), { ...selection, modelRole })]);
+    if (unavailable.length) throw dualModelFailure(unavailable);
+    const sideConfig = (cfg, selection, modelRole) => ({
+        ...config, officialApiLine: '', officialAccountId: undefined, provider: selection?.provider, ...cfg, modelRole
+    });
+    const sides = selectedSides.map(([selection, cfg, modelRole]) => sideConfig(cfg, selection, modelRole));
+    const [configA, configB] = sides;
 
     console.log(`🔄 [双评] 启动双评模式 — 主模型: ${primaryConfig.model}, 副模型: ${secondaryConfig.model}, 阈值: ${threshold}分`);
     if (onStreamUpdate) onStreamUpdate('🔄 双评模式：正在并发调用两个模型...');
 
     // 并发调用（使用带重试的包装）
     const settled = await Promise.allSettled([
-        callAIGrading(base64DataArray, { ...config, ...primaryConfig }, null),
-        callAIGrading(base64DataArray, { ...config, ...secondaryConfig }, null)
+        callAIGrading(base64DataArray, configA, null),
+        callAIGrading(base64DataArray, configB, null)
     ]);
     const [resultA, resultB] = settled;
 
@@ -1626,39 +1656,43 @@ async function callDualEvaluation(base64DataArray, config, onStreamUpdate) {
     let scoreB = resultB.status === 'fulfilled' ? resultB.value.score : null;
     let detailA = resultA.status === 'fulfilled' ? resultA.value : null;
     let detailB = resultB.status === 'fulfilled' ? resultB.value : null;
-    if (config.unattendedRetryBudget) {
-        const failure = settled.find(result => result.status === 'rejected');
-        if (failure) throw failure.reason;
-        if (!hasUsableGradingScores(detailA) || !hasUsableGradingScores(detailB)) throw missingGradingScore();
-    }
+
 
     // 单侧解析为 null 时重试该侧一次（#287）：模型偶发格式漂移/漏段落不应让整批批改停摆。
     // 仅对「调用成功但解析失败」重试（rejected 的模型异常已走 callAIGrading 内部重试，不重复打）；
     // 重试仍不可解析则保留下方显式抛错，数据安全门不放松
-    async function retryUnparsedSide(cfg, label) {
+    async function retryUnparsedSide(cfg, label, index) {
         console.warn(`⚠️ [双评] ${label} 结果不可解析（score=null），重试一次...`);
         if (onStreamUpdate) onStreamUpdate(`🔄 双评：${label}结果不可解析，正在重试...`);
         try {
-            const r = await callAIGrading(base64DataArray, { ...config, ...cfg }, null);
+            const r = await callAIGrading(base64DataArray, cfg, null);
             return (r && r.score !== null && r.score !== undefined) ? r : null;
         } catch (e) {
-            console.warn(`⚠️ [双评] ${label} 重试失败:`, e && e.message);
+            console.warn(`⚠️ [双评] ${label} 重试失败:`, gradingFailureMessage(e));
+            settled[index] = { status: 'rejected', reason: e };
             return null;
         }
     }
     if (!config.unattendedRetryBudget && scoreA === null && resultA.status === 'fulfilled') {
-        detailA = await retryUnparsedSide(primaryConfig, '主模型');
+        detailA = await retryUnparsedSide(configA, '主模型', 0);
         scoreA = detailA ? detailA.score : null;
     }
     if (!config.unattendedRetryBudget && scoreB === null && resultB.status === 'fulfilled') {
-        detailB = await retryUnparsedSide(secondaryConfig, '副模型');
+        detailB = await retryUnparsedSide(configB, '副模型', 1);
         scoreB = detailB ? detailB.score : null;
     }
 
-    if (scoreA === null || scoreB === null) {
-        const failure = resultA.status === 'rejected' ? resultA.reason : resultB.status === 'rejected' ? resultB.reason : null;
-        throw failure || new Error('双评结果不完整，请检查两个模型的回答后继续批改');
-    }
+    const failed = [detailA, detailB].flatMap((detail, index) => {
+        const outcome = settled[index];
+        if (outcome.status === 'rejected') return [withGradingModel(outcome.reason, sides[index])];
+        return (config.unattendedRetryBudget ? hasUsableGradingScores(detail) : Number.isFinite(detail?.score)) ? []
+            : [withGradingModel(missingGradingScore(), sides[index])];
+    });
+    if (failed.length) throw dualModelFailure(failed);
+    detailA = { ...detailA, gradingModel: gradingModelIdentity(configA) };
+    detailB = { ...detailB, gradingModel: gradingModelIdentity(configB) };
+    const modelA = detailA.gradingModel;
+    const modelB = detailB.gradingModel;
 
     // 先检查原始两侧，再合并分数；不得用主模型的复述覆盖另一侧的空白或弃权结论。
     if (isAnswerStatusCheckEnabled(config) || evidence) requireCompatibleGradingEvidence(detailA, detailB, evidence ? undefined : config);
@@ -1713,7 +1747,7 @@ async function callDualEvaluation(base64DataArray, config, onStreamUpdate) {
             diligenceLevel: avgDiligenceLevel,
             diligenceReason: avgDiligenceReason,
             dualEval: {
-                scoreA, scoreB, diff, result: 'consensus',
+                scoreA, scoreB, diff, result: 'consensus', modelA, modelB,
                 detailA: detailA?._sections || null,
                 detailB: detailB?._sections || null,
                 diligenceA: detailA?.diligenceLevel || 0,
@@ -1752,7 +1786,7 @@ async function callDualEvaluation(base64DataArray, config, onStreamUpdate) {
             _sections: detail.sections,
             diligenceLevel: avgLevel,
             diligenceReason: detailA?.diligenceReason || '',
-            dualEval: { scoreA, scoreB, diff, result: 'average-fallback', detailA: detailA?._sections || null, detailB: detailB?._sections || null }
+            dualEval: { scoreA, scoreB, diff, result: 'average-fallback', modelA, modelB, detailA: detailA?._sections || null, detailB: detailB?._sections || null }
         };
     }
 
@@ -1760,7 +1794,8 @@ async function callDualEvaluation(base64DataArray, config, onStreamUpdate) {
     const arbPrompt = scoped ? buildScopedQuestionScorePrompt(config, evidence, [detailA, detailB].map(detail =>
         detail.subScores.map(({ id, score }) => ({ id, score }))))
         : appendStudentGradingEvidence(buildArbitrationPrompt(config, detailA, detailB, threshold), evidence);
-    const arbResult = await callAIWithRetry(arbPrompt, evidence ? [] : base64DataArray, { ...config, ...arbConfig, gradingRequest: true },
+    const arbitration = { ...sideConfig(arbConfig, dualConfig.arbitration, 'arbitration'), gradingRequest: true };
+    const arbResult = await callAIWithRetry(arbPrompt, evidence ? [] : base64DataArray, arbitration,
         scoped ? null : onStreamUpdate, collectFieldImages(config));
 
     // 多小题模式下用小题解析器，单题模式用结构化解析器
@@ -1810,6 +1845,7 @@ async function callDualEvaluation(base64DataArray, config, onStreamUpdate) {
     }
 
     if (!scoped) arbParsed = applyStudentGradingEvidence(arbParsed, evidence, arbResult, arbFinalScore);
+    if (!Number.isFinite(arbFinalScore)) throw withGradingModel(missingGradingScore(), arbitration);
     if (isAnswerStatusCheckEnabled(config) || evidence) {
         requireGradingEvidence(arbParsed, [arbFinalScore, ...(arbSubScores || []).map(unit => unit.score)], evidence ? undefined : config);
     }
@@ -1823,7 +1859,7 @@ async function callDualEvaluation(base64DataArray, config, onStreamUpdate) {
         diligenceReason: detailA?.diligenceReason || '',
         dualEval: {
             scoreA, scoreB, diff,
-            result: 'arbitration',
+            result: 'arbitration', modelA, modelB, arbitrationModel: gradingModelIdentity(arbitration),
             arbScore: arbFinalScore,
             arbAnalysis: arbParsed._sections?.['仲裁分析'] || '',
             detailA: detailA?._sections || null,

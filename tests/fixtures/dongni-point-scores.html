@@ -20,6 +20,9 @@ body {font:16px system-ui;color:#172033;background:#f2f5f9;margin:20px;}
 <script>
 const params = new URLSearchParams(location.search);
 const type = Number(params.get('mode').split('-').at(-1));
+const transportErrors = params.get('mode').includes('-errors-');
+let errorStatus = 404;
+let failDual = '';
 const rows = type === 1 ? [2] : type === 3 ? [1, 1] : [2, 1];
 const chapter = params.get('readBlockId');
 const exam = params.get('examPaperId');
@@ -129,11 +132,11 @@ const config = {
     'ai-grading-presets': JSON.stringify({ active:'多给分点验收', bindings:{}, list:{ 多给分点验收:{
         answer, rubric:'每项按对应要点独立给分', gradingMode:'trial', workflowId:'points',
         scoring:{ units:labels.map(label => ({ label, maxScore:1, roundStep:0.5 })), maxScore:labels.length, roundStep:0.5 },
-        provider:'Fixture', model:'fixture', blankDetection:{enabled:false}
+        provider:'Fixture', model:'fixture', blankDetection:{enabled:false}, retryPolicy: { maxRetries: 0 }
     } } }),
     'ai-grading-workflows': JSON.stringify({ workflows:{ points:{ id:'points', model:{ provider:'Fixture', model:'fixture' }, dualEval:null } }, activeWorkflow:'points' }),
     'ai-grading-providers-v2': JSON.stringify({ providers:{ Fixture:{ endpoint:'https://ai.fixture.invalid/v1/chat/completions',
-        apiKey:'fixture', models:{fixture:{}} } }, activeProvider:'Fixture', activeModel:'fixture' })
+        apiKey:'fixture-api-secret', models:{fixture:{},'fixture-b':{}} } }, activeProvider:'Fixture', activeModel:'fixture' })
 };
 window.GM_getValue = (name, fallback) => config[name] ?? fallback;
 window.GM_setValue = (name, value) => { config[name] = value; };
@@ -157,6 +160,11 @@ window.GM_xmlhttpRequest = request => {
         }
         if (request.method !== 'POST' || !request.url.startsWith('https://ai.fixture.invalid/')) {
             request.onerror?.(new Error('fixture route'));
+            return;
+        }
+        const selectedModel = JSON.parse(request.data).model;
+        if (transportErrors && (!failDual || selectedModel === 'fixture' || failDual === 'both')) {
+            request.onload({ status: selectedModel === 'fixture-b' ? 502 : errorStatus, responseText: 'upstream fixture-private-key' });
             return;
         }
         const unitText = labels.map((label, index) => label + '分数：' + Number(index === 0) + '\n' + label + '评语：已核对要点').join('\n');
@@ -186,6 +194,46 @@ window.GM_xmlhttpRequest = request => {
     try {
         await until(() => document.querySelector('.ai-grade-btn'), '懂你多给分点未识别');
         const adapter = window.__AI_MARKER_ADAPTER__;
+        if (transportErrors) {
+            for (const code of [404, 502, 504]) {
+                errorStatus = code;
+                await until(() => !document.querySelector('.ai-grade-btn').disabled, '批改按钮仍在等待');
+                document.querySelector('.ai-grade-btn').click();
+                const phrase = code === 404 ? '接口不存在或模型未找到' : '网关错误';
+                await until(() => Array.from(document.querySelectorAll('.toast-notification.error'))
+                    .some(element => element.textContent.includes(phrase + '（HTTP ' + code + '） · Fixture/fixture')), '评分故障详情未显示');
+                assert(!writes.length && !document.body.innerText.includes('fixture-private-key'), '请求故障不填分且隐藏上游调试内容');
+                await capture('single-http-' + code);
+                document.querySelectorAll('.toast-notification').forEach(element => element.remove());
+            }
+            document.querySelector('.ai-settings-btn').click();
+            const drawer = byId('ai-grading-settings');
+            await until(() => drawer.classList.contains('open'), '双评设置未打开');
+            drawer.querySelector('[data-page="ai"]').click();
+            drawer.querySelector('#quick-model-for-ai .quick-model-edit').click();
+            await until(() => byId('wf-edit-dual'), '工作流编辑未打开');
+            byId('wf-edit-dual').click();
+            byId('wf-edit-sec-model').value = 'fixture-b';
+            await byId('wf-edit-save').onclick();
+            await until(() => !byId('wf-edit-dual'), '双评工作流未保存');
+            drawer.querySelector('.close-btn').click();
+            errorStatus = 404;
+            for (const failure of ['one','both']) {
+                failDual = failure;
+                await until(() => !document.querySelector('.ai-grade-btn').disabled, '批改按钮仍在等待');
+                document.querySelector('.ai-grade-btn').click();
+                const matching = () => [...document.querySelectorAll('.toast-notification.error')].find(element =>
+                    element.textContent.includes('模型A：接口不存在或模型未找到（HTTP 404） · Fixture/fixture') &&
+                    (failure === 'one' || element.textContent.includes('模型B：网关错误（HTTP 502） · Fixture/fixture-b')));
+                await until(matching, '双评错误未展示具体模型');
+                assert((failure === 'both') === matching().textContent.includes('模型B：') && !writes.length,
+                    '单边或双边失败均停在原卷并显示具体角色');
+                await capture('dual-http-' + failure);
+                document.querySelectorAll('.toast-notification').forEach(element => element.remove());
+            }
+            emit({passed:true});
+            return;
+        }
         const units = adapter.getScoreInputs();
         assert(units.map(unit => unit.label).join('|') === labels.join('|') && units.every(unit => unit.roundStep === 0.5),
             '按原顺序读取小题与给分点');
@@ -202,6 +250,16 @@ window.GM_xmlhttpRequest = request => {
         await until(() => byId('auto-submit-dialog')?.textContent.includes('各小题得分'), '多给分点评分结果未显示');
         assert(units[0].element.value === '1' && units.slice(1).every(unit => unit.element.value === '0'), '逐点填入原站键盘评分板');
         await capture('point-scores');
+        const single = byId('auto-submit-dialog');
+        byId('asd-settings').click();
+        const drawer = byId('ai-grading-settings');
+        await until(() => drawer.classList.contains('open'), '不能在单份弹窗打开设置');
+        assert(byId('auto-submit-dialog') === single && single.inert &&
+            Number(getComputedStyle(drawer).zIndex) > Number(getComputedStyle(single).zIndex), '设置覆盖单份弹窗并保留当前评分');
+        await capture('settings-over-single');
+        drawer.querySelector('.close-btn').click();
+        await until(() => !single.inert, '关闭设置后无法操作原弹窗');
+        assert(byId('auto-submit-dialog') === single && !writes.length, '关闭设置后保留评分且不提交');
         const chooser = () => byId('auto-submit-dialog').querySelector('.asd-next-mode [role="group"]');
         const switchMode = value => chooser().querySelector('[data-mode="' + value + '"]').click();
         const hint = () => byId('auto-submit-dialog').querySelector('.asd-next-mode-hint').textContent;

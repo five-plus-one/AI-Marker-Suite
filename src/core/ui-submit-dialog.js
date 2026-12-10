@@ -342,7 +342,7 @@ function bindSubmitDialogWindow(dialog, { onCancel, onMinimize, onRestore }) {
 }
 
 function mountNextGradingMode(dialog, mode, scope, getPending, setPending) {
-    const current = Object.hasOwn(GRADING_MODE_LABELS, mode) ? mode : 'normal';
+    let current = Object.hasOwn(GRADING_MODE_LABELS, mode) ? mode : 'normal';
     const next = scope === 'batch' ? '下一屏' : '下一份';
     const thisItem = scope === 'batch' ? '本屏' : '本份';
     const control = document.createElement('div');
@@ -360,7 +360,6 @@ function mountNextGradingMode(dialog, mode, scope, getPending, setPending) {
         button.dataset.mode = value;
         button.textContent = label.replace(/模式$/, '');
         button.setAttribute('aria-label', label);
-        if (value === current) button.setAttribute('aria-current', 'true');
         button.addEventListener('click', () => {
             setPending(value === current ? null : value);
             update();
@@ -373,8 +372,11 @@ function mountNextGradingMode(dialog, mode, scope, getPending, setPending) {
             const value = button.dataset.mode;
             const label = GRADING_MODE_LABELS[value];
             if (value === current) {
+                button.setAttribute('aria-current', 'true');
+                button.removeAttribute('aria-pressed');
                 button.dataset.fpTooltip = pending ? '取消切换，' + next + '继续使用' + label : '当前使用' + label;
             } else {
+                button.removeAttribute('aria-current');
                 button.setAttribute('aria-pressed', String(value === pending));
                 button.dataset.fpTooltip = '从' + next + '起切换为' + label + '（不中断' + thisItem + '）';
             }
@@ -384,6 +386,7 @@ function mountNextGradingMode(dialog, mode, scope, getPending, setPending) {
     control.append(group, hint);
     dialog.querySelector('.asd-window-controls').before(control);
     update();
+    group.setGradingMode = value => { if (current !== value) { current = value; update(); } };
     return group;
 }
 
@@ -435,9 +438,13 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
     if (oldDialog) destroySubmitDialog(oldDialog);
 
     const needsConfirmation = runContext.adapter?.requiresGradingConfirmation?.() === true;
-    const mode = batchView?.mode || (needsConfirmation ? 'trial' : window.aiGradingState.gradingMode);
+    let mode = batchView?.mode || (needsConfirmation ? 'trial' : window.aiGradingState.gradingMode);
     const scoringDetails = extraInfo?.scoringDetails || null;
     const dualEval = extraInfo?.dualEval || null;
+    const modelSource = identity => {
+        const target = formatGradingModel(identity);
+        return target ? `<div class="asd-model-source" style="overflow-wrap:anywhere;color:var(--fp-muted,#475569);font-size:12px;margin:4px 0 8px;">${escAi(target)}</div>` : '';
+    };
     const rawScore = extraInfo?.rawScore || score;
     const diligence = extraInfo?.diligence || null;
 
@@ -456,36 +463,24 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
     const isUnattended = mode === 'unattended';
     const isTrial = mode === 'trial';
 
-    // ===== 批改节奏（实验性）=====
-    // 关闭时零行为变化（普通 5s / 无人 1s）；开启后普通/无人模式在配置区间内随机延迟，试改不参与
-    const humanPacingCfg = (typeof PresetManager !== 'undefined' && PresetManager.getCurrentConfig)
-        ? (PresetManager.getCurrentConfig().humanPacing || {}) : {};
-    const pacingActive = !batchView && humanPacingCfg.enabled === true && !isTrial;
-    let countdownSeconds = isUnattended ? 1 : 5;
-    let pacingDelaySeconds = 0;
-    if (pacingActive) {
-        const range = isUnattended ? humanPacingCfg.unattendedDelay : humanPacingCfg.normalDelay;
-        const defMin = isUnattended ? 0 : 5;
-        const defMax = isUnattended ? 8 : 15;
-        const min = Math.max(0, Math.floor(range?.min ?? defMin));
-        const max = Math.max(min, Math.floor(range?.max ?? defMax));
-        pacingDelaySeconds = min + Math.floor(Math.random() * (max - min + 1));
-        countdownSeconds = pacingDelaySeconds;
+    const canCountDown = !batchView && !runContext.manual && !extraInfo?.fillFailed;
+    let pacing = PresetManager.getCurrentConfig()?.humanPacing || {};
+    function sampleDelay(activeMode) {
+        const unattended = activeMode === 'unattended';
+        if (canCountDown && pacing?.enabled && activeMode !== 'trial') {
+            const range = unattended ? pacing.unattendedDelay : pacing.normalDelay;
+            const min = Math.max(0, Math.floor(range?.min ?? (unattended ? 0 : 5)));
+            const max = Math.max(min, Math.floor(range?.max ?? (unattended ? 8 : 15)));
+            return { seconds: min + Math.floor(Math.random() * (max - min + 1)), paced: true };
+        }
+        return { seconds: unattended ? 1 : 5, paced: false };
     }
-    if (!batchView) {
-        window.aiGradingState.humanPacing = window.aiGradingState.humanPacing || {};
-        window.aiGradingState.humanPacing.lastDelayMs = pacingActive ? pacingDelaySeconds * 1000 : 0;
-    }
-
-    // 填分失败/含缺分的弹窗不得自动倒计时提交（#299：无人模式 1s 倒计时曾自动提交空分）
-    const showCountdown = !batchView && !isTrial && !runContext.manual && !(extraInfo && extraInfo.fillFailed);
-    const showCorrectionBtn = !isUnattended;
+    const initialDelay = sampleDelay(mode);
+    const showCountdown = canCountDown && !isTrial;
 
     const headerLabel = batchView ? escAi(batchView.label) : isTrial ? '试改确认' : '批改完成';
     const modeTag = needsConfirmation ? '<small class="asd-current-mode">' + GRADING_MODE_LABELS.trial + '</small>' : '';
-    const pacingTag = pacingActive
-        ? `<span style="color:#0f7b6c;font-weight:normal;font-size:12px;margin-left:8px;">[拟人节奏 · 延迟 ${pacingDelaySeconds}s]</span>`
-        : '';
+    const pacingTag = '<span class="asd-pacing" style="color:#0f7b6c;font-weight:normal;font-size:12px;margin-left:8px;"></span>';
     const isBlankCard = extraInfo?.isBlankCard || false;
     const blankRatios = extraInfo?.blankRatios || null;
     const blankTag = isBlankCard ? '<span style="color:#E67E22;font-weight:normal;font-size:12px;margin-left:8px;">[空白卡]</span>' : '';
@@ -495,18 +490,17 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
         ? runContext.base64DataArray.map(data => `data:image/png;base64,${data}`) : imageUrls;
     const imagesHtml = previewImages.map(url => `<img src="${escAi(url)}" style="width: 100%; height: auto; display: block; border-bottom: 2px dashed rgba(0,0,0,0.06); margin-bottom: -2px;">`).join('');
 
-    const correctionBtnHtml = showCorrectionBtn
-        ? `<button class="asd-cancel-btn" id="correction-btn" style="color:#D93025;border-color:rgba(217,48,37,0.2);">分数有误</button>` : '';
-    const pauseBtnHtml = isTrial ? '' : `<button class="asd-cancel-btn" id="pause-cancel-btn">暂停</button>`;
+    const correctionBtnHtml = `<button class="asd-cancel-btn" id="correction-btn" style="color:#D93025;border-color:rgba(217,48,37,0.2);" ${isUnattended ? 'hidden' : ''}>分数有误</button>`;
+    const pauseBtnHtml = `<button class="asd-cancel-btn" id="pause-cancel-btn" ${isTrial ? 'hidden' : ''}>暂停</button>`;
     const confirmLabel = isTrial ? '确认提交' : '立即提交';
     const cancelBtnHtml = `<button class="asd-cancel-btn" id="cancel-submit-btn">取消</button>`;
     // 空白卡相关按钮：自动检测为空白时显示「这不是空白卡」，否则显示「标记为空白卡」
     let blankBtnHtml = '';
-    if (!isUnattended) {
+    {
         if (isBlankCard) {
-            blankBtnHtml = `<button class="asd-cancel-btn" id="not-blank-btn" style="color:#2166ad;border-color:rgba(33,102,173,0.2);">这不是空白卡</button>`;
+            blankBtnHtml = `<button class="asd-cancel-btn" id="not-blank-btn" ${isUnattended ? 'hidden' : ''} style="color:#2166ad;border-color:rgba(33,102,173,0.2);">这不是空白卡</button>`;
         } else {
-            blankBtnHtml = `<button class="asd-cancel-btn" id="mark-blank-btn" style="color:#E67E22;border-color:rgba(230,126,34,0.2);">标记为空白卡</button>`;
+            blankBtnHtml = `<button class="asd-cancel-btn" id="mark-blank-btn" ${isUnattended ? 'hidden' : ''} style="color:#E67E22;border-color:rgba(230,126,34,0.2);">标记为空白卡</button>`;
         }
     }
 
@@ -517,7 +511,7 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
     const dashoffset = circumference * (1 - pct);
     const scoreColor = pct >= 0.6 ? '#1d1d1f' : '#D93025';
 
-    const countdownHtml = showCountdown ? submitCountdownMarkup(countdownSeconds)
+    const countdownHtml = showCountdown ? submitCountdownMarkup(initialDelay.seconds)
         : `<div class="asd-countdown" style="color:#7c3aed;font-size:12px;font-weight:500;">等待教师确认</div>`;
 
     const dialog = document.createElement('div');
@@ -592,6 +586,7 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
                 font-weight: 750;
             }
             #auto-submit-dialog #asd-heading:focus { outline: none; }
+            #auto-submit-dialog button[hidden] { display:none !important; }
             #auto-submit-dialog .asd-header { flex-wrap: wrap; column-gap: 10px; }
             #auto-submit-dialog .asd-current-mode { color: #425670; font-size: 12px; margin-inline-start: 8px; }
             #auto-submit-dialog .asd-next-mode {
@@ -683,7 +678,7 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
         </style>
         <div class="asd-overlay"></div>
         <div class="asd-header" id="asd-drag-handle" style="cursor:move;">
-            <span id="asd-heading">${headerLabel} ${batchView ? '' : modeTag}${pacingTag}${blankTag}</span>
+            <span id="asd-heading"><span class="asd-heading-text">${headerLabel}</span> ${batchView ? '' : modeTag}${pacingTag}${blankTag}</span>
             <div class="asd-window-controls" style="display:flex;gap:6px;margin-left:auto;">
                 <button id="minimize-btn" style="background:none;border:1px solid #d8dee8;border-radius:6px;width:28px;height:28px;cursor:pointer;font-size:14px;color:#666;display:flex;align-items:center;justify-content:center;" aria-label="最小化评分弹窗" data-fp-tooltip="最小化">—</button>
             </div>
@@ -735,6 +730,7 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
                     <div class="asd-info-label">分数计算</div>
                     <div class="asd-info-content" style="font-weight:600;">${scoringDetails['分数计算']}</div>
                 </div>` : ''}
+                ${dualEval ? '' : modelSource(extraInfo?.gradingModel)}
                 ${dualEval ? `
                 <div class="asd-info-block">
                     <div class="asd-info-label">双评结果</div>
@@ -759,6 +755,7 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
                 </div>
                 <div class="asd-info-block">
                     <div class="asd-info-label">老师A 评分</div>
+                        ${modelSource(dualEval.modelA)}
                     <div style="padding:10px 14px;background:rgba(0,0,0,0.02);border-radius:8px;border:1px solid rgba(0,0,0,0.04);">
                         <div style="display:flex;justify-content:space-between;margin-bottom:8px;">
                             <span style="font-size:12px;color:#666;">得分</span>
@@ -778,6 +775,7 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
                 </div>
                 <div class="asd-info-block">
                     <div class="asd-info-label">老师B 评分</div>
+                        ${modelSource(dualEval.modelB)}
                     <div style="padding:10px 14px;background:rgba(0,0,0,0.02);border-radius:8px;border:1px solid rgba(0,0,0,0.04);">
                         <div style="display:flex;justify-content:space-between;margin-bottom:8px;">
                             <span style="font-size:12px;color:#666;">得分</span>
@@ -797,7 +795,8 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
                 </div>
                 ${dualEval.result === 'arbitration' ? `
                 <div class="asd-info-block">
-                    <div class="asd-info-label">仲裁结果</div>
+                    <div class="asd-info-label">三评仲裁</div>
+                        ${modelSource(dualEval.arbitrationModel)}
                     <div style="padding:10px 14px;background:rgba(124,58,237,0.04);border-radius:8px;border:1px solid rgba(124,58,237,0.12);">
                         <div style="display:flex;justify-content:space-between;margin-bottom:8px;">
                             <span style="font-size:12px;color:#7c3aed;">仲裁得分</span>
@@ -893,20 +892,36 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
         if (ringFill) ringFill.style.strokeDashoffset = dashoffset;
     });
 
+    if (typeof coverGradingDialog === 'function') coverGradingDialog(dialog);
     if (batchView) {
         bindSubmitDialogWindow(dialog, batchView);
         batchView.mount(dialog);
         return dialog;
     }
 
+    let nextModeControl;
     if (!needsConfirmation) {
-        mountNextGradingMode(dialog, mode, 'single', () => runContext.nextGradingMode, value => {
+        nextModeControl = mountNextGradingMode(dialog, mode, 'single', () => runContext.nextGradingMode, value => {
             if (isGradingContextCurrent(runContext)) runContext.nextGradingMode = value;
         });
     }
 
+    if (typeof openSettingsPanel === 'function' && typeof switchSettingsPage === 'function') {
+        const settings = document.createElement('button');
+        settings.type = 'button';
+        settings.id = 'asd-settings';
+        settings.className = 'asd-close-btn';
+        settings.setAttribute('aria-label', '批改设置');
+        settings.dataset.fpTooltip = '批改设置';
+        const icon = document.querySelector('.ai-settings-btn svg')?.cloneNode(true);
+        if (icon) settings.append(icon);
+        else settings.textContent = '设置';
+        settings.onclick = () => { openSettingsPanel(); switchSettingsPage('grading'); };
+        dialog.querySelector('.asd-window-controls').appendChild(settings);
+    }
+
     // "分数有误" 按钮
-    if (showCorrectionBtn) {
+    {
         dialog.querySelector('#correction-btn').addEventListener('click', () => {
             if (dialog.gradingDisposed || !isGradingContextCurrent(runContext)) return;
             if (dialog.countdownTimer) clearInterval(dialog.countdownTimer);
@@ -1100,7 +1115,7 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
             try {
                 // 批改节奏：记录本卷用时（开始处理 → 提交，含随机延迟）与延迟时长
                 const hpState = window.aiGradingState.humanPacing || {};
-                const humanPacingRecordCfg = humanPacingCfg || {};
+                const humanPacingRecordCfg = pacing;
                 const durationMs = window.aiGradingState.cycleStartTime
                     ? (Date.now() - window.aiGradingState.cycleStartTime) : null;
                 const historyEntry = {
@@ -1115,7 +1130,8 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
                     finalScore: score, isCorrected: !!rawExtraInfo?.correction?.isCorrected, correctionReason: rawExtraInfo?.correction?.correctionReason || '',
                     imageBase64s: runContext.base64DataArray,
                     subScores: rawSubScores,
-                    dualEval: (rawExtraInfo && rawExtraInfo.dualEval) || null,
+                    dualEval: rawExtraInfo?.dualEval || null,
+                    gradingModel: rawExtraInfo?.dualEval ? null : rawExtraInfo?.gradingModel,
                     diligenceLevel: (rawExtraInfo && rawExtraInfo.diligence?.level) || 0,
                     diligenceBonus: (rawExtraInfo && rawExtraInfo.diligence?.bonus) || 0,
                     diligenceReason: (rawExtraInfo && rawExtraInfo.diligence?.reason) || '',
@@ -1267,7 +1283,8 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
     // finally 释放覆盖全部早退/异常路径（#299 填分失败中止分支同样被闩住）。
     let confirmSubmitting = false;
     const confirmSubmitFn = async (event) => {
-        if (needsConfirmation && event?.type !== 'click') return;
+        if ((typeof isGradingSettingsOpen === 'function' && isGradingSettingsOpen()) ||
+            (needsConfirmation && event?.type !== 'click')) return;
         if (confirmSubmitting || runContext.submissionStarted || dialog.gradingDisposed || !isGradingContextCurrent(runContext)) return;
         runContext.submissionStarted = true;
         confirmSubmitting = true;
@@ -1298,27 +1315,51 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
     };
     diagnostic?.grading('submit-confirmation-shown', runContext, {
         mode, score: Number.isFinite(score) ? score : null, dual: !!dualEval,
-        autoSubmitAfterMs: showCountdown ? countdownSeconds * 1000 : null, fillFailed: !!extraInfo?.fillFailed,
+        autoSubmitAfterMs: showCountdown ? initialDelay.seconds * 1000 : null, fillFailed: !!extraInfo?.fillFailed,
     });
 
-    // 倒计时（环形进度）。拟人节奏抽到 0 秒时无等待直接提交
-    if (showCountdown) {
-        if (countdownSeconds <= 0) {
-            confirmSubmitFn();
-        } else {
-            let countdown = countdownSeconds;
-            const ringFill = dialog.querySelector('#countdown-ring-fill');
-            const totalDash = 100.53; // 2 * PI * 16
-            dialog.countdownTimer = setInterval(() => {
-                if (dialog.gradingDisposed || !isGradingContextCurrent(runContext)) { destroySubmitDialog(dialog); return; }
-                if (window.aiGradingState.countdownPaused) return;
-                countdown--;
-                const span = dialog.querySelector('#countdown-number');
-                if (span) span.textContent = countdown;
-                if (ringFill) ringFill.style.strokeDashoffset = totalDash * (1 - countdown / countdownSeconds);
-                if (countdown <= 0) confirmSubmitFn();
-            }, 1000);
+    function startCountdown(delay) {
+        clearInterval(dialog.countdownTimer);
+        const state = window.aiGradingState;
+        state.humanPacing ??= {};
+        state.humanPacing.lastDelayMs = delay.paced ? delay.seconds * 1000 : 0;
+        dialog.querySelector('.asd-pacing').textContent = delay.paced && mode !== 'trial' ? `[拟人节奏 · 延迟 ${delay.seconds}s]` : '';
+        const block = dialog.querySelector('.asd-countdown');
+        if (!canCountDown || mode === 'trial' || state.countdownPaused) {
+            block.removeAttribute('id');
+            block.textContent = state.countdownPaused ? '已暂停' : '等待教师确认';
+            block.style.width = 'auto';
+            return;
         }
+        block.outerHTML = submitCountdownMarkup(delay.seconds);
+        let remaining = delay.seconds;
+        const update = () => {
+            if (dialog.gradingDisposed || !isGradingContextCurrent(runContext)) { destroySubmitDialog(dialog); return; }
+            if (state.countdownPaused || (typeof isGradingSettingsOpen === 'function' && isGradingSettingsOpen())) return;
+            remaining = Math.max(0, remaining - 1);
+            dialog.querySelector('#countdown-number').textContent = remaining;
+            dialog.querySelector('#countdown-ring-fill').style.strokeDashoffset =
+                100.53 * (1 - remaining / Math.max(1, delay.seconds));
+            if (remaining === 0) confirmSubmitFn();
+        };
+        if (!remaining && !(typeof isGradingSettingsOpen === 'function' && isGradingSettingsOpen())) confirmSubmitFn();
+        else dialog.countdownTimer = setInterval(update, 1000);
     }
+    dialog.refreshGradingSettings = next => {
+        if (needsConfirmation || dialog.gradingDisposed || confirmSubmitting) return;
+        if (mode !== next) runContext.nextGradingMode = null;
+        mode = next;
+        pacing = PresetManager.getCurrentConfig()?.humanPacing || {};
+        runContext.gradingMode = next;
+        nextModeControl?.setGradingMode(next);
+        const heading = mode === 'trial' ? '试改确认' : '批改完成';
+        dialog.querySelector('.asd-heading-text').textContent = heading;
+        dialog.querySelector('#confirm-submit-btn').textContent = mode === 'trial' ? '确认提交' : '立即提交';
+        pauseBtn.hidden = mode === 'trial';
+        dialog.querySelector('#correction-btn').hidden = mode === 'unattended';
+        dialog.querySelector('#mark-blank-btn, #not-blank-btn').hidden = mode === 'unattended';
+        startCountdown(sampleDelay(mode));
+    };
+    startCountdown(initialDelay);
     return dialog;
 }

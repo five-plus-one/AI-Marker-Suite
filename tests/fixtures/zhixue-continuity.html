@@ -129,6 +129,7 @@ if (homework) {
     await until(() => effects.requests.length === 1, '首次答卷进入评分');
     effects.complete();
     await until(() => byId('confirm-submit-btn'), '首次答卷可确认提交');
+    check(byId('ai-settings-overlay')?.style.pointerEvents !== 'auto', '启动后的延迟初始化不覆盖当前评分');
     byId('confirm-submit-btn').click();
     await until(() => state.isPaused && effects.submits.length === 1, '首次提交后因等待换卷暂停');
     if (homework) {

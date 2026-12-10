@@ -52,7 +52,7 @@ function createSettingsPanel(options) {
     overlay.style.cssText = `
         position: fixed; top: 0; left: 0; right: 0; bottom: 0;
         background: rgba(0,0,0,0.25); backdrop-filter: blur(4px);
-        z-index: 9999; opacity: 0; pointer-events: none;
+        z-index: 2147483638; opacity: 0; pointer-events: none;
         transition: opacity 0.3s cubic-bezier(0.16, 1, 0.3, 1);
     `;
     getUIRoot().appendChild(overlay);
@@ -78,7 +78,7 @@ function createSettingsPanel(options) {
                 backdrop-filter: blur(24px) saturate(180%) !important; -webkit-backdrop-filter: blur(24px) saturate(180%) !important;
                 border-left: 1px solid rgba(0,0,0,0.08) !important;
                 box-shadow: -8px 0 40px rgba(0,0,0,0.08) !important;
-                z-index: 100000 !important;
+                z-index: 2147483639 !important;
                 font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", sans-serif !important;
                 display: flex !important; flex-direction: column !important;
                 transform: translateX(100%) !important;
@@ -89,6 +89,9 @@ function createSettingsPanel(options) {
                 font-size: 14px !important; line-height: 1.5 !important;
             }
             #ai-grading-settings.open { transform: translateX(0) !important; }
+            html[data-marker-settings-open] :is(#auto-submit-dialog, #asd-minimized-bar, #correction-panel) {
+                z-index: 2147483637 !important;
+            }
             #ai-grading-settings.minimized .settings-body { display: none !important; }
             #ai-grading-settings.minimized .settings-action-footer { display: none !important; }
 
@@ -371,7 +374,7 @@ function createSettingsPanel(options) {
             }
             #ai-grading-settings .quick-custom-workflows .quick-model-role { padding-inline: 10px; overflow-wrap: anywhere; }
             #ai-grading-settings .quick-model-panel .quick-model-edit {
-                flex: 0 0 auto; border: 0; padding: 0 4px; background: transparent; color: #2166ad !important; font-size: 12px;
+                justify-self: end; border: 0; padding: 0 8px; background: transparent; color: #2166ad !important; font-size: 12px;
             }
             #ai-grading-settings .quick-model-panel button { min-height: 44px; font: inherit; cursor: pointer; }
             #ai-grading-settings .quick-model-panel button:focus-visible { outline: 2px solid #2166ad; outline-offset: 2px; }
@@ -1793,7 +1796,11 @@ function createSettingsPanel(options) {
 
     // 初始化后打开侧边栏（除非调用方要求延迟打开，如 OOBE 场景）
     if (!options || !options.deferOpen) {
-        requestAnimationFrame(() => openSettingsPanel());
+        requestAnimationFrame(() => {
+            const state = window.aiGradingState;
+            const batch = typeof activeMultiPaperReview !== 'undefined' && activeMultiPaperReview;
+            if (!state.isRunning && !state.isPaused && !batch) openSettingsPanel();
+        });
     }
 }
 
@@ -1998,11 +2005,29 @@ async function renderChangelog() {
 }
 
 // ========== 侧边栏开关 ==========
+let settingsReturnFocus;
+const settingsCoveredDialogs = new Set();
+
+function isGradingSettingsOpen() {
+    return document.getElementById('ai-settings-overlay')?.style.pointerEvents === 'auto';
+}
+
+function coverGradingDialog(node) {
+    if (!node || node.inert || !isGradingSettingsOpen()) return;
+    node.inert = true;
+    settingsCoveredDialogs.add(node);
+}
+
 function openSettingsPanel() {
     const panel = document.getElementById('ai-grading-settings');
     const overlay = document.getElementById('ai-settings-overlay');
-    if (panel) {
-        if (typeof activeMultiPaperReview !== 'undefined') activeMultiPaperReview?.suspendForSettings();
+    if (panel && overlay) {
+        if (!isGradingSettingsOpen()) settingsReturnFocus = document.activeElement;
+        overlay.style.pointerEvents = 'auto';
+        overlay.style.opacity = '1';
+        panel.inert = false;
+        document.documentElement.setAttribute('data-marker-settings-open', '');
+        document.querySelectorAll('#auto-submit-dialog, #asd-minimized-bar, #correction-panel').forEach(coverGradingDialog);
         syncZhixueQuotaSetting();
         panel.style.setProperty('display', 'flex', 'important');
         settingsViewportCleanup ??= FivePlusOneEmbeddedUI.fitVisualViewport(panel, dockFloatingButtons);
@@ -2014,12 +2039,9 @@ function openSettingsPanel() {
         panel.dispatchEvent(new Event('marker-quick-model-refresh'));
         panel.getBoundingClientRect();
         panel.classList.add('open');
+        panel.querySelector('.close-btn')?.focus({ preventScroll: true });
         panel.dispatchEvent(new Event('marker-quick-model-refresh'));
         panel.dispatchEvent(new Event('marker-wallet-refresh'));
-    }
-    if (overlay) {
-        overlay.style.pointerEvents = 'auto';
-        overlay.style.opacity = '1';
     }
     // 按钮簇让位：按面板实际宽度计算，避免遮挡面板控件
     dockFloatingButtons();
@@ -2029,6 +2051,7 @@ function closeSettingsPanel({ immediate = false } = {}) {
     const panel = document.getElementById('ai-grading-settings');
     const overlay = document.getElementById('ai-settings-overlay');
     if (panel) {
+        panel.inert = true;
         panel.classList.remove('open');
         panel.dispatchEvent(new Event('marker-quick-model-refresh'));
         panel.dispatchEvent(new Event('marker-wallet-refresh'));
@@ -2038,10 +2061,18 @@ function closeSettingsPanel({ immediate = false } = {}) {
     settingsActionToolbar?.destroy();
     settingsActionToolbar = null;
     if (overlay) { overlay.style.opacity = '0'; overlay.style.pointerEvents = 'none'; }
+    for (const dialog of settingsCoveredDialogs) dialog.inert = false;
+    settingsCoveredDialogs.clear();
+    if (settingsReturnFocus?.isConnected) settingsReturnFocus.focus({ preventScroll: true });
+    settingsReturnFocus = undefined;
     // 按钮簇归位
     undockFloatingButtons();
     // 等动画结束后隐藏
-    const hide = () => { if (panel && overlay?.style.pointerEvents !== 'auto') panel.style.setProperty('display', 'none', 'important'); };
+    const hide = () => {
+        if (!panel || overlay?.style.pointerEvents === 'auto') return;
+        panel.style.setProperty('display', 'none', 'important');
+        document.documentElement.removeAttribute('data-marker-settings-open');
+    };
     if (immediate) hide();
     else setTimeout(hide, 350);
 }
@@ -3241,12 +3272,6 @@ function bindQuickModelSettings(panel) {
                 toggle.append(current);
             }
             header.append(toggle);
-            if (workflow) {
-                const edit = button('编辑工作流', handleEditWorkflow);
-                edit.className = 'quick-model-edit';
-                edit.dataset.quickModelFocus = 'edit';
-                header.append(edit);
-            }
             const body = document.createElement('div');
             body.id = view.id + '-options';
             body.className = 'quick-model-body';
@@ -3279,6 +3304,13 @@ function bindQuickModelSettings(panel) {
             }
             body.append(builtinGroup);
             if (customGroup.childElementCount) body.append(customGroup);
+            if (workflow) {
+                const edit = button('编辑工作流', handleEditWorkflow);
+                edit.className = 'quick-model-edit';
+                edit.dataset.quickModelFocus = 'edit';
+                body.append(edit);
+                if (focusKey === 'edit') edit.focus({ preventScroll: true });
+            }
             if (focusKey?.startsWith('workflow:')) [...builtinGroup.children, ...customGroup.children]
                 .find(node => node.dataset.quickModelFocus === focusKey)?.focus({ preventScroll: true });
             if (choice?.checkingPermission) {
@@ -3318,21 +3350,14 @@ function bindQuickModelSettings(panel) {
                 const modelId = model.id;
                 const item = button('', () => {
                     if (PresetManager.getCurrentConfig() !== config) { paint(); return; }
-                    const current = config.quickModels;
-                    const { byWorkflow = {}, workflowId, primary, secondary, arbitration } = current || {};
-                    const history = workflowId ? { [workflowId]: { primary, secondary, arbitration }, ...byWorkflow } : byWorkflow;
-                    const choices = Object.hasOwn(history, workflow.id) ? history[workflow.id] : {};
-                    const selected = { ...choices, [activeRole]: { provider: choice.original.provider, model: modelId } };
-                    config.quickModels = {
-                        workflowId: workflow.id, ...selected, byWorkflow: { ...history, [workflow.id]: selected }
-                    };
+                    const selected = { ...choice.original, model: modelId, explicit: true,
+                        reasoningEffort: modelId === choice.original.model ? choice.original.reasoningEffort : (model.defaultReasoning || '') };
+                    const update = activeRole === 'primary' ? { model: selected } :
+                        { dualEval: { ...workflow.dualEval, [activeRole]: selected } };
                     let saved = false;
-                    try { saved = PresetManager.save() === true; } catch (_) { /* 恢复本次选择前的方案。 */ }
-                    if (!saved) {
-                        if (current === undefined) delete config.quickModels;
-                        else config.quickModels = current;
-                        showToast('模型暂未保存，请重试');
-                    }
+                    try { saved = WorkflowManager.updateWorkflow(workflow.name, update); } catch (_) {}
+                    if (!saved) showToast('模型暂未保存，请重试');
+                    else notifyGradingSettingsSaved();
                     renderWorkflowInfo();
                 });
                 item.className = 'quick-model-option';
@@ -3436,6 +3461,7 @@ function handleWorkflowChange() {
         showToast('工作流暂未保存，请重试');
     } else {
         WorkflowManager.data.activeWorkflow = id;
+        notifyGradingSettingsSaved();
     }
     renderWorkflowInfo();
 }
@@ -3491,11 +3517,20 @@ function showWorkflowEditModal(wf) {
     const providers = Object.keys(ProviderManager.data.providers);
     const providerOptions = providers.map(p => `<option value="${escapeSettingsHtml(p)}">${escapeSettingsHtml(p)}</option>`).join('');
 
-    function getModelOptions(providerName) {
-        const provider = ProviderManager.data.providers[providerName];
+    function getModelOptions(providerName, current) {
+        const provider = ProviderManager.getProvider(providerName);
         if (!provider) return '';
-        const opts = Object.entries(provider.models || {}).map(([id, info]) =>
-            `<option value="${escapeSettingsHtml(id)}">${escapeSettingsHtml(info.label || id)}</option>`
+        const official = providerName === '5plus1官方' && isOfficialModelProvider(provider);
+        const catalog = official ? readOfficialModelCache().models : [];
+        const options = new Map(official ? catalog.filter(item => item.enabled && item.vision).map(item => [item.id, item.name])
+            : Object.entries(provider.models || {}).map(([id, info]) => [id, info.label || id]));
+        if (current && !options.has(current)) {
+            const entry = catalog.find(item => item.id === current);
+            const name = entry?.name || provider.models?.[current]?.label || current;
+            options.set(current, ProviderManager.getCallConfig(providerName, current) ? name : name + '（当前不可用）');
+        }
+        const opts = [...options].map(([id, name]) =>
+            `<option value="${escapeSettingsHtml(id)}">${escapeSettingsHtml(name === id ? id : name + ' · ' + id)}</option>`
         ).join('');
         // 空态提示（#320）：模型为空时教师无从判断是没同步还是加错了供应商
         return opts || '<option value="">（该供应商暂无模型——请到设置页「AI 配置」先选中该供应商再添加模型）</option>';
@@ -3584,24 +3619,31 @@ function showWorkflowEditModal(wf) {
         return ProviderManager.getProvider(name) ? name : '';
     }
 
-    const resolvedMainProvider = resolveProvider(wf.model.provider);
+    const preset = PresetManager.getCurrentConfig();
+    const editableModel = role => {
+        const configured = role === 'primary' ? wf.model : wf.dualEval?.[role];
+        if (configured?.explicit) return configured;
+        return getGradingModelChoice(wf, preset.quickModels, preset.gradingMode, role)?.model || configured;
+    };
+    const primary = editableModel('primary');
+    const resolvedMainProvider = resolveProvider(primary.provider);
     mainProvider.value = resolvedMainProvider;
-    mainModel.innerHTML = getModelOptions(resolvedMainProvider);
-    mainModel.value = wf.model.model || '';
-    mainReasoning.value = wf.model.reasoningEffort || '';
+    mainModel.innerHTML = getModelOptions(resolvedMainProvider, primary.model);
+    mainModel.value = primary.model || '';
+    mainReasoning.value = primary.reasoningEffort || '';
 
     {
-        const secondary = wf.dualEval?.secondary || wf.model;
-        const arbitration = wf.dualEval?.arbitration || wf.model;
+        const secondary = editableModel('secondary') || primary;
+        const arbitration = editableModel('arbitration') || primary;
         const resolvedSecProvider = resolveProvider(secondary.provider);
         secProvider.value = resolvedSecProvider;
-        secModel.innerHTML = getModelOptions(resolvedSecProvider);
+        secModel.innerHTML = getModelOptions(resolvedSecProvider, secondary.model);
         secModel.value = secondary.model || '';
         secReasoning.value = secondary.reasoningEffort || '';
 
         const resolvedArbProvider = resolveProvider(arbitration.provider);
         arbProvider.value = resolvedArbProvider;
-        arbModel.innerHTML = getModelOptions(resolvedArbProvider);
+        arbModel.innerHTML = getModelOptions(resolvedArbProvider, arbitration.model);
         arbModel.value = arbitration.model || '';
         arbReasoning.value = arbitration.reasoningEffort || '';
 
@@ -3667,13 +3709,13 @@ function showWorkflowEditModal(wf) {
             maxOutputTokens: outputLimitToggle.checked ? maxOutputTokens : (wf.maxOutputTokens || 2048),
             model: {
                 provider: mainProvider.value,
-                model: mainModel.value,
+                model: mainModel.value, explicit: true,
                 reasoningEffort: mainReasoning.value.trim()
             },
             dualEval: dualEnabled ? {
                 enabled: true,
-                secondary: { provider: secProvider.value, model: secModel.value, reasoningEffort: secReasoning.value.trim() },
-                arbitration: { provider: arbProvider.value, model: arbModel.value, reasoningEffort: arbReasoning.value.trim() },
+                secondary: { provider: secProvider.value, model: secModel.value, explicit: true, reasoningEffort: secReasoning.value.trim() },
+                arbitration: { provider: arbProvider.value, model: arbModel.value, explicit: true, reasoningEffort: arbReasoning.value.trim() },
                 threshold,
                 mergeMode: (function () { var v = document.getElementById('wf-edit-merge-mode').value; return ['round', 'floor', 'ceil', 'min', 'max'].includes(v) ? v : 'round'; })()
             } : null
@@ -3713,7 +3755,7 @@ function showWorkflowEditModal(wf) {
 
         renderWorkflowDropdown();
         close();
-        showToast('工作流已保存');
+        showToast(notifyGradingSettingsSaved() ? '工作流已保存，后续评分将使用新设置' : '工作流已保存');
     };
 }
 
@@ -3963,8 +4005,10 @@ function saveAISettings(event) {
         || zhixueQuotaInput.checked === zhixueAdapter.isQuotaContinuationEnabled()
         || zhixueAdapter.saveQuotaContinuation(zhixueQuotaInput.checked);
     if (quotaSaved) clearUnsavedChanges();
+    const running = notifyGradingSettingsSaved();
     const modeLabel = { normal: '普通模式', trial: '试改模式', unattended: '无人模式' }[gradingMode];
-    safeAlert(quotaSaved ? `「${activeName}」已保存 — ${modeLabel}` : '评分方案已保存，智学网续批设置未保存，请重试。');
+    if (quotaSaved && running) showToast('设置已保存，后续评分将使用新设置');
+    else safeAlert(quotaSaved ? `「${activeName}」已保存 — ${modeLabel}` : '评分方案已保存，智学网续批设置未保存，请重试。');
 
     // 仅当批阅份数配置发生变化时才重置计数
     const batchConfigChanged = (batchEnabled !== oldBatchEnabled) || (batchTargetCount !== oldBatchTargetCount);

@@ -943,6 +943,16 @@ function applyStudentGradingEvidence(parsed, evidence, fullText, score = parsed.
 }
 
 async function callAIGrading(base64DataArray, config, onStreamUpdate) {
+    try {
+        const result = await requestGradingResult(base64DataArray, config, onStreamUpdate);
+        return { ...result, gradingModel: gradingModelIdentity(config) };
+    } catch (error) {
+        if (error.gradingResult) error.gradingResult.gradingModel = gradingModelIdentity(config);
+        throw withGradingModel(error, config);
+    }
+}
+
+async function requestGradingResult(base64DataArray, config, onStreamUpdate) {
     config = await readStudentGradingEvidence(base64DataArray, config, onStreamUpdate);
     const evidence = config[STUDENT_GRADING_EVIDENCE];
     if (evidence?.status === '未作答') return makeBlankGradingResult(config);

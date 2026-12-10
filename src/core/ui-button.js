@@ -21,7 +21,7 @@ const AI_UI_ROOTS = [
     '#ai-settings-overlay', '#ai-grading-settings',
     '#ai-md-editor-overlay', '#ai-md-editor', '.md-formula-panel',
     '#ai-crop-overlay', '.ai-img-choice-overlay', '.ai-recog-overlay',
-    '#ai-history-overlay', '#ai-history-panel', '#ai-history-detail',
+    '#ai-history-overlay', '#ai-history-panel', '#ai-history-detail', '#ai-history-detail-drawer',
     '#ai-tools-page',
     '.fp-embedded-toolbar-menu',
     '.ai-grade-btn', '.ai-history-btn', '.ai-settings-btn',
