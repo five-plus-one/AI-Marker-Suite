@@ -290,6 +290,7 @@ async function openMultiPaperReview(adapter) {
     let startError;
     try {
         startError = await adapter.prepareMultiPaper?.();
+        if (!startError && config.officialApiLine) await refreshOfficialModelAccess();
     } finally {
         openingMultiPaperReview = false;
     }
