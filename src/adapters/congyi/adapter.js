@@ -3,21 +3,25 @@ const CongyiAdapter = {
     name: '从一教育',
     iconUrl: '',
     urlPatterns: ['https://yue.cyeeedu.com/*'],
+    submitMultiPapersIndividually: true,
     _pending: null,
     _attempted: null,
     _submitting: false,
 
-    _route() {
+    _route(mode = 'read') {
         const { origin, pathname, hash } = window.location;
-        return origin === 'https://yue.cyeeedu.com' && pathname === '/'
-            ? hash.match(/^#\/review\/read\/([1-9]\d*)\/([1-9]\d*)\/?$/)?.slice(1) : null;
+        if (origin !== 'https://yue.cyeeedu.com' || pathname !== '/') return null;
+        const route = hash.match(/^#\/review\/(read|read-multiple)\/([1-9]\d*)\/([1-9]\d*)\/?$/);
+        return route?.[1] === mode ? route.slice(2) : null;
     },
     shouldInitialize() {
-        return !!this._route() && !!document.querySelector('.subject-mark #scoringBoard')
-            && !!document.querySelector('.subject-mark .subjectmark_content_svg');
+        return (this.isMultiPaperMode() && !!document.querySelector('.multiple-mark .scoring-panel'))
+            || (!!this._route() && !!document.querySelector('.subject-mark #scoringBoard')
+                && !!document.querySelector('.subject-mark .subjectmark_content_svg'));
     },
     isMarkingPage() { return this.shouldInitialize(); },
     async detectMarkingPage() { return this.isMarkingPage(); },
+    isMultiPaperMode() { return !!this._route('read-multiple'); },
 
     _one(root, selector) {
         const matches = [...root.querySelectorAll(selector)].filter(el => MarkingPaper.visible(el));
@@ -26,6 +30,15 @@ const CongyiAdapter = {
     _score(value) {
         const text = String(value ?? '').trim();
         return /^(?:0|[1-9]\d*)(?:\.\d{1,2})?$/.test(text) ? Number(text) : NaN;
+    },
+    _imageSource(href) {
+        try {
+            const url = new URL(href);
+            const key = MarkingPaper.imageKey(url.href);
+            return url.origin === 'https://csourcen.cyeeedu.com' && !url.username && !url.password
+                && key && /\.(?:jpe?g|png|webp)$/i.test(url.pathname)
+                ? { url: url.href, key } : null;
+        } catch (_) { return null; }
     },
     _layout() {
         const route = this._route();
@@ -61,14 +74,8 @@ const CongyiAdapter = {
         const images = [...root.querySelectorAll('.subjectmark_content_svg svg.svg-wrapper > image')]
             .filter(el => MarkingPaper.visible(el)).map(element => {
                 const href = element.getAttribute('href') || element.getAttribute('xlink:href');
-                if (!href || href !== element.getAttribute('src')) return null;
-                try {
-                    const url = new URL(href);
-                    const key = MarkingPaper.imageKey(url.href);
-                    return url.origin === 'https://csourcen.cyeeedu.com' && !url.username && !url.password
-                        && key && /\.(?:jpe?g|png|webp)$/i.test(url.pathname)
-                        ? { element, url: url.href, key } : null;
-                } catch (_) { return null; }
+                const source = href === element.getAttribute('src') && this._imageSource(href);
+                return source ? { element, ...source } : null;
             });
         return images.length && images.every(Boolean) && new Set(images.map(image => image.key)).size === images.length
             ? images : [];
@@ -94,16 +101,25 @@ const CongyiAdapter = {
                 && image.url === before.images[index].url);
     },
     getTaskIdentifier() {
-        const route = this._route();
+        const route = this._route() || this._route('read-multiple');
         return route ? 'congyi_' + JSON.stringify(route) : '';
     },
     getGradingTaskIdentifier() { return this.getTaskIdentifier(); },
-    getQuestionContext() { return this._layout()?.question || null; },
-    getScoreInputs() { return this._layout()?.units || []; },
+    get useDetectedScoreStep() { return this.isMultiPaperMode(); },
+    getScoreInputs() {
+        if (!this.isMultiPaperMode()) return this._layout()?.units || [];
+        const panel = readCongyiMultiPaperPanel(this);
+        return panel?.unit ? [{ ...panel.unit, element: panel.board, roundStep: panel.unit.step, index: 0 }] : [];
+    },
+    getQuestionContext() {
+        if (this.isMultiPaperMode()) return nativeQuestionContext(this.getScoreInputs());
+        return this._layout()?.question || null;
+    },
     getSelectedPaperIdentity() { return this.getPaperIdentity(); },
     getPaperIdentity() { return this._paper()?.identity || null; },
     async gatherAnswerImages() { return this._paper()?.images.map(image => image.url) || []; },
     async fetchImageAsBase64(url, signal) {
+        if (this.isMultiPaperMode()) return fetchCongyiMultiPaperImage(this, url, signal);
         const paper = this._paper();
         const changed = () => new Error('从一教育的答卷已切换，请核对后继续');
         if (!paper?.images.some(image => image.url === url)) throw changed();
@@ -217,6 +233,7 @@ const CongyiAdapter = {
         }
     },
     isGradingTaskComplete() {
+        if (this.isMultiPaperMode()) return isCongyiMultiPaperComplete(this);
         const root = this._route() && this._one(document, '.subject-mark');
         const progress = root && this._progress(root);
         return progress?.total > 0 && progress.reviewed === progress.total;
@@ -233,6 +250,21 @@ const CongyiAdapter = {
                 && next.progress.index === index + 1 ? next.keys : [];
         }, keys, { ...options, taskId: task }, 150, 10000);
     },
+    readMultiPaperSnapshot() {
+        const state = readCongyiMultiPaper(this);
+        if (!state) return null;
+        const { unit, taskKey, papers, submissionReady } = state;
+        return { taskKey, question: unit.label, maxScore: unit.maxScore, units: [unit], submissionReady,
+            papers: papers.map(({ key, revision, label, imageUrls, element }) =>
+                ({ key, revision, label, imageUrls, element })) };
+    },
+    getMultiPaperWaitingMessage() {
+        return readCongyiMultiPaperPanel(this)?.multiplePoints
+            ? '此题有多个给分点，请在单份阅卷中逐项批改'
+            : '请等待从一教育加载本批答卷和评分档位';
+    },
+    submitMultiPaperGroup(group) { return submitCongyiMultiPaper(this, group); },
+    requestNextMultiPaperBatch() { advanceCongyiMultiPaper(this); },
 };
 
 (function registerCongyiAdapter() {

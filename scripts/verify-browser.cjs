@@ -160,6 +160,7 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
         const fixtures = ['embedded-ui', 'diagnostic-export', 'workflow', 'model-catalog', 'api-endpoints', 'renderer', 'bundle', 'output-mode', 'subscore', 'xinkao-cloud', 'xinkao-campus', 'xinkao-intranet', 'xinkao-public', 'qiwang', 'marking-oss-xinkao', 'yunhen', 'willclass', 'qitian', 'taowei', 'yuejuantong', 'bfzks', 'mxlm', 'baishi', 'xkw-cloud', 'eiduo', 'dcesa', 'review-evidence', 'question-guard', 'startup', 'startup-registration', 'startup-navigation', 'qiguang',
             'browser-context-cookies', 'browser-context-local-storage', 'fuulea-single', 'fuulea-multi', 'fuulea-trial',
             'fuulea-forbidden', 'fuulea-foreign-route', 'congyi-trial', 'congyi-multi', 'congyi-rejected', 'congyi-navigation',
+            'congyi-batch-flow', 'congyi-batch-rejected',
             'qiguang-original-deployment', 'qiguang-public-deployment', 'qiguang-private-deployment', 'qiguang-domain-deployment',
             'qiguang-late-deployment', 'qiguang-module-negative', 'qiguang-form-negative', 'ameqp-fast', 'ameqp-slow',
             'ameqp-multi', 'ameqp-fill-palette', 'ameqp-fill-keyboard', 'ameqp-unknown', 'ameqp-prefixed', 'ameqp-query', 'ameqp-unknown-multi', 'ameqp-mixed', 'qiguang-zhenxue-deployment',
@@ -190,6 +191,7 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
         const fuuleaHtml = fs.readFileSync(path.join(root, 'tests/fixtures/fuulea.html'), 'utf8');
         const fuuleaAnswer = fs.readFileSync(path.join(root, 'tests/fixtures/fuulea-answer.png'));
         const congyiHtml = fs.readFileSync(path.join(root, 'tests/fixtures/congyi.html'), 'utf8');
+        const congyiBatchHtml = fs.readFileSync(path.join(root, 'tests/fixtures/congyi-batch.html'), 'utf8');
         const dongniPointScoresHtml = fs.readFileSync(path.join(root, 'tests/fixtures/dongni-point-scores.html'), 'utf8');
         const dongniMultiPaperHtml = fs.readFileSync(path.join(root, 'tests/fixtures/dongni-multi-paper.html'), 'utf8');
         const dameijiaHtml = fs.readFileSync(path.join(root, 'tests/fixtures/dameijia.html'), 'utf8');
@@ -255,8 +257,9 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
                 }
                 let body = '', type = 'text/plain', status = 404;
                 if (url.origin === 'https://yue.cyeeedu.com' && url.pathname === '/') {
-                    body = congyiHtml; type = 'text/html; charset=utf-8'; status = 200;
-                } else if (url.origin === 'https://csourcen.cyeeedu.com' && /^\/fixture\/congyi\/[abc]\.png$/.test(url.pathname)) {
+                    body = url.searchParams.get('fixture')?.startsWith('batch-') ? congyiBatchHtml : congyiHtml;
+                    type = 'text/html; charset=utf-8'; status = 200;
+                } else if (url.origin === 'https://csourcen.cyeeedu.com' && /^\/fixture\/congyi\/[abcde]\.png$/.test(url.pathname)) {
                     body = fuuleaAnswer; type = 'image/png'; status = 200;
                 } else if (url.origin === 'https://ftbz.fuulea.com' && ['/mark', '/marking'].includes(url.pathname)) {
                     body = fuuleaHtml; type = 'text/html; charset=utf-8'; status = 200;
@@ -576,7 +579,8 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
                 }
                 if (congyi) {
                     url = 'https://yue.cyeeedu.com/?run=' + runId + '&fixture=' + fixture.slice(7)
-                        + '#/review/' + (fixture === 'congyi-navigation' ? 'read-multiple' : 'read') + '/101/1';
+                        + '#/review/' + (fixture.startsWith('congyi-batch-') ? 'read-multiple'
+                            : fixture === 'congyi-navigation' ? 'progress' : 'read') + '/101/1';
                 }
                 if (dameijia) url = 'http://116.204.47.45:9999/edei/awardPointAction!yuejuanjsp.action'
                     + '?exam=1&grade=2&subject=3&exampaperNum=4&groupNum=5&f_questionNum=5&f_questionName=14&cross_page=F&run=' + runId;
@@ -642,7 +646,8 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
             }
             await client.send('Page.navigate', { url });
             let result;
-            for (let count = 0; count < (ameqp || zhixue || fixture.startsWith('dongni-multi-paper') ? 650 : startup || eiduo || fixture === 'fuulea-trial' || fixture === 'congyi-trial' ? 400 : 200); count++) {
+            for (let count = 0; count < (ameqp || zhixue || fixture.startsWith('dongni-multi-paper') ? 650
+                : startup || eiduo || fixture === 'fuulea-trial' || fixture === 'congyi-trial' || fixture.startsWith('congyi-batch-') ? 400 : 200); count++) {
                 if (interceptionError) throw interceptionError;
                 if (captureDir) await captureFixture(runId, touch);
                 const reply = await client.send('Runtime.evaluate', { expression: "document.getElementById('result')?.textContent || ''", returnByValue: true });

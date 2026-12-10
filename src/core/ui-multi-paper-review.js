@@ -480,6 +480,7 @@ async function openMultiPaperReview(adapter) {
     let trackedOffset;
     const review = createMultiPaperReview({
         readSnapshot: read, grade, receipts,
+        submitIndividually: adapter.submitMultiPapersIndividually === true,
         onSaved: saveHistory, onReview: preservePendingReview, startPaused: !!startError,
         ...reviewRetryPolicy(mode),
         submitGroup: group => adapter.submitMultiPaperGroup(group),
@@ -970,6 +971,7 @@ async function openMultiPaperReview(adapter) {
                     notice = '本题已完成';
                 } else if (quota() === 0) notice = '已达到本次批改份数';
                 else {
+                    adapter.requestNextMultiPaperBatch?.();
                     nextBatchWait ??= Date.now();
                     const delayed = Date.now() - nextBatchWait >= 8000;
                     notice = delayed ? '下一屏答卷还在加载，可以查看原站进度' : '正在加载下一屏答卷';
