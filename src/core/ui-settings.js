@@ -2927,18 +2927,23 @@ function bindOfficialRouteTest(panel) {
         testedLine = undefined;
         use.hidden = true;
         status.textContent = '';
-        test.disabled = false;
+        test.textContent = '测试线路';
     };
     select.addEventListener('change', clear);
     panel.querySelector('#ai-provider').addEventListener('change', clear);
     keyInput.addEventListener('input', clear);
     test.onclick = async () => {
+        if (controller) {
+            clear();
+            status.textContent = '已取消线路测试。';
+            return;
+        }
         clear();
         const key = markerManagedAccount()?.apiKey || keyInput.value.trim();
         if (!key) { status.textContent = '请先连接五加一账号或填写 API 密钥。'; return; }
         const pending = new AbortController();
         controller = pending;
-        test.disabled = true;
+        test.textContent = '取消测试';
         status.textContent = '正在测试所选线路…';
         const choice = select.value;
         let result;
@@ -2950,7 +2955,7 @@ function bindOfficialRouteTest(panel) {
             });
         } catch (_) { result = { success: false, reason: 'network' }; }
         if (controller !== pending) return;
-        test.disabled = false;
+        test.textContent = '测试线路';
         controller = null;
         if ((markerManagedAccount()?.apiKey || keyInput.value.trim()) !== key) {
             status.textContent = '连接信息已变化，请重新测试。';

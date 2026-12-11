@@ -86,14 +86,14 @@ test('线路测试接受 20 秒后返回的正常响应，并在 30 秒后结束
     });
     vm.runInContext(source, context);
 
-    const slow = context.checkOfficialApiConnection(config.endpoint, config.apiKey);
+    const slow = context.checkOfficialApiConnection(config.endpoint, config.apiKey, undefined, 30_000);
     assert.equal(request.timeout, 30_000);
     t.mock.timers.tick(20_000);
     request.onload({ status: 200, responseText: '{"choices":[{"message":{"content":"收到"}}]}' });
     assert.equal(await slow, 'connected');
     assert.equal(aborts, 0);
 
-    const stalled = context.checkOfficialApiConnection(config.endpoint, config.apiKey);
+    const stalled = context.checkOfficialApiConnection(config.endpoint, config.apiKey, undefined, 30_000);
     t.mock.timers.tick(30_000);
     assert.equal(await stalled, 'timeout');
     assert.equal(aborts, 1);

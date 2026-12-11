@@ -47,7 +47,7 @@ window.GM_xmlhttpRequest = request => {
     }
     const outcome = outcomes.shift();
     const observed = { url: request.url, data: JSON.parse(request.data), authorization: request.headers.Authorization,
-        redirect: request.redirect, cancelled: false };
+        redirect: request.redirect, timeout: request.timeout, cancelled: false };
     requests.push(observed);
     const timer = setTimeout(() => {
         if (outcome === 'network') request.onerror();
@@ -88,6 +88,7 @@ window.GM_xmlhttpRequest = request => {
     };
     const reset = (...responses) => { requests.length = 0; outcomes = responses; };
     const tried = (...urls) => requests.map(request => request.url).join() === urls.join();
+    const usedTimeouts = (...timeouts) => requests.map(request => request.timeout).join() === timeouts.join();
     const waitForRetry = abortableGradingDelay;
     abortableGradingDelay = (_, signal) => waitForRetry(25, signal);
     const busy = { status: 503, responseText: '{"error":{"message":"overloaded"}}' };
@@ -106,9 +107,10 @@ window.GM_xmlhttpRequest = request => {
         await start();
         check(tried(main) && get('ob-status').textContent.includes('密钥无效') && !official().apiKey, '密钥错误提示重新输入');
         hideOnboardingDialog();
-        reset(rateLimited, busy, 'network');
-        check((await verifyOfficialApiKey('fixture-key')).reason === 'busy' && tried(main, main, shanghai),
-            '限流和服务繁忙可重试，另一条线路连不上时仍保留繁忙结果');
+        reset(rateLimited, busy, busy, busy, busy, 'network');
+        check((await verifyOfficialApiKey('fixture-key')).reason === 'busy' && tried(main, main, main, main, main, shanghai)
+            && usedTimeouts(15000, 30000, 60000, 120000, 240000, 30000),
+            '繁忙时延长等待到 240 秒，另一条线路连不上时仍保留繁忙结果');
         reset({ status: 429, responseText: '{"error":{"code":"insufficient_quota"}}' });
         check((await verifyOfficialApiKey('fixture-key')).reason === 'balance' && tried(main), '余额不足直接提示充值');
         reset('network', 'network', 'network');
@@ -131,9 +133,9 @@ window.GM_xmlhttpRequest = request => {
         check(tried(main) && requests[0].cancelled && get('ob-api-choice') && !official().apiKey,
             '从密钥页返回时取消验证且不保存');
         get('ob-skip').click();
-        reset('timeout', 'network', 'ok');
+        reset('timeout', 'network', 'network', 'ok');
         await start();
-        check(tried(main, main, shanghai) && get('ob-preset-name') && official().endpointLine === 'default' && official().apiKey === 'fixture-key'
+        check(tried(main, main, main, shanghai) && get('ob-preset-name') && official().endpointLine === 'default' && official().apiKey === 'fixture-key'
             && document.querySelector('.ai-modal-body [role="status"]').textContent.includes('上海备用端点'), '备用验证成功后保存密钥并保留云控默认选择');
         check(requests.every(r => r.data.messages.length === 1 && r.data.messages[0].content === '回复：收到'), '使用独立的验证消息');
         hideOnboardingDialog();
@@ -217,10 +219,19 @@ window.GM_xmlhttpRequest = request => {
         check(tried(shanghai, shanghai) && get('official-route-test-status').textContent.includes('上海')
             && get('official-route-use-tested').hidden && official().endpointLine === 'backup',
             '设置页遇到服务繁忙时重试当前线路，恢复后继续使用');
-        reset('timeout', 'timeout', 'network');
+        reset('timeout', 'timeout', 'timeout', 'timeout', 'timeout', 'network');
         await get('official-route-test').onclick();
-        check(tried(shanghai, shanghai, main) && get('official-route-test-status').textContent.includes('响应超时')
+        check(tried(shanghai, shanghai, shanghai, shanghai, shanghai, main) && get('official-route-test-status').textContent.includes('响应超时')
             && get('official-route-use-tested').hidden, '设置页显示响应超时并保留线路选择');
+        reset('delayed');
+        const routeTest = get('official-route-test');
+        const runningTest = routeTest.onclick();
+        await Promise.resolve();
+        check(routeTest.textContent === '取消测试', '设置页在等待线路时提供取消操作');
+        await routeTest.onclick();
+        await runningTest;
+        check(tried(shanghai) && requests[0].cancelled && routeTest.textContent === '测试线路'
+            && get('official-route-test-status').textContent.includes('已取消'), '取消线路检测后中止请求并恢复测试按钮');
         const tokenEntry = new URL(markerAccountPortalUrl('/keys'));
         check(tokenEntry.origin === accountPortal && tokenEntry.pathname === '/sign-in'
             && tokenEntry.searchParams.get('provider') === '5plus1-account'
@@ -229,9 +240,10 @@ window.GM_xmlhttpRequest = request => {
         await get('official-route-test').onclick();
         check(tried(shanghai) && get('official-route-test-status').textContent.includes('密钥'),
             '密钥错误直接显示提示');
-        reset('network', 'timeout', 'ok');
+        reset('network', 'network', 'timeout', 'ok');
         await get('official-route-test').onclick();
-        check(tried(shanghai, shanghai, main) && get('official-route-test-status').textContent.includes('主端点')
+        check(tried(shanghai, shanghai, main, main) && usedTimeouts(15000, 30000, 60000, 120000)
+            && get('official-route-test-status').textContent.includes('主端点')
             && !get('official-route-use-tested').hidden, '已连接账号可测试线路并选择已连通的备用线路');
         const walletEntry = new URL(markerAccountPortalUrl());
         check(walletEntry.origin === accountPortal && walletEntry.searchParams.get('redirect') === '/wallet',
@@ -244,11 +256,12 @@ window.GM_xmlhttpRequest = request => {
             const deadline = Date.now() + 2000;
             while (!predicate() && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10));
         };
-        reset('timeout', 'ok');
+        reset('timeout', 'timeout', 'timeout', 'timeout', 'ok');
         showOnboardingDialog(true, 'first-launch');
         check(get('ob-next').disabled && !get('ob-apikey'), '已授权的引导直接进入线路检测，不出现密钥框');
         await until(() => get('ob-next')?.textContent === '配置批改方案');
-        check(tried(shanghai, shanghai) && get('ob-status').textContent.includes('上海') && !officialApiFallback,
+        check(tried(shanghai, shanghai, shanghai, shanghai, shanghai) && usedTimeouts(15000, 30000, 60000, 120000, 240000)
+            && get('ob-status').textContent.includes('上海') && !officialApiFallback,
             '初次连接遇到超时会重试当前线路，成功后可以继续');
         hideOnboardingDialog();
         reset('network', 'network', 'ok');
@@ -311,10 +324,10 @@ window.GM_xmlhttpRequest = request => {
             openSettingsPanel = openPanel;
             switchSettingsPage = switchPage;
         }
-        reset(busy, rateLimited, 'network');
+        reset(busy, rateLimited, 'network', 'network', 'network');
         showOnboardingDialog(true, 'first-launch');
         await until(() => get('ob-next')?.textContent === '重试线路测试');
-        check(tried(shanghai, shanghai, main) && get('ob-status').textContent.includes('繁忙'),
+        check(tried(shanghai, shanghai, shanghai, shanghai, main) && get('ob-status').textContent.includes('繁忙'),
             '初次连接检测到持续繁忙时提示稍后重试');
         hideOnboardingDialog();
         reset('network', 'network', 'network');
