@@ -2909,6 +2909,11 @@ function handleOfficialEndpointChange() {
     return saved;
 }
 
+const OFFICIAL_ROUTE_DELAY_MESSAGES = {
+    busy: '批改服务暂时繁忙，请稍后重试。',
+    timeout: '批改线路响应超时，请稍后重试。',
+};
+
 function bindOfficialRouteTest(panel) {
     const select = panel.querySelector('#official-endpoint');
     const test = panel.querySelector('#official-route-test');
@@ -2922,30 +2927,35 @@ function bindOfficialRouteTest(panel) {
         testedLine = undefined;
         use.hidden = true;
         status.textContent = '';
-        test.disabled = false;
+        test.textContent = '测试线路';
     };
     select.addEventListener('change', clear);
     panel.querySelector('#ai-provider').addEventListener('change', clear);
     keyInput.addEventListener('input', clear);
     test.onclick = async () => {
+        if (controller) {
+            clear();
+            status.textContent = '已取消线路测试。';
+            return;
+        }
         clear();
         const key = markerManagedAccount()?.apiKey || keyInput.value.trim();
         if (!key) { status.textContent = '请先连接五加一账号或填写 API 密钥。'; return; }
         const pending = new AbortController();
         controller = pending;
-        test.disabled = true;
+        test.textContent = '取消测试';
         status.textContent = '正在测试所选线路…';
         const choice = select.value;
         let result;
         try {
             result = await verifyOfficialApiKey(key, {
                 line: choice, signal: pending.signal,
-                onRetry: () => { status.textContent = '连接暂时中断，正在重试…'; },
-                onFallback: () => { status.textContent = '所选线路未连通，正在测试备用线路…'; },
+                onRetry: () => { status.textContent = '正在重试当前线路…'; },
+                onFallback: () => { status.textContent = '正在测试另一条线路…'; },
             });
         } catch (_) { result = { success: false, reason: 'network' }; }
         if (controller !== pending) return;
-        test.disabled = false;
+        test.textContent = '测试线路';
         controller = null;
         if ((markerManagedAccount()?.apiKey || keyInput.value.trim()) !== key) {
             status.textContent = '连接信息已变化，请重新测试。';
@@ -2955,7 +2965,7 @@ function bindOfficialRouteTest(panel) {
             status.textContent = result.reason === 'invalid' ? '连接未通过，请核对账号或 API 密钥。'
                 : result.reason === 'balance' ? '批改账户余额不足，请充值后再测试。'
                     : result.reason === 'service' ? '线路可达，但批改请求未通过。请核对账户余额或模型权限。'
-                    : '暂时无法连接批改服务，请检查网络或尝试其他线路。';
+                    : OFFICIAL_ROUTE_DELAY_MESSAGES[result.reason] || '暂时无法连接批改服务，请检查网络或尝试其他线路。';
             return;
         }
         rememberVerifiedOfficialRoute(result);
@@ -4166,7 +4176,8 @@ function showOnboardingDialog(forceShow, mode) {
                 : result?.reason === 'balance' ? '5plus1API 批改账户余额不足。'
                     : result?.reason === 'service' ? '批改请求未通过。请核对账户余额或模型权限。'
                     : result?.reason === 'invalid' ? '当前账号连接无法使用，请重新连接账号。'
-                        : result ? '暂时无法连接批改线路，请检查网络后重试。' : '正在测试批改线路…');
+                        : result ? OFFICIAL_ROUTE_DELAY_MESSAGES[result.reason] || '暂时无法连接批改线路，请检查网络后重试。'
+                            : '正在测试批改线路…');
             return `<div class="ai-onboarding-result" role="status">
                 ${confirmed ? `<div class="ai-onboarding-check" aria-hidden="true">✓${pieces}</div>` : ''}
                 ${confirmed ? '<strong>批改服务已就绪</strong>' : ''}
@@ -4254,16 +4265,18 @@ function showOnboardingDialog(forceShow, mode) {
         _onboardingApiCheck = controller;
         accountCheck = { accountId: account.accountId, apiKey: account.apiKey };
         render();
+        const showProgress = message => {
+            if (controller === _onboardingApiCheck && overlay.isConnected) {
+                overlay.querySelector('#ob-status').textContent = message;
+            }
+        };
         let result;
         try {
             result = await verifyOfficialApiKey(account.apiKey, {
                 line: getOfficialApiLine(ProviderManager.getProvider('5plus1官方')),
                 signal: controller.signal,
-                onFallback: () => {
-                    if (controller === _onboardingApiCheck && overlay.isConnected) {
-                        overlay.querySelector('#ob-status').textContent = '正在测试备用线路…';
-                    }
-                },
+                onRetry: () => showProgress('正在重试当前线路…'),
+                onFallback: () => showProgress('正在测试另一条线路…'),
             });
         } catch (_) { result = { success: false, reason: 'network' }; }
         if (controller !== _onboardingApiCheck || !overlay.isConnected) return;
@@ -4491,7 +4504,8 @@ function showOnboardingDialog(forceShow, mode) {
                 const result = await verifyOfficialApiKey(key, {
                     line: getOfficialApiLine(ProviderManager.getProvider('5plus1官方')),
                     signal: controller.signal,
-                    onFallback: () => showStatus('所选端点暂时无法连接，正在验证备用端点…', 'progress'),
+                    onRetry: () => showStatus('正在重试当前线路…', 'progress'),
+                    onFallback: () => showStatus('正在测试另一条线路…', 'progress'),
                 });
                 if (controller !== _onboardingApiCheck) return;
                 _onboardingApiCheck = null;
@@ -4514,7 +4528,8 @@ function showOnboardingDialog(forceShow, mode) {
                 } else if (result.reason === 'service') {
                     showStatus('已连接服务，但验证未完成。请检查账户余额和模型权限后重试。', 'error');
                 } else {
-                    showStatus('暂时无法连接 5plus1API。请检查网络后重试，或稍后在设置中选择端点。', 'error');
+                    showStatus(OFFICIAL_ROUTE_DELAY_MESSAGES[result.reason]
+                        || '暂时无法连接 5plus1API。请检查网络后重试，或稍后在设置中选择端点。', 'error');
                 }
             };
         } else if (s.nameModeStep) {
