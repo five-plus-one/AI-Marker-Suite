@@ -73,6 +73,32 @@ function setup(responses, cfg) {
     };
 }
 
+test('线路测试接受 20 秒后返回的正常响应，并在 30 秒后结束挂起的请求', async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    let request, aborts = 0;
+    const context = vm.createContext({
+        SCRIPT_CONFIG: { DEFAULT_ENDPOINT: config.endpoint, DEFAULT_MODEL: config.model },
+        setTimeout, clearTimeout,
+        GM_xmlhttpRequest(options) {
+            request = options;
+            return { abort() { aborts++; options.onabort(); } };
+        },
+    });
+    vm.runInContext(source, context);
+
+    const slow = context.checkOfficialApiConnection(config.endpoint, config.apiKey, undefined, 30_000);
+    assert.equal(request.timeout, 30_000);
+    t.mock.timers.tick(20_000);
+    request.onload({ status: 200, responseText: '{"choices":[{"message":{"content":"收到"}}]}' });
+    assert.equal(await slow, 'connected');
+    assert.equal(aborts, 0);
+
+    const stalled = context.checkOfficialApiConnection(config.endpoint, config.apiKey, undefined, 30_000);
+    t.mock.timers.tick(30_000);
+    assert.equal(await stalled, 'timeout');
+    assert.equal(aborts, 1);
+});
+
 test('请求失败保留 HTTP 状态、供应商和模型，过滤上游敏感信息', async () => {
     for (const [status, reason] of [[404, '接口不存在或模型未找到'], [502, '网关错误'], [503, '网关错误'],
         [504, '网关错误'], [500, '服务端错误'], [401, '连接已失效'], [403, '服务拒绝访问'], [429, '请求过于频繁']]) {
