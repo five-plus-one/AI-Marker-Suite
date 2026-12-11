@@ -318,7 +318,10 @@ function getOfficialApiFallback(line, routes) {
     return routes.endpoints.find(entry => entry.id === fallbackId && entry.id !== line.id);
 }
 
-function checkOfficialApiConnection(endpoint, apiKey, signal) {
+const OFFICIAL_ROUTE_TEST_TIMEOUTS_MS = [15_000, 30_000, 60_000, 120_000, 240_000];
+const OFFICIAL_ROUTE_TEST_RETRY_DELAY_MS = 1_000;
+
+function checkOfficialApiConnection(endpoint, apiKey, signal, timeoutMs) {
     return new Promise(resolve => {
         if (signal?.aborted) { resolve('cancelled'); return; }
         let request, settled = false;
@@ -334,11 +337,11 @@ function checkOfficialApiConnection(endpoint, apiKey, signal) {
             request?.abort();
         };
         const cancel = () => stop('cancelled');
-        const timer = setTimeout(() => stop('network'), 15000);
+        const timer = setTimeout(() => stop('timeout'), timeoutMs);
         signal?.addEventListener('abort', cancel, { once: true });
         try {
             request = GM_xmlhttpRequest({
-                method: 'POST', url: endpoint, anonymous: true, redirect: 'error',
+                method: 'POST', url: endpoint, anonymous: true, redirect: 'error', timeout: timeoutMs,
                 headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}` },
                 data: JSON.stringify({ model: SCRIPT_CONFIG.DEFAULT_MODEL, messages: [{ role: 'user', content: '回复：收到' }], max_tokens: 5 }),
                 onload(response) {
@@ -350,11 +353,13 @@ function checkOfficialApiConnection(endpoint, apiKey, signal) {
                     if (status >= 200 && status < 300) finish(data?.choices?.[0]?.message && !data.error ? 'connected' : 'network');
                     else if (isBillingLimitError(status, errorCode)) finish('balance');
                     else if (status === 401 || (status === 403 && data?.error)) finish('invalid');
-                    else if (!status || status === 403 || status === 408 || status >= 500) finish('network');
+                    else if (status === 408 || status === 504) finish('timeout');
+                    else if (status === 429 || (status >= 500 && status < 600)) finish('busy');
+                    else if (!status || status === 403) finish('network');
                     else finish('service');
                 },
                 onerror: () => finish('network'),
-                ontimeout: () => finish('network'),
+                ontimeout: () => finish('timeout'),
                 onabort: () => finish(signal?.aborted ? 'cancelled' : 'network'),
             });
         } catch (_) { finish('network'); }
@@ -366,21 +371,44 @@ async function verifyOfficialApiKey(apiKey, { endpoint, line, signal, onRetry, o
     const selection = line || getOfficialApiLine({ endpoint }) || 'default';
     const routes = officialApiRoutes;
     const preferred = resolveOfficialApiLine(selection, routes);
-    const verify = async target => {
-        const reason = await checkOfficialApiConnection(target.endpoint, apiKey, signal);
+    const verify = async (target, timeoutMs) => {
+        const reason = await checkOfficialApiConnection(target.endpoint, apiKey, signal, timeoutMs);
         return reason === 'connected' ? { success: true, endpoint: target.endpoint, line: target.id,
             selection: routes.endpoints.some(entry => entry.id === selection) ? selection : 'default',
             preferred: preferred.id, revision: routes.revision } : { success: false, reason };
     };
-    let first = await verify(preferred);
-    if (first.reason === 'network' && onRetry && !signal?.aborted) {
-        onRetry();
-        first = await verify(preferred);
-    }
+    const transientReasons = ['busy', 'timeout', 'network'];
+    const failures = new Set();
     const fallback = getOfficialApiFallback(preferred, routes);
-    if (first.reason !== 'network' || !fallback || signal?.aborted) return first;
-    onFallback?.();
-    return verify(fallback);
+    let target = preferred;
+    let consecutiveNetworkErrors = 0;
+    for (const [attempt, timeoutMs] of OFFICIAL_ROUTE_TEST_TIMEOUTS_MS.entries()) {
+        const result = await verify(target, timeoutMs);
+        if (!transientReasons.includes(result.reason)) return result;
+        failures.add(result.reason);
+        if (result.reason === 'network' && target === fallback) break;
+        if (attempt === OFFICIAL_ROUTE_TEST_TIMEOUTS_MS.length - 1) break;
+        consecutiveNetworkErrors = result.reason === 'network' ? consecutiveNetworkErrors + 1 : 0;
+        if (fallback && target === preferred && consecutiveNetworkErrors >= 2) {
+            target = fallback;
+            onFallback?.();
+            continue;
+        }
+        onRetry?.();
+        try {
+            await abortableGradingDelay(OFFICIAL_ROUTE_TEST_RETRY_DELAY_MS * 2 ** attempt, signal);
+        } catch (_) {
+            return { success: false, reason: 'cancelled' };
+        }
+    }
+    if (signal?.aborted) return { success: false, reason: 'cancelled' };
+    if (fallback && target === preferred) {
+        onFallback?.();
+        const result = await verify(fallback, OFFICIAL_ROUTE_TEST_TIMEOUTS_MS[1]);
+        if (!transientReasons.includes(result.reason)) return result;
+        failures.add(result.reason);
+    }
+    return { success: false, reason: transientReasons.find(reason => failures.has(reason)) };
 }
 
 function rememberVerifiedOfficialRoute(result) {
