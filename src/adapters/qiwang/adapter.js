@@ -275,7 +275,7 @@ const QiwangAdapter = {
     id: 'qiwang',
     host: 'yunyuejuan.zhengrui-edu.com',
     answerHost: 'qw-xinkao.oss-cn-hangzhou.aliyuncs.com',
-    urlPatterns: ['https://yunyuejuan.zhengrui-edu.com/MarkingOss/NormalReadOssPaper*'],
+    urlPatterns: ['*://yunyuejuan.zhengrui-edu.com/MarkingOss/NormalReadOssPaper*'],
     taskPrefix: ''
 };
 
@@ -285,7 +285,7 @@ const XinkaoCloudAdapter = {
     id: 'xinkao-cloud',
     host: 'exam.xinkaoyun.com',
     answerHost: 'osspic.xinkaoyun.com',
-    urlPatterns: ['https://exam.xinkaoyun.com/MarkingOss/NormalReadOssPaper*'],
+    urlPatterns: ['*://exam.xinkaoyun.com/MarkingOss/NormalReadOssPaper*'],
     taskPrefix: 'xinkao-cloud:',
     prefillUnboundScoreInputs: true,
     requiresAdditiveScores: true,

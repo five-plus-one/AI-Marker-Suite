@@ -1,0 +1,111 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>文通云合成阅卷页</title>
+<main class="mark">
+  <div class="studentList" hidden></div>
+  <div class="question-cotnent"><div class="question-item"><img alt="合成答卷"></div></div>
+  <section class="score-board"><div class="wrap"></div></section>
+</main>
+<script>
+  const root = document.querySelector('.mark');
+  const board = root.querySelector('.score-board');
+  const image = root.querySelector('img');
+  const query = Object.fromEntries(new URLSearchParams(location.hash.split('?')[1]));
+  const task = {examPaperId: query.examPaperId, sheetDetailId: query.sheetDetailId, questionNum: query.questionNum};
+  const byClass = query.isClass === '1';
+  const maximum = byClass ? 16 : 4;
+  const list = root.querySelector('.studentList');
+  const students = ['A', 'B'].map(id => ({id: 'student-' + id, score: null}));
+  const rows = students.map((student, i) => {
+    const row = list.appendChild(document.createElement('div'));
+    row.innerHTML = `<span class="index">${i + 1}</span><span class="grade">- 分</span>`;
+    return row;
+  });
+  list.hidden = !byClass;
+  const roster = {$el: list, $refs: {studentItem: rows}, studentList: students, studentQues: task.questionNum, classQues: null};
+  const parent = {
+    $el: root, $refs: {}, scoreType: 1, workloadData: {readCount: 0},
+    queryData: query,
+    questionCommonData: {...task, markType: 2, score: maximum, questionNumList: [task.questionNum], sheetDetailIdList: [task.sheetDetailId]},
+  };
+  if (byClass) parent.$refs.studentList = roster;
+  const panel = {$el: board, $parent: parent, gradeList: Array.from({length: maximum + 1}, (_, i) => i), getBoolean: () => false};
+  root.__vue__ = parent;
+  board.__vue__ = parent.$refs.scoreBoard = panel;
+  const submitted = [];
+  const scenario = new URLSearchParams(location.search);
+
+  function openPaper(id) {
+    const questionUrl = 'https://static.wtjy.com/fixture/answer.png?x-oss-process=image/crop,w_981,h_242';
+    const paper = {...task, id: byClass ? null : id, scanRecordId: 'scan-' + id, studentId: 'student-' + id,
+      type: 1, questionUrl, studentScore: null};
+    roster.subStuIndex = id === 'A' ? 0 : 1;
+    rows.forEach((row, i) => row.className = i === roster.subStuIndex ? 'list-item-active' : 'list-item');
+    parent.studentId = paper.studentId;
+    parent.scanRecordId = paper.scanRecordId;
+    parent.questionQetailsData = [paper];
+    image.src = questionUrl;
+  }
+
+  for (const score of panel.gradeList) {
+    const button = document.createElement('button');
+    button.className = 'item';
+    button.textContent = `${score} 分`;
+    button.addEventListener('click', () => {
+      const {scanRecordId, studentId} = parent.questionQetailsData[0];
+      const index = roster.subStuIndex;
+      const id = studentId.replace('student-', '');
+      submitted.push({id, score});
+      parent.scoreBoard = [{...task, scanRecordId, studentId, score: scenario.has('wrongReceipt') ? 1 : score, again: 0}];
+      parent.workloadData.readCount++;
+      if (byClass && !scenario.has('unconfirmed')) {
+        students[index].score = score;
+        rows[index].querySelector('.grade').textContent = `${score} 分`;
+      }
+      openPaper('B');
+    });
+    board.querySelector('.wrap').append(button);
+  }
+
+  window.wentongyunState = () => ({paper: parent.questionQetailsData[0].studentId.replace('student-', ''), submitted});
+  window.wentongyunSelect = openPaper;
+  window.wentongyunChangeClass = () => roster.classQues = '2';
+  window.wentongyunSelectWhileLoading = () => roster.subStuIndex = 1;
+  openPaper('A');
+</script>
+<div id="result"></div>
+<script src="/dist/ai_marker.user.js"></script>
+<script>
+  (async () => {
+    const runId = new URLSearchParams(location.search).get('run');
+    const checks = [];
+    const check = (condition, label) => {
+      if (!condition) throw new Error(label);
+      checks.push(label);
+    };
+    const finish = result => {
+      document.querySelector('#result').textContent = btoa(unescape(encodeURIComponent(JSON.stringify({
+        runId, width: innerWidth, checks, ...result,
+      }))));
+    };
+    try {
+      const answer = document.querySelector('.question-item img');
+      await answer.decode();
+      const adapter = window.__AI_MARKER_ADAPTER__;
+      const unit = adapter?.getScoreInputs()[0];
+      const paperId = adapter?.getPaperIdentity();
+      check(unit?.maxScore === 16 && unit.roundStep === 1 && unit.label === '18' && paperId,
+        '识别文通云班级阅卷第 18 题和原站整数档位');
+      const [url] = await adapter.gatherAnswerImages();
+      check(url === answer.src, '读取原站当前裁剪图');
+      check(adapter.fillScores([0]) && !window.wentongyunState().submitted.length, '暂存零分后等待确认');
+      check(await adapter.submitGrade(), '原生点击后以班级名单回读确认零分');
+      const state = window.wentongyunState();
+      check(state.submitted.length === 1 && state.submitted[0].id === 'A' && state.submitted[0].score === 0
+        && state.paper === 'B' && await adapter.waitForNextPaper(url, { paperId }), '识别下一份答卷且只提交一次');
+      finish({ passed: true });
+    } catch (error) {
+      finish({ passed: false, error: error.message });
+    }
+  })();
+</script>

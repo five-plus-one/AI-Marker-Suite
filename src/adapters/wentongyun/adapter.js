@@ -1,7 +1,7 @@
-// 文通云：单题、单份、一键给分。分数按钮直接提交，因此填分阶段只暂存。
+// 文通云一键给分会立即提交，批改助手在确认提交前只暂存分数。
 const WentongyunAdapter = {
     name: '文通云', id: 'wentongyun', iconUrl: '',
-    urlPatterns: ['https://www.wtjy.com/*', 'https://wtjy.com/*'],
+    urlPatterns: ['*://www.wtjy.com/*', '*://wtjy.com/*'],
     _application() {
         return ['www.wtjy.com', 'wtjy.com'].includes(window.location.hostname)
             && /^https:\/\//.test(window.location.href)
@@ -24,14 +24,18 @@ const WentongyunAdapter = {
     },
     getTaskIdentifier() {
         const q = this._query();
-        return `wentongyun_${window.location.hostname}_${JSON.stringify([
-            q.get('examPaperId'), q.get('sheetDetailId'), q.get('questionNum'), q.get('type'), q.get('isClass')])}`;
+        const parts = [q.get('examPaperId'), q.get('sheetDetailId'), q.get('questionNum'), q.get('type'), q.get('isClass')];
+        if (q.get('isClass') === '1') {
+            const parent = document.querySelector('.mark')?.__vue__;
+            parts.push(parent?.$refs?.studentList?.classQues ?? null);
+        }
+        return `wentongyun_${window.location.hostname}_${JSON.stringify(parts)}`;
     },
     _id(value) { return (typeof value === 'string' || typeof value === 'number') && String(value).trim() !== ''; },
     _url(value) {
         try {
             const url = new URL(value, window.location.href);
-            if (url.protocol !== 'https:' || url.hostname !== 'static.wtjy.com') return null;
+            if (url.origin !== 'https://static.wtjy.com' || url.username || url.password) return null;
             return url;
         } catch (_) { return null; }
     },
@@ -39,8 +43,24 @@ const WentongyunAdapter = {
         const url = this._url(value);
         if (!url) return null;
         // 只移除原生追加的无名时间戳；保留 OSS 裁剪、旋转及其他全部参数。
-        for (const [key, val] of url.searchParams) if (/^\d{13}$/.test(key) && val === '') url.searchParams.delete(key);
+        for (const [key, val] of [...url.searchParams]) if (/^\d{13}$/.test(key) && val === '') url.searchParams.delete(key);
         return url.href;
+    },
+    _classPaper(parent, root, item, query) {
+        const list = parent.$refs?.studentList, element = list?.$el;
+        const index = list?.subStuIndex, student = list?.studentList?.[index];
+        const row = list?.$refs?.studentItem?.[index];
+        if (!element?.matches('.studentList') || !root.contains(element) || list.loading
+            || !Number.isInteger(index) || !student || !this._id(student.id) || student.score !== null
+            || (list.classQues != null && !['string', 'number'].includes(typeof list.classQues))
+            || (student.abnormalType && student.state !== 1) || !row || !element.contains(row)
+            || !row.matches('.list-item-active') || row.classList.contains('list-item-notAllow')
+            || element.querySelectorAll('.list-item-active').length !== 1
+            || row.querySelector('.index')?.textContent.trim() !== String(index + 1)
+            || row.querySelector('.grade')?.textContent.replace(/\s+/g, '') !== '-分'
+            || String(list.studentQues) !== query.get('questionNum')
+            || String(student.id) !== String(item.studentId) || String(parent.studentId) !== String(item.studentId)) return null;
+        return { list, student, row, index, classFilter: list.classQues };
     },
     _state() {
         if (!this.shouldInitialize() || this._blocked()) return null;
@@ -49,6 +69,8 @@ const WentongyunAdapter = {
         if (roots.length !== 1 || boards.length !== 1) return null;
         const root = roots[0], board = boards[0], vm = board.__vue__, parent = vm?.$parent;
         const common = parent?.questionCommonData, entries = parent?.questionQetailsData, q = this._query();
+        const byClass = q.get('type') === '5' && q.get('isClass') === '1';
+        const byQueue = q.get('type') === '1' && q.get('isClass') === '0';
         if (!parent || root.__vue__ !== parent || parent.$el !== root || vm.$el !== board
             || parent.$refs?.scoreBoard !== vm || !common || !Array.isArray(entries) || entries.length !== 1
             || parent.scoreType !== 1 || parent.loading || vm.loading || parent.submiting || vm.submiting
@@ -56,7 +78,7 @@ const WentongyunAdapter = {
             || parent.showSetting || parent.remarkScore != null || parent.isRemarks?.length
             || common.markType !== 2 || common.isOption || common.pointList?.length || common.isRemark
             || common.questionNumList?.length !== 1 || common.sheetDetailIdList?.length !== 1
-            || q.get('type') !== '1' || q.get('again') !== '0' || q.get('isClass') !== '0'
+            || (!byQueue && !byClass) || q.get('again') !== '0'
             || q.get('reviewBoolean') || q.get('arbitration') || q.get('reappraisal')
             || parent.queryData?.reviewBoolean || parent.queryData?.arbitration || parent.queryData?.reappraisal) return null;
         for (const key of ['type', 'again', 'isClass']) {
@@ -69,16 +91,21 @@ const WentongyunAdapter = {
             if (q.getAll(key).length !== 1 || !this._id(q.get(key)) || String(common[key]) !== q.get(key)
                 || String(item[key]) !== q.get(key) || String(parent.queryData?.[key]) !== q.get(key)) return null;
         }
-        if (!this._id(item.id) || !this._id(item.scanRecordId) || !this._id(item.studentId)
+        if ((!byClass && !this._id(item.id)) || !this._id(item.scanRecordId) || !this._id(item.studentId)
             || String(parent.scanRecordId) !== String(item.scanRecordId)
             || item.type !== 1 || item.studentScore != null || item.changeScore != null
             || item.isRemark || item.hasThird || item.hasArbitration || item.ifRepeat
             || item.abnormalState === 0 || item.switchStatus === 1
             || !this._imageIdentity(item.questionUrl) || typeof vm.getBoolean !== 'function' || vm.getBoolean()) return null;
-        return { root, board, vm, parent, common, item, count, task: this.getTaskIdentifier(),
-            paperKey: JSON.stringify([this.getTaskIdentifier(), item.id, item.scanRecordId, item.studentId]),
-            identity: JSON.stringify([this.getTaskIdentifier(), item.id, item.scanRecordId, item.studentId,
-                this._imageIdentity(item.questionUrl)]) };
+        if (byClass && (q.getAll('finshed').length !== 1 || q.get('finshed') !== 'false'
+            || parent.queryData.finshed !== 'false' || q.getAll('score').length !== 1
+            || Number(q.get('score')) !== common.score)) return null;
+        const roster = byClass ? this._classPaper(parent, root, item, q) : null;
+        if (byClass && !roster) return null;
+        const task = this.getTaskIdentifier();
+        const paper = [task, item.id ?? null, item.scanRecordId, item.studentId];
+        return { root, board, vm, parent, common, item, count, task, roster,
+            paperKey: JSON.stringify(paper), identity: JSON.stringify([...paper, this._imageIdentity(item.questionUrl)]) };
     },
     _images(state) {
         if (!state) return [];
@@ -96,10 +123,12 @@ const WentongyunAdapter = {
         if (typeof max !== 'number' || !Number.isFinite(max) || max <= 0 || !Array.isArray(values)
             || values.length < 2 || buttons.length !== values.length
             || values.some((value, i) => typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > max
-                || (i > 0 && value <= values[i - 1]) || buttons[i].classList.contains('ban')
+                || (i > 0 && value <= values[i - 1]) || buttons[i].matches('.ban, [disabled], [aria-disabled="true"]')
                 || buttons[i].textContent.trim().replace(/\s+/g, '') !== `${value}分`)
             || values[0] !== 0 || values[values.length - 1] !== max) return null;
-        return { element: state.board, label: String(state.item.questionNum), index: 0, maxScore: max,
+        const step = values[1] - values[0];
+        const roundStep = values.every((value, i) => Math.abs(value / step - i) < 1e-7) ? step : null;
+        return { element: state.board, label: String(state.item.questionNum), index: 0, maxScore: max, roundStep,
             buttons, options: [...values], signature: JSON.stringify([max, values]) };
     },
     getPaperIdentity() {
@@ -117,9 +146,13 @@ const WentongyunAdapter = {
     },
     _current(pending) {
         const state = this._state(), unit = this._unit(state);
+        const roster = pending.state.roster;
         return state && unit && state.identity === pending.state.identity && state.parent === pending.state.parent
             && state.count === pending.state.count
             && state.vm === pending.state.vm && state.item === pending.state.item
+            && (!roster || (state.roster?.list === roster.list && state.roster.student === roster.student
+                && state.roster.row === roster.row && state.roster.index === roster.index
+                && state.roster.classFilter === roster.classFilter))
             && unit.signature === pending.unit.signature && unit.element === pending.unit.element
             && typeof pending.score === 'number' && unit.options.includes(pending.score) ? { state, unit } : null;
     },
@@ -142,9 +175,8 @@ const WentongyunAdapter = {
             if (guard) await guard.verify();
             const current = this._current(pending);
             if ((guard && !guard.isCurrent()) || !current) return false;
-            const { parent, item } = current.state;
-            const count = parent.workloadData?.readCount;
-            if (!Number.isInteger(count) || count < 0) return false;
+            const { parent, item, roster, count } = current.state;
+            const previousScoreBoard = parent.scoreBoard;
             const button = current.unit.buttons[current.unit.options.indexOf(pending.score)];
             this._submittedPaper = pending.state.identity;
             button.click();
@@ -152,13 +184,14 @@ const WentongyunAdapter = {
             for (let poll = 0; poll < 120; poll++) {
                 if (guard?.signal?.aborted || this.getTaskIdentifier() !== pending.state.task || this._blocked()) return false;
                 const sent = parent.scoreBoard;
-                if (!Array.isArray(sent) || sent.length !== 1 || sent[0].score !== pending.score
+                if (sent === previousScoreBoard || !Array.isArray(sent) || sent.length !== 1 || sent[0].score !== pending.score
                     || String(sent[0].scanRecordId) !== String(item.scanRecordId)
                     || String(sent[0].studentId) !== String(item.studentId)
                     || String(sent[0].examPaperId) !== String(item.examPaperId)
                     || String(sent[0].sheetDetailId) !== String(item.sheetDetailId)
                     || String(sent[0].questionNum) !== String(item.questionNum) || sent[0].again !== 0) return false;
-                if (parent.workloadData?.readCount === count + 1) return true;
+                // 原站仅在成功回调中写回班级名单，然后才由名单切换答卷。
+                if (roster ? roster.student.score === pending.score : parent.workloadData?.readCount === count + 1) return true;
                 await new Promise(resolve => setTimeout(resolve, 100));
             }
             if (typeof showToast === 'function') showToast('未确认提交结果，请在文通云检查后继续');
