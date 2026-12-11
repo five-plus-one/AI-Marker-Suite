@@ -201,6 +201,9 @@ function loadOne(sb, dir, opts = {}) {
     if (dir === 'dongni' || dir === 'jzsmartedu') {
         runFile(sb, 'src/adapters/dongni/read-paper.js', opts.mutations, errors);
     }
+    if (dir === 'dongni') {
+        runFile(sb, 'src/adapters/dongni/multi-paper.js', opts.mutations, errors);
+    }
     if (dir === 'guangda-2') {
         runFile(sb, 'src/adapters/guangda/selectors.js', opts.mutations, errors);
     }
@@ -225,6 +228,24 @@ const ADAPTERS = [
       near: [{ label: '登录端口', form: { host: '120.55.199.134', port: '8088', path: '/home/index', protocol: 'http:' } },
              { label: '审核页面', form: { host: '120.55.199.134', port: '9090', path: '/home/MarkCheck', protocol: 'http:' } },
              { label: '其他站点', form: { host: '120.55.199.134.example.com', port: '9090', path: '/home/index', protocol: 'http:' } }] },
+    { dir: 'congyi', id: 'congyi', name: '从一教育',
+      own: { host: 'yue.cyeeedu.com', path: '/', hash: '#/review/read/101/1',
+          dom: { '.subject-mark #scoringBoard': 1, '.subject-mark .subjectmark_content_svg': 1 } },
+      near: [{ label: '从一教育近似域名', form: { host: 'yue.cyeeedu.com.example.com' } },
+             { label: '从一教育多人布局加载中', form: { hash: '#/review/read-multiple/101/1' } },
+             { label: '从一教育阅卷进度页', form: { hash: '#/minions/subject/101/review/progress' } },
+             { label: '从一教育阅卷结构加载中', form: { dom: {} } }] },
+    { dir: 'fuulea', id: 'fuulea', name: 'Fuulea 阅卷',
+      own: { host: 'ftbz.fuulea.com', path: '/mark', search: '?examId=101&subjectId=7&arbitration=false&enter=1&mode=0',
+        dom: { 'fl-mark': { getClientRects: () => [1], querySelectorAll: () => [] }, 'fl-mark-panel': 1, 'fl-mark-sketch': 1 } },
+      near: [{ label: 'Fuulea 其他子域', form: { host: 'school.fuulea.com' } },
+             { label: 'Fuulea 近似域名', form: { host: 'ftbz.fuulea.com.example.com' } },
+             { label: 'Fuulea 非 HTTPS 入口', form: { protocol: 'http:' } },
+             { label: 'Fuulea 批量或未知模式', form: { search: '?examId=101&subjectId=7&arbitration=false&enter=1&mode=1' } },
+             { label: 'Fuulea 仲裁入口', form: { search: '?examId=101&subjectId=7&arbitration=true&enter=1&mode=0' } },
+             { label: 'Fuulea 重复题卷参数', form: { search: '?examId=101&examId=102&subjectId=7&arbitration=false&enter=1&mode=0' } },
+             { label: 'Fuulea 相似非阅卷路径', form: { path: '/marking' } },
+             { label: 'Fuulea 阅卷 DOM 尚未就绪', form: { dom: {} } }] },
     { dir: 'wentongyun', id: 'wentongyun', name: '文通云',
       own: { host: 'www.wtjy.com', path: '/', hash: '#/mark/new-mark-question?examPaperId=exam&sheetDetailId=sheet&questionNum=20&type=1&again=0&isClass=0',
         dom: { '.mark .question-cotnent': 1, '.mark .score-board': 1 } },
@@ -454,6 +475,7 @@ const ADAPTERS = [
       own: { host: 'www.dongni100.com', path: '/v2/read-paper', search: '?examPaperId=exam&readBlockId=block&readPaperType=1' },
       near: [{ label: '裸域 dongni100.com 不算 www 精确匹配', form: { host: 'dongni100.com', path: '/v2/exam/p1' } },
              { label: '懂你题块列表不注册', form: { host: 'www.dongni100.com', path: '/v2/read-paper/question-block' } },
+             { label: '精准教学题块列表不注册', form: { host: 'nicezhuanye.dongni100.com', path: '/v2/read-paper/question-block' } },
              { label: '路径缺 /v2/exam/ 不注册', form: { host: 'www.dongni100.com', path: '/other/' } }] },
     { dir: 'huixue', id: 'huixue', name: '惠州市智慧教育平台',
       own: { host: 'hx-webscan.hzjy.edu.cn', path: '/web-reviewer/', hash: '#/generalReview' },

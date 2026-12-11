@@ -164,6 +164,14 @@ const PresetManager = {
                     cfg.retryPolicy = { maxRetries: 3, retryOnTimeout: true, retryOnEmpty: true };
                     changed = true;
                 }
+                const answerChecks = getAnswerChecks(cfg);
+                const activeAnswerCheck = Object.values(answerChecks).some(Boolean);
+                if (JSON.stringify(cfg.answerChecks) !== JSON.stringify(answerChecks) ||
+                    cfg.answerStatusCheck !== activeAnswerCheck) {
+                    cfg.answerChecks = answerChecks;
+                    cfg.answerStatusCheck = activeAnswerCheck;
+                    changed = true;
+                }
                 if (!cfg.answerReview || typeof cfg.answerReview !== 'object' || Array.isArray(cfg.answerReview)) {
                     cfg.answerReview = { enabled: false, maxPending: 5 };
                     changed = true;
@@ -379,20 +387,35 @@ const PresetManager = {
         }
         return window.location.pathname + window.location.hash;
     },
+    getGradingWorkflow(config = this.getCurrentConfig()) {
+        const workflow = config.workflowId ? WorkflowManager.getWorkflow(config.workflowId) : null;
+        if (!workflow?.model?.provider) return workflow;
+        const primary = getGradingModelChoice(workflow, config.quickModels, config.gradingMode, 'primary');
+        if (!workflow.dualEval?.enabled) return { ...workflow, model: primary.model };
+        const dualEval = { ...workflow.dualEval };
+        for (const role of ['secondary', 'arbitration']) {
+            const choice = getGradingModelChoice(workflow, config.quickModels, config.gradingMode, role);
+            if (choice) dualEval[role] = choice.model;
+        }
+        return { ...workflow, model: primary.model, dualEval };
+    },
     // 获取当前生效的 AI 调用配置（优先使用工作流，回退到直接配置）
     getActiveCallConfig() {
         const config = this.getCurrentConfig();
 
         // 优先使用工作流
         if (config.workflowId) {
-            const wfConfig = WorkflowManager.getWorkflowModelConfig(config.workflowId);
+            const workflow = this.getGradingWorkflow(config);
+            const wfConfig = WorkflowManager.getWorkflowModelConfig(config.workflowId, workflow);
             if (wfConfig) {
                 return {
                     ...config,
                     ...wfConfig
                 };
             }
-            throw new Error('当前工作流的模型不可用，请在设置中重新选择供应商和模型');
+            const selection = workflow?.model;
+            throw withGradingModel(Object.assign(new Error('当前工作流的模型不可用，请在设置中重新选择供应商和模型'),
+                { code: 'AI_MODEL_UNAVAILABLE' }), selection);
         }
 
         // 回退到直接配置（兼容旧版）
@@ -413,6 +436,7 @@ const PresetManager = {
         // 最后回退到当前活跃的供应商/模型
         return {
             ...config,
+            provider: ProviderManager.data.activeProvider,
             endpoint: ProviderManager.getCurrentEndpoint(),
             ...ProviderManager.getCredentialConfig(ProviderManager.data.activeProvider),
             model: ProviderManager.getCurrentModelId()

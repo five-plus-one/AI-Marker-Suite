@@ -23,6 +23,34 @@ function stableGuard() {
   }
   console.log('Stable infrastructure revision keeps release version ' + version);
 }
+function browserMode(ctx, fullBrowser) {
+  if (fullBrowser || /^refs\/tags\//.test(ctx.ref)) return 'full';
+  if (ctx.eventName === 'pull_request') return 'targeted';
+  if (['refs/heads/preview', 'refs/heads/stable'].includes(ctx.ref)) return 'full';
+  return 'targeted';
+}
+function changedPaths(ctx, commit, git = execFileSync) {
+  const pr = ctx.eventName === 'pull_request';
+  const base = pr ? ctx.event.pull_request?.base.sha : ctx.event.before;
+  const validBase = /^[a-f0-9]{40}$/.test(base || '') && !/^0+$/.test(base);
+  if (!validBase) return null;
+  // Compare a PR against its merge base, or use the actual old tip for multi-commit pushes.
+  const ranges = pr ? [base + '...' + commit, base + '..' + commit] : [base + '..' + commit];
+  for (const range of ranges) {
+    try {
+      return git('git', ['diff', '--no-renames', '--name-only', '-z', range],
+        {encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore']}).split('\0').filter(Boolean);
+    } catch (error) {
+      if (error.status !== 128) throw error;
+    }
+  }
+  return null;
+}
+function timed(name, operation) {
+  const started = performance.now();
+  try { return operation(); }
+  finally { console.log('CI stage ' + name + ': ' + ((performance.now() - started) / 1000).toFixed(1) + 's'); }
+}
 async function main() {
   const ctx = C.context();
   C.invariant(Number(process.versions.node.split('.')[0]) >= 22, 'Node 22 or newer is required');
@@ -33,10 +61,15 @@ async function main() {
   const commit = C.sha(pr ? pr.head.sha : ctx.sha);
   C.invariant(execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim() === commit, 'Checkout differs from source revision');
   if (!pr && !release && ctx.ref === 'refs/heads/stable') stableGuard();
-  C.npm(['ci']);
-  C.npm(['audit','--audit-level=low']);
-  C.run(process.execPath,['--test',C.path.join(__dirname,'policy.test.cjs'),C.path.join(__dirname,'compat.test.cjs')]);
-  C.npm(['test']);
+  const fullBrowser = release || process.argv.includes('--full-browser') || process.env.CI_FULL_BROWSER === 'true';
+  const targeted = browserMode(ctx, fullBrowser) === 'targeted';
+  const files = targeted && changedPaths(ctx, commit);
+  if (targeted && files === null) console.log('Change range unavailable; running core and representative browser fixtures');
+  timed('install', () => C.npm(['ci', '--prefer-offline', '--no-audit']));
+  timed('audit', () => C.npm(['audit','--audit-level=low']));
+  timed('CI policy tests', () => C.run(process.execPath,
+    ['--test',C.path.join(__dirname,'policy.test.cjs'),C.path.join(__dirname,'compat.test.cjs')]));
+  timed('unit tests', () => C.npm(['test']));
   const build = String(Date.now());
   const channel = target.startsWith('pr-') ? 'prtest' : target;
   const args = ['run','build','--','--channel=' + channel,'--build=' + build];
@@ -46,11 +79,13 @@ async function main() {
     const version = C.fs.readFileSync('src/core/config.js','utf8').match(/VERSION\s*:\s*['"]([^'"]+)['"]/)[1];
     C.invariant(ctx.ref === 'refs/tags/v' + version, 'Tag differs from source version');
   }
-  C.npm(args);
+  timed('build', () => C.npm(args));
   const installationURL = target.startsWith('pr-')
     ? require('./install.cjs').configure(Number(pr.number ?? ctx.event.number)) : undefined;
-  C.npm(['run','verify:bundle']);
-  C.run(process.execPath,[C.path.join(__dirname,'browser.cjs')]);
+  timed('bundle verification', () => C.npm(['run','verify:bundle']));
+  const browserArgs = targeted ? ['--changed-paths'] : [];
+  const browserInput = targeted ? {input: JSON.stringify(files), stdio: ['pipe', 'inherit', 'inherit']} : {};
+  timed('browser verification', () => C.run(process.execPath,[C.path.join(__dirname,'browser.cjs'), ...browserArgs], browserInput));
   const manifest = C.json('dist/manifest.json');
   if (release) C.invariant(ctx.ref === 'refs/tags/v' + manifest.version, 'Tag differs from built version');
   const stage = C.path.join(C.OUTPUT,'payload');
@@ -67,4 +102,4 @@ async function main() {
   console.log('Verified delivery for ' + target + ' at ' + commit);
 }
 if (require.main === module) C.cli(main);
-module.exports = {infrastructureChange,stableGuard};
+module.exports = {infrastructureChange,stableGuard,browserMode,changedPaths};

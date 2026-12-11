@@ -290,3 +290,4 @@ if (XbztAdapter.shouldInitialize()) {
     if (xbztPage.XMLHttpRequest) XbztAdapter.observeWorkbench(xbztPage);
     window.__AI_MARKER_ADAPTER__ = XbztAdapter;
 }
+

@@ -132,6 +132,30 @@ function ensureModalStyles() {
             --fp-muted: var(--ob-muted); --fp-primary: var(--ob-accent);
             max-width: 440px; background: var(--ob-surface); border-color: var(--ob-line); color: var(--ob-ink);
         }
+        #ai-onboarding .ai-onboarding-workflow {
+            color-scheme: light only;
+            --ob-ink: #182539; --ob-muted: #506077; --ob-line: #dce3ed; --ob-accent: #215ca2;
+            color: var(--ob-ink); background: #fff;
+        }
+        .ai-onboarding-workflow .ai-modal-header { font-size: 20px; color: var(--ob-ink); }
+        .ai-onboarding-workflow .ai-modal-footer button { min-height: 44px; }
+        .ob-workflow-options { display: grid; gap: 10px; }
+        .ob-workflow-option {
+            display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 10px;
+            min-height: 44px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--ob-line);
+            background: #fff; color: var(--ob-muted); cursor: pointer;
+        }
+        .ob-workflow-option:has(input:checked) { border-color: var(--ob-accent); background: #eef5fd; }
+        .ob-workflow-option:has(input:focus-visible) { outline: 2px solid var(--ob-accent); outline-offset: 2px; }
+        .ob-workflow-option input { margin: 5px 0 0; accent-color: var(--ob-accent); }
+        .ob-workflow-option input:focus-visible { outline: none; }
+        .ob-workflow-content { display: grid; gap: 4px; font-size: 13px; overflow-wrap: anywhere; }
+        .ob-workflow-content strong { font-size: 15px; color: var(--ob-ink); }
+        .ob-workflow-content > span { text-wrap: pretty; }
+        .ob-workflow-recommendation {
+            display: inline-block; padding: 0 6px; border-radius: 5px; background: #dceafb;
+            color: #244a77; font-size: 11px; font-weight: 600; vertical-align: 1px;
+        }
         .ai-onboarding-account .ai-modal-header { font-size: 20px; color: var(--ob-ink); }
         .ai-onboarding-account .ai-modal-body { color: var(--ob-muted); }
         .ai-onboarding-account .ai-modal-footer { align-items: center; flex-wrap: wrap; }

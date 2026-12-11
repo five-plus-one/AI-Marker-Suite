@@ -9,6 +9,37 @@ function saveQuestionOnboardingPreference(disabled) {
 
 let settingsViewportCleanup, settingsActionToolbar;
 
+const ANSWER_CHECK_SETTING_IDS = {
+    blankPositive: 'answer-check-blank-positive',
+    unreadable: 'answer-check-unreadable',
+    conflict: 'answer-check-conflict'
+};
+
+function readAnswerCheckSettings(root) {
+    return Object.fromEntries(Object.entries(ANSWER_CHECK_SETTING_IDS).map(([rule, id]) =>
+        [rule, root.querySelector('#' + id)?.checked === true]));
+}
+
+function refreshAnswerCheckOptions(root) {
+    const anyAnswerChecks = Object.values(readAnswerCheckSettings(root)).some(Boolean);
+    const legacy = root.querySelector('#answer-status-check');
+    if (legacy) legacy.checked = anyAnswerChecks;
+    const pacing = root.querySelector('#human-pacing-enabled')?.checked === true;
+    for (const [target, visible] of [
+        ['answer-status-options', anyAnswerChecks],
+        ['scoped-question-options', root.querySelector('#scoped-question-evidence')?.checked],
+        ['answer-review-options', root.querySelector('#answer-review-enabled')?.checked],
+        ['human-pacing-delay-options', pacing],
+        ['human-pacing-rest-area', pacing],
+        ['human-pacing-rest-options', pacing && root.querySelector('#human-pacing-rest-enabled')?.checked]
+    ]) {
+        const options = root.querySelector('#' + target);
+        if (!options) continue;
+        options.hidden = !visible;
+        options.querySelectorAll('input, select, textarea').forEach(field => { field.disabled = !visible; });
+    }
+}
+
 // ========== 创建配置面板（侧边栏） ==========
 function createSettingsPanel(options) {
     if (document.getElementById('ai-grading-settings')) return;
@@ -21,7 +52,7 @@ function createSettingsPanel(options) {
     overlay.style.cssText = `
         position: fixed; top: 0; left: 0; right: 0; bottom: 0;
         background: rgba(0,0,0,0.25); backdrop-filter: blur(4px);
-        z-index: 9999; opacity: 0; pointer-events: none;
+        z-index: 2147483638; opacity: 0; pointer-events: none;
         transition: opacity 0.3s cubic-bezier(0.16, 1, 0.3, 1);
     `;
     getUIRoot().appendChild(overlay);
@@ -47,7 +78,7 @@ function createSettingsPanel(options) {
                 backdrop-filter: blur(24px) saturate(180%) !important; -webkit-backdrop-filter: blur(24px) saturate(180%) !important;
                 border-left: 1px solid rgba(0,0,0,0.08) !important;
                 box-shadow: -8px 0 40px rgba(0,0,0,0.08) !important;
-                z-index: 10000 !important;
+                z-index: 2147483639 !important;
                 font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", sans-serif !important;
                 display: flex !important; flex-direction: column !important;
                 transform: translateX(100%) !important;
@@ -58,6 +89,9 @@ function createSettingsPanel(options) {
                 font-size: 14px !important; line-height: 1.5 !important;
             }
             #ai-grading-settings.open { transform: translateX(0) !important; }
+            html[data-marker-settings-open] :is(#auto-submit-dialog, #asd-minimized-bar, #correction-panel) {
+                z-index: 2147483637 !important;
+            }
             #ai-grading-settings.minimized .settings-body { display: none !important; }
             #ai-grading-settings.minimized .settings-action-footer { display: none !important; }
 
@@ -159,8 +193,8 @@ function createSettingsPanel(options) {
                 width: 16px; height: 16px; color: #aaa; transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1);
                 flex-shrink: 0;
             }
-            .form-section.collapsed .section-arrow { transform: rotate(-90deg); }
-            .form-section.collapsed .section-body { display: none; }
+            :is(.form-section,.settings-subsection).collapsed > .section-header .section-arrow { transform: rotate(-90deg); }
+            :is(.form-section,.settings-subsection).collapsed > .section-body { display: none; }
             .section-body { padding: 0 24px 16px; }
 
             /* API 密钥警告横幅 */
@@ -280,6 +314,85 @@ function createSettingsPanel(options) {
             .mode-segmented input[value="trial"]:checked + label { background: #7c3aed; }
             .mode-segmented input[value="unattended"]:checked + label { background: #D93025; }
             .mode-desc { font-size: 12px; color: #86868b; line-height: 1.5; margin-top: 8px; min-height: 32px; }
+            #ai-grading-settings .marker-wallet-line {
+                color-scheme: light only; color: #172033; background: #fff; border: 1px solid #dce3ed;
+                border-radius: 10px; padding: 9px 12px; display: flex; flex-wrap: wrap; align-items: center;
+                justify-content: space-between; gap: 6px 12px; min-width: 0; margin: 10px 0;
+            }
+            #ai-grading-settings .marker-wallet-line[hidden] { display: none !important; }
+            #ai-grading-settings .marker-wallet-summary { display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; }
+            #ai-grading-settings .marker-wallet-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+            #ai-grading-settings .marker-wallet-actions :is(button,a) { min-height: 44px; }
+            #ai-grading-settings .marker-wallet-actions .fp-embedded-text-link {
+                border: 0; background: transparent; color: #2166ad; font: inherit;
+                padding: 4px 8px; border-radius: 6px; cursor: pointer;
+            }
+            #ai-grading-settings .marker-wallet-actions .fp-embedded-text-link:hover { background: #f1f5f9; }
+            #ai-grading-settings .marker-wallet-actions .fp-embedded-text-link:focus-visible { outline: 2px solid #2166ad; }
+            #ai-grading-settings .marker-wallet-actions button[hidden] { display: none !important; }
+            #ai-grading-settings .quick-model-panel {
+                color-scheme: light only; color: #172033; background: #fff; border: 1px solid #dce3ed;
+                border-radius: 12px; padding: 14px; display: grid; gap: 10px; min-width: 0;
+            }
+            #ai-grading-settings .quick-model-panel p { margin: 0; }
+            #ai-grading-settings .quick-model-header { display: flex; align-items: center; gap: 4px 10px; min-width: 0; }
+            #ai-grading-settings .quick-model-toggle {
+                flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center;
+                gap: 2px 8px; min-width: 0; text-align: start; background: transparent; color: #172033;
+                border: 0; border-radius: 6px; padding: 2px 4px;
+            }
+            #ai-grading-settings .quick-model-toggle strong { font-size: 15px; }
+            #ai-grading-settings .quick-model-current {
+                grid-column: 1; grid-row: 2; font-size: 12px; color: #425670; overflow-wrap: anywhere;
+            }
+            #ai-grading-settings .quick-model-arrow {
+                grid-column: 2; grid-row: 1 / span 2; width: 7px; height: 7px; margin-inline-end: 3px;
+                border: solid #425670; border-width: 0 2px 2px 0; transform: rotate(45deg);
+            }
+            #ai-grading-settings .quick-model-toggle[aria-expanded="true"] .quick-model-arrow { transform: rotate(225deg); }
+            #ai-grading-settings .quick-model-body { display: grid; gap: 8px; }
+            #ai-grading-settings .quick-model-body[hidden] { display: none !important; }
+            #ai-grading-settings .quick-model-options { display: grid; gap: 4px; }
+            #ai-grading-settings .quick-model-roles, #ai-grading-settings .quick-model-workflows {
+                gap: 4px; padding: 4px;
+                background: #f0f3f7; border: 1px solid #dce3ed; border-radius: 8px;
+            }
+            #ai-grading-settings .quick-model-roles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+            #ai-grading-settings .quick-model-panel .quick-model-role {
+                padding: 4px 3px; background: transparent; color: #425670; border: 0; border-radius: 6px; font-size: 13px;
+            }
+            #ai-grading-settings .quick-model-panel .quick-model-role[aria-pressed="true"] {
+                background: #172033 !important; color: #fff !important; font-weight: 700;
+            }
+            #ai-grading-settings .quick-model-workflows { display: flex; flex-wrap: wrap; }
+            #ai-grading-settings .quick-model-workflows .quick-model-role {
+                flex: 1 0 min(76px, 100%); min-width: 0; overflow-wrap: anywhere;
+                display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 2px 5px;
+            }
+            #ai-grading-settings .quick-workflow-recommendation {
+                padding: 1px 4px; border-radius: 4px; background: #e2efff; color: #214f81; font-size: 11px;
+            }
+            #ai-grading-settings .quick-model-role[aria-pressed="true"] .quick-workflow-recommendation {
+                background: rgba(255, 255, 255, 0.18); color: #e7effa !important;
+            }
+            #ai-grading-settings .quick-model-panel .quick-model-edit {
+                justify-self: end; border: 0; padding: 0 8px; background: transparent; color: #2166ad !important; font-size: 12px;
+            }
+            #ai-grading-settings .quick-model-panel button { min-height: 44px; font: inherit; cursor: pointer; }
+            #ai-grading-settings .quick-model-panel button:focus-visible { outline: 2px solid #2166ad; outline-offset: 2px; }
+            #ai-grading-settings .quick-model-option {
+                display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 8px; align-items: center;
+                width: 100%; text-align: start; border: 1px solid #dce3ed; border-radius: 9px;
+                padding: 5px 9px; color: #172033; background: #fff; overflow-wrap: anywhere;
+            }
+            #ai-grading-settings .quick-model-option:hover { background: #f3f6fa; }
+            #ai-grading-settings .quick-model-option[aria-pressed="true"] { border-color: #2166ad; background: #edf5ff; }
+            #ai-grading-settings .quick-model-tags { display: flex; flex-wrap: wrap; justify-content: end; gap: 3px; }
+            #ai-grading-settings .quick-model-tags span { color: #234368; background: #e9f1fa; border-radius: 5px; font-size: 12px; padding: 2px 5px; }
+            #ai-grading-settings .quick-model-option .marker-setting-note { grid-column: 1 / -1; }
+            #ai-grading-settings .quick-model-fallback { color: #744c16; font-size: 12px; }
+            #ai-grading-settings .answer-check-options { margin: 8px 0 0 12px; padding-inline-start: 12px; border-inline-start: 1px solid #dce3ed; }
+            #ai-grading-settings .answer-check-options[hidden] { display: none !important; }
             .mode-desc.trial-desc { color: #7c3aed; }
             .mode-desc.unattended-desc { color: #D93025; }
 
@@ -420,7 +533,7 @@ function createSettingsPanel(options) {
                 color-scheme: light only !important;
             }
             #ai-grading-settings,
-            #ai-grading-settings * { color: #172033 !important; }
+            #ai-grading-settings :where(:not(.md-edit-btn)) { color: #172033 !important; }
             #ai-grading-settings .about-link-icon-svg,
             #ai-grading-settings .about-link-icon-svg * { color: inherit !important; }
             #ai-grading-settings .sidebar-header,
@@ -841,18 +954,7 @@ function createSettingsPanel(options) {
                     </div>
                 </div>
 
-                <div class="form-section">
-                    <div class="section-header"><h4>输出模式</h4><svg class="section-arrow" viewBox="0 0 16 16" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
-                    <div class="section-body">
-                        <div class="mode-segmented">
-                            <input type="radio" name="output-mode" value="detailed" id="output-mode-detailed">
-                            <label for="output-mode-detailed">详细（默认）</label>
-                            <input type="radio" name="output-mode" value="score-only" id="output-mode-score-only">
-                            <label for="output-mode-score-only">精简（仅分数）<span style="color:#E67E22;font-size:10px;font-weight:600;">实验性</span></label>
-                        </div>
-                        <div class="mode-desc" id="output-mode-desc">输出答案复述、评分依据、分数计算与评语，可解释性强。</div>
-                    </div>
-                </div>
+
 
                 <div class="form-section">
                     <div class="section-header"><h4>配置引导</h4></div>
@@ -866,57 +968,66 @@ function createSettingsPanel(options) {
                 <div class="form-section">
                     <div class="section-header"><h4>自动重试</h4><svg class="section-arrow" viewBox="0 0 16 16" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
                     <div class="section-body">
-                        <div class="form-group"><label>其他模式的请求重试次数</label>
-                            <input type="number" id="retry-max-retries" min="0" max="5" step="1" value="3"></div>
-                        <div class="checkbox-group"><input type="checkbox" id="retry-on-timeout" checked><label for="retry-on-timeout">超时时也重试</label></div>
-                        <div class="checkbox-group" style="margin-top:12px;"><input type="checkbox" id="answer-status-check"><label for="answer-status-check">作答状态核对 <span style="color:#E67E22;font-size:11px;">实验性</span></label></div>
-                        <div class="mode-desc">模型报告无法辨认、作答判断互相矛盾，或给空白卷正分时，要求核对。</div>
-                        <div class="form-group" style="margin-top:12px;">
-                            <label for="unattended-answer-recovery">无人模式遇到需核对的答卷</label>
-                            <select id="unattended-answer-recovery">
-                                <option value="pause" selected>暂停，人工核对</option>
-                                <option value="recover">复查原卷后重评（实验性）</option>
-                                <option value="retry">直接重试评分（实验性）</option>
-                            </select>
-                        </div>
+                        <div class="form-group"><label for="retry-max-retries">普通/试改模式请求重试次数</label>
+                            <input type="number" id="retry-max-retries" min="0" max="5" step="1" value="3"><div class="mode-desc">网络波动、服务繁忙或没有收到评分时，按此次数重试。</div></div>
                         <div class="form-group">
                             <label for="unattended-retries">无人模式每步最多重试次数</label>
                             <input type="number" id="unattended-retries" min="0" max="5" step="1" value="5">
+                            <div class="mode-desc">拉取答卷、取得评分、复查和填分分别按此次数重试。</div>
                         </div>
-                        <div class="mode-desc">复查确认空白后按 0 分继续，发现作答时重评。直接重试会重新评分。无法确认原卷或重试用尽时，请人工核对。</div>
-                        <div class="checkbox-group" style="margin-top:12px;"><input type="checkbox" id="reference-image-evidence-check"><label for="reference-image-evidence-check">配图作答核对 <span style="color:#E67E22;font-size:11px;">实验性</span></label></div>
-                        <div class="mode-desc">有参考配图时先单独识别学生作答，再核对评分引用。此选项会增加一次识别请求。</div>
-                        <div class="checkbox-group" style="margin-top:12px;"><input type="checkbox" id="scoped-question-evidence"><label for="scoped-question-evidence">分小问作答核对 <span style="color:#E67E22;font-size:11px;">实验性</span></label></div>
-                        <div class="mode-desc">先识别每个小问的作答，再逐问给分。平台有多个分数框时使用平台题号和满分。平台只有总分框时，在下方每行填写一个「题号=满分」。</div>
-                        <div class="form-group">
-                            <label for="scoped-question-points">总分题的小问与满分</label>
-                            <textarea id="scoped-question-points" rows="3" placeholder="（1）=4&#10;（2）=6&#10;（3）=7" disabled></textarea>
+                        <div class="checkbox-group"><input type="checkbox" id="retry-on-timeout" aria-describedby="retry-timeout-charge-note" checked><label for="retry-on-timeout">超时时也重试</label></div>
+                        <div id="retry-timeout-charge-note" class="mode-desc">超时后服务端可能仍在生成。重试可能产生重复计费，可关闭此项。</div>
+                    </div>
+                </div>
+                <div class="form-section">
+                    <div class="section-header"><h4>作答防错核对<span style="color:#E67E22;font-size:10px;font-weight:600;">实验性</span></h4><svg class="section-arrow" viewBox="0 0 16 16" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+                    <div class="section-body">
+                        <input type="checkbox" id="answer-status-check" hidden>
+                        <div id="answer-status-check-help" class="mode-desc">未选择规则时，按模型给出的有效分数继续。作答部分不清时，普通和无人模式保留可确认的得分。</div>
+                        <div class="checkbox-group"><input type="checkbox" id="answer-check-blank-positive" aria-controls="answer-status-options"><label for="answer-check-blank-positive">空白卷却给了正分时核对</label></div>
+                        <div class="checkbox-group"><input type="checkbox" id="answer-check-unreadable" aria-controls="answer-status-options"><label for="answer-check-unreadable">整卷无法辨认时核对</label></div>
+                        <div class="checkbox-group"><input type="checkbox" id="answer-check-conflict" aria-controls="answer-status-options"><label for="answer-check-conflict">识别内容与作答状态矛盾时核对</label></div>
+                        <div id="answer-status-options" class="answer-check-options" hidden>
+                            <div class="mode-desc">普通模式先重试，仍需核对时请教师处理。试改模式会在本卷提示核对。</div>
+                            <div class="form-group">
+                                <label for="unattended-answer-recovery">无人模式遇到需核对的答卷</label>
+                                <select id="unattended-answer-recovery" aria-describedby="unattended-answer-recovery-help" disabled>
+                                    <option value="pause">暂停并交给教师核对</option>
+                                    <option value="recover" selected>先复查原卷，空白判 0 分，有作答则重评</option>
+                                    <option value="retry">直接重新评分</option>
+                                </select>
+                            </div>
+                            <div id="unattended-answer-recovery-help" class="mode-desc">选择复查或重评后，将按无人模式的次数上限自动重试。仍无法确认时，请核对原卷。</div>
                         </div>
-                        <div class="checkbox-group" style="margin-top:12px;"><input type="checkbox" id="answer-review-enabled"><label for="answer-review-enabled">保存无法辨认答卷供复核 <span style="color:#E67E22;font-size:11px;">实验性</span></label></div>
+                        <div class="checkbox-group" style="margin-top:12px;"><input type="checkbox" id="answer-review-enabled" aria-controls="answer-review-options"><label for="answer-review-enabled">将无法辨认答卷的原图保存到评阅历史待复核</label></div>
                         <div class="mode-desc">默认关闭。开启后，需要人工核对无法辨认的答卷时，将原图和评分方案保存到评阅历史。</div>
-                        <div class="form-group" style="margin-top:12px;"><label for="unattended-review-limit">允许待复核数量</label>
-                            <input type="number" id="unattended-review-limit" min="1" max="50" step="1" value="5" disabled></div>
-                        <div class="mode-desc">达到允许数量后，仍可批改可评分的答卷。遇到需要新增待复核记录的答卷时，请先完成已有复核。原图保留到完成复核，缓存空间不足时会提示处理。</div>
-                        <div class="mode-desc" style="font-size:11px;color:#86868b;margin-top:6px;">注意：超时后服务端可能仍在生成，重试会产生重复计费。若不希望重复扣费可取消勾选。</div>
+                        <div id="answer-review-options" class="answer-check-options" hidden>
+                            <div class="form-group"><label for="unattended-review-limit">待复核记录上限</label>
+                                <input type="number" id="unattended-review-limit" min="1" max="50" step="1" value="5" disabled></div>
+                            <div class="mode-desc">达到上限后，仍可继续批改可评分的答卷。</div>
+                        </div>
                     </div>
                 </div>
 
-                <div id="zhixue-quota-setting" class="form-section" hidden>
-                    <button type="button" class="section-header" aria-expanded="true" aria-controls="zhixue-quota-options">
-                        <span class="section-title">智学网</span>
-                        <svg class="section-arrow" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                    </button>
-                    <div class="section-body" id="zhixue-quota-options">
-                        <div class="checkbox-group">
-                            <input type="checkbox" id="zhixue-continue-quota" aria-describedby="zhixue-continue-quota-desc">
-                            <label for="zhixue-continue-quota" style="display:flex;align-items:center;min-height:44px;flex:1;">本题分配量完成后继续多阅（实验性）</label>
+                <div id="special-answer-checks" class="form-section collapsed">
+                    <button type="button" class="section-header" aria-expanded="false" aria-controls="special-answer-check-options"><span class="section-title">专项增强核对<span style="color:#E67E22;font-size:10px;font-weight:600;">实验性</span></span><svg class="section-arrow" viewBox="0 0 16 16" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+                    <div class="section-body" id="special-answer-check-options">
+                        <div class="checkbox-group" style="margin-top:12px;"><input type="checkbox" id="reference-image-evidence-check"><label for="reference-image-evidence-check">含参考配图题目先独立识图再评分</label></div>
+                        <div class="mode-desc">每份多一次识图请求，适合几何、电路和图表题。</div>
+                        <div class="checkbox-group" style="margin-top:12px;"><input type="checkbox" id="scoped-question-evidence" aria-controls="scoped-question-options"><label for="scoped-question-evidence">总分题按小问逐项核对</label></div>
+                        <div class="mode-desc">先识别每个小问的作答，再逐问给分。平台有多个分数框时，自动使用平台题号和满分。</div>
+                        <div id="scoped-question-options" class="answer-check-options" hidden>
+                            <div class="form-group">
+                                <label for="scoped-question-points">小问与满分清单</label>
+                                <textarea id="scoped-question-points" rows="3" placeholder="（1）=4&#10;（2）=6&#10;（3）=7" disabled></textarea>
+                            </div>
+                            <div class="mode-desc">平台只有总分框时，每行填写一个「题号=满分」。</div>
                         </div>
-                        <div id="zhixue-continue-quota-desc" class="mode-desc">适用于智学网考试阅卷的无人批改，默认关闭。开启后，平台允许多阅时会继续领取本题答卷，达到批阅目标或需要换题时停止。</div>
                     </div>
                 </div>
 
                 <div class="form-section">
-                    <div class="section-header"><h4>答卷校验<span style="color:#E67E22;font-size:10px;font-weight:600;">实验性</span></h4><svg class="section-arrow" viewBox="0 0 16 16" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+                    <div class="section-header"><h4>批改节奏与防串卷安全锁</h4><svg class="section-arrow" viewBox="0 0 16 16" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
                     <div class="section-body">
                         <div class="checkbox-group"><input type="checkbox" id="paper-guard-enabled" checked><label for="paper-guard-enabled">填分前校验答卷一致性</label></div>
                         <div class="mode-desc" style="font-size:11px;color:#86868b;margin-top:6px;">
@@ -925,17 +1036,11 @@ function createSettingsPanel(options) {
                         </div>
                         <div class="checkbox-group" style="margin-top:12px;"><input type="checkbox" id="question-guard-enabled"><label for="question-guard-enabled" style="display:flex;align-items:center;min-height:44px;flex:1;">题号变化时暂停批改（实验性）</label></div>
                         <div class="mode-desc" id="question-guard-help" style="font-size:12px;margin-top:6px;">开启后核对页面题号与小题满分，换题时暂停，请先核对评分方案再继续。默认关闭。</div>
-                    </div>
-                </div>
-
-                <div class="form-section">
-                    <div class="section-header"><h4>批改节奏<span style="color:#E67E22;font-size:10px;font-weight:600;">实验性</span></h4><svg class="section-arrow" viewBox="0 0 16 16" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
-                    <div class="section-body">
-                        <div class="checkbox-group"><input type="checkbox" id="human-pacing-enabled"><label for="human-pacing-enabled">启用拟人化随机提交延迟</label></div>
+                        <div class="checkbox-group"><input type="checkbox" id="human-pacing-enabled" aria-controls="human-pacing-delay-options"><label for="human-pacing-enabled">随机延迟后提交</label></div>
                         <div class="mode-desc" style="font-size:11px;color:#86868b;margin-top:6px;">
-                            关闭时行为不变（普通 5 秒 / 无人 1 秒倒计时）。开启后提交前等待时间在下方区间内随机，使批改节奏更接近人工。<br>
-                            <b>仅普通模式与无人模式生效</b>（试改模式已是人工确认节奏，不参与）。生效时提交弹窗会显示「拟人节奏」标注。
+                            开启后，普通和无人模式会在指定时间内随机等待。默认倒计时为普通 5 秒、无人 1 秒。
                         </div>
+                        <div id="human-pacing-delay-options" class="answer-check-options" hidden>
                         <div class="form-group"><label>普通模式延迟区间（秒）</label>
                             <div style="display:flex;gap:8px;align-items:center;">
                                 <input type="number" id="human-pacing-normal-min" min="0" max="300" step="1" value="5" style="width:90px;">
@@ -953,10 +1058,10 @@ function createSettingsPanel(options) {
                                 <input type="number" id="human-pacing-unattended-max" min="0" max="300" step="1" value="8" style="width:90px;">
                             </div>
                         </div>
-                        <div class="mode-desc" style="font-size:11px;color:#86868b;margin-top:4px;">
-                            无人模式区间较短，侧重保留挂机吞吐；对日志拟真度要求高时建议用普通模式或加大区间。
                         </div>
-                        <div class="checkbox-group" style="margin-top:10px;"><input type="checkbox" id="human-pacing-rest-enabled"><label for="human-pacing-rest-enabled">随机休息<span style="color:#E67E22;font-size:10px;font-weight:600;">实验性</span></label></div>
+                        <div id="human-pacing-rest-area" class="answer-check-options" hidden>
+                        <div class="checkbox-group" style="margin-top:10px;"><input type="checkbox" id="human-pacing-rest-enabled" aria-controls="human-pacing-rest-options"><label for="human-pacing-rest-enabled">随机休息<span style="color:#E67E22;font-size:10px;font-weight:600;">实验性</span></label></div>
+                        <div id="human-pacing-rest-options" class="answer-check-options" hidden>
                         <div class="form-group"><label>每批改
                             <input type="number" id="human-pacing-rest-every" min="1" max="500" step="1" value="20" style="width:70px;"> 份后，随机休息
                             <input type="number" id="human-pacing-rest-min" min="1" max="3600" step="1" value="30" style="width:80px;"> ~
@@ -965,10 +1070,44 @@ function createSettingsPanel(options) {
                         <div class="mode-desc" style="font-size:11px;color:#86868b;margin-top:4px;">
                             休息期间显示固定横幅与倒计时，可点「立即继续」跳过。
                         </div>
+                        </div>
+                        </div>
                         <div class="checkbox-group" style="margin-top:10px;"><input type="checkbox" id="human-pacing-record-duration" checked><label for="human-pacing-record-duration">记录每卷实际用时</label></div>
                         <div class="mode-desc" style="font-size:11px;color:#86868b;margin-top:4px;">
-                            在历史记录中显示「检测到 → 提交」耗时与随机延迟时长，便于核对拟真效果（脚本测量，与平台记录可能有 1~2 秒差异）。
+                            在评阅历史中显示每份答卷从开始批改到提交的用时。
                         </div>
+                        <div class="checkbox-group">
+                            <input type="checkbox" id="batch-enabled-checkbox">
+                            <label for="batch-enabled-checkbox">启用批阅份数限制</label>
+                        </div>
+                        <div style="font-size:12px;color:#86868b;margin-top:4px;margin-bottom:12px;">达到目标份数后自动暂停批改</div>
+                        <div class="form-group" id="batch-count-group">
+                            <label>目标批阅份数</label>
+                            <input type="number" id="batch-target-count" min="1" max="9999" placeholder="例如：50" style="width:100%;">
+                        </div>
+                        <div id="batch-status" style="font-size:12px;color:#86868b;margin-top:8px;"></div>
+                        <div id="zhixue-quota-setting" class="settings-subsection answer-check-options" hidden>
+                            <button type="button" class="section-header" aria-expanded="true" aria-controls="zhixue-quota-options">
+                                <span class="section-title">智学网</span>
+                                <svg class="section-arrow" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                            </button>
+                            <div class="section-body" id="zhixue-quota-options">
+                        <div class="checkbox-group">
+                            <input type="checkbox" id="zhixue-continue-quota" aria-describedby="zhixue-continue-quota-desc">
+                            <label for="zhixue-continue-quota" style="display:flex;align-items:center;min-height:44px;flex:1;">本题分配量完成后继续多阅（实验性）</label>
+                        </div>
+                        <div id="zhixue-continue-quota-desc" class="mode-desc">适用于智学网考试阅卷的无人批改，默认关闭。开启后，平台允许多阅时会继续领取本题答卷，达到批阅目标或需要换题时停止。</div>
+                    </div>
+                </div>
+
+                        <div class="form-group"><label>输出详略</label></div>
+                        <div class="mode-segmented">
+                            <input type="radio" name="output-mode" value="detailed" id="output-mode-detailed">
+                            <label for="output-mode-detailed">详细（默认）</label>
+                            <input type="radio" name="output-mode" value="score-only" id="output-mode-score-only">
+                            <label for="output-mode-score-only">精简（仅分数）<span style="color:#E67E22;font-size:10px;font-weight:600;">实验性</span></label>
+                        </div>
+                        <div class="mode-desc" id="output-mode-desc">输出答案复述、评分依据、分数计算与评语，可解释性强。</div>
                     </div>
                 </div>
 
@@ -1004,7 +1143,7 @@ function createSettingsPanel(options) {
                             <div class="scoring-actions">
                                 <button class="preset-btn" id="btn-detect-inputs">${window.__AI_MARKER_ADAPTER__?.scoreDetectionLabel || '检测页面输入框'}</button>
                             </div>
-                            <div class="mode-desc" style="font-size:12px;margin-top:8px;">${window.__AI_MARKER_ADAPTER__?.scoreDetectionLabel ? '读取智学网当前题目的满分和分值间隔。' : '评分项根据页面输入框生成；如果没有正确检测，请联系作者适配。'}</div>
+                            <div class="mode-desc" style="font-size:12px;margin-top:8px;">${window.__AI_MARKER_ADAPTER__?.scoreDetectionDescription || (window.__AI_MARKER_ADAPTER__?.scoreDetectionLabel ? '读取当前题目的满分和分值间隔。' : '评分项根据页面输入框生成；如果没有正确检测，请联系作者适配。')}</div>
                         </div>
                         <div id="scoring-units-warning" style="display:none;margin-top:8px;padding:8px 12px;background:rgba(217,48,37,0.06);border:1px solid rgba(217,48,37,0.15);border-radius:8px;font-size:12px;color:#D93025;">
                             请为所有评分单元填写小题分后再保存
@@ -1070,6 +1209,8 @@ function createSettingsPanel(options) {
                                 <select id="official-endpoint" aria-label="批改线路"></select>
                             </details>
                         </div>
+                        ${markerWalletMarkup('ai')}
+                        <section class="quick-model-panel" id="quick-model-for-ai" aria-label="工作流与模型"></section>
                         <div class="form-group">
                             <label>模型列表</label>
                             <div id="model-list" style="margin-bottom:8px;"></div>
@@ -1165,21 +1306,7 @@ function createSettingsPanel(options) {
                     </div>
                 </div>
 
-                <div class="form-section">
-                    <div class="section-header"><h4>批阅份数</h4><svg class="section-arrow" viewBox="0 0 16 16" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
-                    <div class="section-body">
-                        <div class="checkbox-group">
-                            <input type="checkbox" id="batch-enabled-checkbox">
-                            <label for="batch-enabled-checkbox">启用批阅份数限制</label>
-                        </div>
-                        <div style="font-size:12px;color:#86868b;margin-top:4px;margin-bottom:12px;">达到目标份数后自动暂停批改</div>
-                        <div class="form-group" id="batch-count-group">
-                            <label>目标批阅份数</label>
-                            <input type="number" id="batch-target-count" min="1" max="9999" placeholder="例如：50" style="width:100%;">
-                        </div>
-                        <div id="batch-status" style="font-size:12px;color:#86868b;margin-top:8px;"></div>
-                    </div>
-                </div>
+
 
                 <div class="form-section">
                     <div class="section-header"><h4>配置管理</h4><svg class="section-arrow" viewBox="0 0 16 16" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
@@ -1331,6 +1458,8 @@ function createSettingsPanel(options) {
     `;
     getUIRoot().appendChild(panel);
     setupSettingsMenuLayout(panel);
+    bindQuickModelSettings(panel);
+    bindMarkerWalletSettings(panel);
 
     // 遮罩层点击关闭
     overlay.onclick = () => closeSettingsPanel();
@@ -1572,7 +1701,7 @@ function createSettingsPanel(options) {
             if (ProviderManager.save() === false) return;
             WorkflowManager.data = WorkflowManager._getDefault();
             if (WorkflowManager.save() === false) return;
-            if (!disconnectMarkerAccount() || !saveQuestionOnboardingPreference(false)) {
+            if (!await disconnectMarkerAccount() || !saveQuestionOnboardingPreference(false)) {
                 panel.dispatchEvent(new Event('marker-account-refresh'));
                 showToast('方案与工作流已重置，部分本地设置未能恢复，请重试。');
                 return;
@@ -1606,17 +1735,15 @@ function createSettingsPanel(options) {
         questionOnboarding.checked = !GM_getValue(QUESTION_ONBOARDING_DISABLED, false);
         showToast('配置引导设置尚未保存，请重试。');
     };
-    const inputs = panel.querySelectorAll('input:not([name="grading-mode"]):not(#question-onboarding-enabled), textarea, select:not(#preset-select):not(#settings-channel-select)');
+    const inputs = panel.querySelectorAll('input:not([name="grading-mode"]):not(#question-onboarding-enabled), textarea, select:not(#preset-select):not(#settings-channel-select):not(#workflow-select)');
     inputs.forEach(input => {
         input.addEventListener('input', () => { refreshScoringTotal(); validateRequiredFields({ showErrors: false }); markUnsavedChanges(); updateSettingsNavBadges(); updateSettingsHeaderStatus(); });
         input.addEventListener('change', () => { refreshScoringTotal(); validateRequiredFields({ showErrors: false }); markUnsavedChanges(); updateSettingsNavBadges(); updateSettingsHeaderStatus(); });
     });
-    panel.querySelector('#scoped-question-evidence').addEventListener('change', function () {
-        panel.querySelector('#scoped-question-points').disabled = !this.checked;
-    });
-    panel.querySelector('#answer-review-enabled').addEventListener('change', function () {
-        panel.querySelector('#unattended-review-limit').disabled = !this.checked;
-    });
+    for (const id of [...Object.values(ANSWER_CHECK_SETTING_IDS), 'scoped-question-evidence', 'answer-review-enabled',
+        'human-pacing-enabled', 'human-pacing-rest-enabled']) {
+        panel.querySelector('#' + id).addEventListener('change', () => refreshAnswerCheckOptions(panel));
+    }
 
     // API 密钥实时监听：输入变化时更新警告状态
     const apiKeyInput = panel.querySelector('#api-key');
@@ -1671,7 +1798,11 @@ function createSettingsPanel(options) {
 
     // 初始化后打开侧边栏（除非调用方要求延迟打开，如 OOBE 场景）
     if (!options || !options.deferOpen) {
-        requestAnimationFrame(() => openSettingsPanel());
+        requestAnimationFrame(() => {
+            const state = window.aiGradingState;
+            const batch = typeof activeMultiPaperReview !== 'undefined' && activeMultiPaperReview;
+            if (!state.isRunning && !state.isPaused && !batch) openSettingsPanel();
+        });
     }
 }
 
@@ -1691,7 +1822,7 @@ function setupSettingsMenuLayout(panel) {
         { id: 'plan', label: '方案', title: '方案', desc: '选择当前配置方案，并决定是否绑定到当前试题。' },
         { id: 'grading', label: '批改', title: '批改', desc: '设置运行模式、题目上下文、分数表格、勤勉加分和空白答题卡检测。' },
         { id: 'ai', label: 'AI', title: 'AI', desc: '管理批改工作流、服务供应商、密钥和模型。' },
-        { id: 'automation', label: '自动化', title: '自动化', desc: '设置批阅份数限制和自动暂停边界。' },
+        { id: 'automation', label: '自动化', title: '自动化', desc: '设置自动重试、作答核对和批改节奏。' },
         { id: 'data', label: '数据', title: '数据', desc: '管理历史、图片保存、配置备份和恢复默认设置。' },
         { id: 'about', label: '关于', title: '关于', desc: '查看版本、帮助入口、社区链接和更新日志。' },
     ];
@@ -1736,10 +1867,14 @@ function setupSettingsMenuLayout(panel) {
 
     moveSection('plan', '场景方案');
     moveSection('grading', '运行模式');
+    const gradingModels = document.createElement('section');
+    gradingModels.id = 'quick-model-for-grading';
+    gradingModels.className = 'quick-model-panel';
+    gradingModels.setAttribute('aria-label', '工作流与模型');
+    pages.grading.appendChild(gradingModels);
+    pages.grading.insertAdjacentHTML('beforeend', markerWalletMarkup('grading'));
     moveSection('grading', '批改上下文');
     moveSection('grading', '分数设置');
-    moveSection('grading', '输出模式');
-    moveSection('grading', '答卷校验');
     moveSection('grading', '勤勉加分');
     moveSection('grading', '空白答题卡检测');
     const presetIOShortcut = document.createElement('div');
@@ -1759,11 +1894,11 @@ function setupSettingsMenuLayout(panel) {
     moveSection('ai', '供应商与模型');
     const apiWarning = configTab.querySelector('#api-key-warning');
     if (apiWarning) pages.ai.appendChild(apiWarning);
-    moveSection('automation', '配置引导');
-    moveSection('automation', '智学网');
-    moveSection('automation', '批阅份数');
+    moveSection('plan', '配置引导');
     moveSection('automation', '自动重试');
-    moveSection('automation', '批改节奏');
+    moveSection('automation', '作答防错核对');
+    moveSection('automation', '专项增强核对');
+    moveSection('automation', '批改节奏与防串卷安全锁');
     moveSection('data', '历史记录');
     const historyShortcut = document.createElement('div');
     historyShortcut.className = 'form-section';
@@ -1789,6 +1924,8 @@ function setupSettingsMenuLayout(panel) {
             pagesRoot.querySelectorAll('.settings-page').forEach(page => page.classList.remove('active'));
             btn.classList.add('active');
             pagesRoot.querySelector(`.settings-page[data-page="${btn.dataset.page}"]`)?.classList.add('active');
+            panel.dispatchEvent(new Event('marker-wallet-refresh'));
+            panel.dispatchEvent(new Event('marker-quick-model-refresh'));
         };
     });
 }
@@ -1861,7 +1998,7 @@ async function renderChangelog() {
             }
         }
     } catch (e) {
-        console.warn('[Changelog] 远端加载失败:', e.message);
+        console.warn('[Changelog] 远端加载失败:', e?.message || e);
     }
 
     // 降级：使用本地 CHANGELOG
@@ -1870,10 +2007,29 @@ async function renderChangelog() {
 }
 
 // ========== 侧边栏开关 ==========
+let settingsReturnFocus;
+const settingsCoveredDialogs = new Set();
+
+function isGradingSettingsOpen() {
+    return document.getElementById('ai-settings-overlay')?.style.pointerEvents === 'auto';
+}
+
+function coverGradingDialog(node) {
+    if (!node || node.inert || !isGradingSettingsOpen()) return;
+    node.inert = true;
+    settingsCoveredDialogs.add(node);
+}
+
 function openSettingsPanel() {
     const panel = document.getElementById('ai-grading-settings');
     const overlay = document.getElementById('ai-settings-overlay');
-    if (panel) {
+    if (panel && overlay) {
+        if (!isGradingSettingsOpen()) settingsReturnFocus = document.activeElement;
+        overlay.style.pointerEvents = 'auto';
+        overlay.style.opacity = '1';
+        panel.inert = false;
+        document.documentElement.setAttribute('data-marker-settings-open', '');
+        document.querySelectorAll('#auto-submit-dialog, #asd-minimized-bar, #correction-panel').forEach(coverGradingDialog);
         syncZhixueQuotaSetting();
         panel.style.setProperty('display', 'flex', 'important');
         settingsViewportCleanup ??= FivePlusOneEmbeddedUI.fitVisualViewport(panel, dockFloatingButtons);
@@ -1882,29 +2038,45 @@ function openSettingsPanel() {
             moreLabel: '更多设置操作',
         });
         panel.dispatchEvent(new Event('marker-account-refresh'));
-        requestAnimationFrame(() => panel.classList.add('open'));
-    }
-    if (overlay) {
-        overlay.style.pointerEvents = 'auto';
-        overlay.style.opacity = '1';
+        panel.dispatchEvent(new Event('marker-quick-model-refresh'));
+        panel.getBoundingClientRect();
+        panel.classList.add('open');
+        panel.querySelector('.close-btn')?.focus({ preventScroll: true });
+        panel.dispatchEvent(new Event('marker-quick-model-refresh'));
+        panel.dispatchEvent(new Event('marker-wallet-refresh'));
     }
     // 按钮簇让位：按面板实际宽度计算，避免遮挡面板控件
     dockFloatingButtons();
 }
 
-function closeSettingsPanel() {
+function closeSettingsPanel({ immediate = false } = {}) {
     const panel = document.getElementById('ai-grading-settings');
     const overlay = document.getElementById('ai-settings-overlay');
-    if (panel) panel.classList.remove('open');
+    if (panel) {
+        panel.inert = true;
+        panel.classList.remove('open');
+        panel.dispatchEvent(new Event('marker-quick-model-refresh'));
+        panel.dispatchEvent(new Event('marker-wallet-refresh'));
+    }
     settingsViewportCleanup?.();
     settingsViewportCleanup = null;
     settingsActionToolbar?.destroy();
     settingsActionToolbar = null;
     if (overlay) { overlay.style.opacity = '0'; overlay.style.pointerEvents = 'none'; }
+    for (const dialog of settingsCoveredDialogs) dialog.inert = false;
+    settingsCoveredDialogs.clear();
+    if (settingsReturnFocus?.isConnected) settingsReturnFocus.focus({ preventScroll: true });
+    settingsReturnFocus = undefined;
     // 按钮簇归位
     undockFloatingButtons();
     // 等动画结束后隐藏
-    setTimeout(() => { if (panel && !panel.classList.contains('open')) panel.style.setProperty('display', 'none', 'important'); }, 350);
+    const hide = () => {
+        if (!panel || overlay?.style.pointerEvents === 'auto') return;
+        panel.style.setProperty('display', 'none', 'important');
+        document.documentElement.removeAttribute('data-marker-settings-open');
+    };
+    if (immediate) hide();
+    else setTimeout(hide, 350);
 }
 
 function getZhixueQuotaSettingsAdapter() {
@@ -1991,11 +2163,7 @@ function fillFormFromActivePreset() {
     renderModelList();
 
     // 工作流下拉
-    renderWorkflowDropdown();
-    if (config.workflowId) {
-        document.getElementById('workflow-select').value = config.workflowId;
-        renderWorkflowInfo();
-    }
+    renderWorkflowDropdown(config.workflowId);
 
     // 取整配置
     const scoring = config.scoring || { roundStep: 1, roundMethod: 'round' };
@@ -2203,13 +2371,16 @@ function fillFormFromActivePreset() {
 
     syncZhixueQuotaSetting(true);
 
-    const retryPolicyCfg = config.retryPolicy || {};
+    const retryPolicyCfg = getRetryPolicy(config);
     const retryMaxInput = document.getElementById('retry-max-retries');
-    if (retryMaxInput) retryMaxInput.value = Number.isInteger(retryPolicyCfg.maxRetries) ? retryPolicyCfg.maxRetries : 3;
+    if (retryMaxInput) retryMaxInput.value = retryPolicyCfg.maxRetries;
     const retryTimeoutInput = document.getElementById('retry-on-timeout');
     if (retryTimeoutInput) retryTimeoutInput.checked = retryPolicyCfg.retryOnTimeout !== false;
-    const answerStatusCheckInput = document.getElementById('answer-status-check');
-    if (answerStatusCheckInput) answerStatusCheckInput.checked = isAnswerStatusCheckEnabled(config);
+    const answerChecks = getAnswerChecks(config);
+    for (const [rule, id] of Object.entries(ANSWER_CHECK_SETTING_IDS)) {
+        const input = document.getElementById(id);
+        if (input) input.checked = answerChecks[rule];
+    }
     const unattendedAnswerRecoveryInput = document.getElementById('unattended-answer-recovery');
     if (unattendedAnswerRecoveryInput) unattendedAnswerRecoveryInput.value = getUnattendedAnswerFailure(config);
     const unattendedRetriesInput = document.getElementById('unattended-retries');
@@ -2220,14 +2391,18 @@ function fillFormFromActivePreset() {
     if (scopedPointsInput) {
         const questions = Array.isArray(config.questionEvidence?.questions) ? config.questionEvidence.questions : [];
         scopedPointsInput.value = questions.map(question => `${question?.label ?? ''}=${question?.maxScore ?? ''}`).join('\n');
-        scopedPointsInput.disabled = config.questionEvidence?.enabled !== true;
     }
     const referenceImageEvidenceInput = document.getElementById('reference-image-evidence-check');
     if (referenceImageEvidenceInput) referenceImageEvidenceInput.checked = config.referenceImageEvidenceCheck === true;
     const reviewLimitInput = document.getElementById('unattended-review-limit');
     const answerReviewInput = document.getElementById('answer-review-enabled');
     if (answerReviewInput) answerReviewInput.checked = isAnswerReviewEnabled(config);
-    if (reviewLimitInput) { reviewLimitInput.value = getPendingReviewLimit(config); reviewLimitInput.disabled = !isAnswerReviewEnabled(config); }
+    if (reviewLimitInput) reviewLimitInput.value = getPendingReviewLimit(config);
+    refreshAnswerCheckOptions(document);
+    const specialChecks = document.getElementById('special-answer-checks');
+    const hasSpecialChecks = !!(referenceImageEvidenceInput?.checked || scopedEvidenceInput?.checked);
+    specialChecks?.classList.toggle('collapsed', !hasSpecialChecks);
+    specialChecks?.querySelector('.section-header').setAttribute('aria-expanded', String(hasSpecialChecks));
 
     document.getElementById('bind-url-checkbox').checked = (PresetManager.data.bindings[currentUrlId] === PresetManager.data.active);
 
@@ -2240,7 +2415,8 @@ function fillFormFromActivePreset() {
         && PresetManager.data.bindings[currentUrlId] !== PresetManager.data.active;
     const detectedInputs = prefersPageScores || !units.length ? adapter?.getScoreInputs?.() || [] : [];
     const sameScores = units.length === detectedInputs.length && units.every((unit, index) =>
-        unit.label === detectedInputs[index].label && Number(unit.maxScore) === detectedInputs[index].maxScore);
+        unit.label === detectedInputs[index].label && Number(unit.maxScore) === detectedInputs[index].maxScore &&
+        (!adapter.useDetectedScoreStep || !detectedInputs[index].roundStep || Number(unit.roundStep) === detectedInputs[index].roundStep));
     const useDetectedScores = detectedInputs.length > 0 && !sameScores;
     if (useDetectedScores) {
         detectedInputs.forEach((inp, i) => addScoringUnitItem({
@@ -2308,7 +2484,11 @@ function fillFormFromActivePreset() {
 
     updateUIVisibility();
     clearUnsavedChanges();
-    if (prefersPageScores && useDetectedScores) markUnsavedChanges();
+    const savedScoreUnits = units.length ? units : scoring.maxScore > 0 ? [{ maxScore: scoring.maxScore, roundStep: scoring.roundStep }] : [];
+    const matchingDongniScores = adapter?.id === 'dongni' && savedScoreUnits.length === detectedInputs.length &&
+        savedScoreUnits.every((unit, index) => Number(unit.maxScore) === detectedInputs[index].maxScore &&
+            (!detectedInputs[index].step || Number(unit.roundStep || scoring.roundStep) === detectedInputs[index].roundStep));
+    if (prefersPageScores && useDetectedScores && !matchingDongniScores) markUnsavedChanges();
 }
 
 function escapeSettingsHtml(value) {
@@ -2453,6 +2633,7 @@ function switchSettingsPage(pageId) {
     const nav = panel?.querySelector('.settings-nav');
     const btn = nav?.querySelector(`.settings-nav-item[data-page="${pageId}"]`);
     if (btn) btn.click();
+    document.getElementById('ai-grading-settings')?.dispatchEvent(new Event('marker-wallet-refresh'));
 }
 
 function updateUIVisibility() {
@@ -2495,6 +2676,7 @@ function updateUIVisibility() {
     updateGroupHints();
     updateSettingsNavBadges();
     updateSettingsHeaderStatus();
+    document.getElementById('ai-grading-settings')?.dispatchEvent(new Event('marker-wallet-refresh'));
 }
 
 function hasSettingsAccount() {
@@ -2866,30 +3048,379 @@ async function handleAddModel() {
 }
 
 // ========== 工作流管理 ==========
-function renderWorkflowDropdown() {
-    const select = document.getElementById('workflow-select');
-    if (!select) { console.warn('⚠️ [UI] #workflow-select 未找到'); return; }
+const quickWorkflowLabels = { single: '单评', dual: '双评' };
+
+function workflowDisplayName(workflow) {
+    return quickWorkflowLabels[builtinWorkflowType(workflow)] || workflow?.name || '';
+}
+
+// Keep the original workflow IDs so each preset retains its model and request settings.
+function selectableWorkflows(selectedId, config) {
     const workflows = WorkflowManager.getAll();
-    console.log(`📋 [UI] 渲染工作流下拉: ${workflows.length} 个工作流`);
-    if (workflows.length === 0) console.warn('⚠️ [UI] WorkflowManager.getAll() 为空');
+    const single = [selectedId, config.singleWorkflowId, 'fast', 'normal']
+        .map(id => workflows.find(workflow => workflow.id === id))
+        .find(workflow => builtinWorkflowType(workflow) === 'single');
+    return [single, workflows.find(workflow => builtinWorkflowType(workflow) === 'dual'),
+        ...workflows.filter(workflow => !builtinWorkflowType(workflow))].filter(Boolean);
+}
+
+function renderWorkflowDropdown(selectedId) {
+    const select = document.getElementById('workflow-select');
+    if (!select) return;
+    const config = PresetManager.getCurrentConfig();
+    const id = [selectedId, config.workflowId, WorkflowManager.data.activeWorkflow]
+        .map(candidate => candidate && WorkflowManager.getWorkflow(candidate)).find(Boolean)?.id;
+    const workflows = selectableWorkflows(id, config);
     select.innerHTML = '';
     for (const wf of workflows) {
         const option = document.createElement('option');
         option.value = wf.id;
-        option.textContent = wf.name;
+        option.textContent = workflowDisplayName(wf);
         select.appendChild(option);
     }
-    select.value = WorkflowManager.data.activeWorkflow;
+    select.value = id || workflows[0]?.id || '';
     renderWorkflowInfo();
 }
 
+function markerWalletMarkup(location) {
+    return '<div class="marker-wallet-line" id="marker-wallet' + (location === 'grading' ? '-grading' : '') + '" hidden>' +
+        '<span class="marker-wallet-summary"><strong>5plus1API 余额</strong> <output role="status" data-marker-wallet-value></output></span>' +
+        '<span class="marker-wallet-actions"><button type="button" class="preset-btn" data-marker-wallet-refresh data-fp-tooltip="查询最新余额">刷新</button>' +
+        '<button type="button" class="preset-btn" data-marker-wallet-reconnect data-fp-tooltip="重新授权当前五加一账号" hidden>重新连接</button>' +
+        '<a class="preset-btn marker-balance-link" data-marker-wallet-recharge target="_blank" rel="noopener noreferrer" data-fp-tooltip="打开五加一钱包">充值</a>' +
+        '<button type="button" class="fp-embedded-text-link" data-marker-wallet-disconnect data-fp-tooltip="解除此浏览器的账号绑定" hidden>解除绑定</button>' +
+        '<button type="button" class="fp-embedded-text-link" data-marker-wallet-cancel hidden>取消授权</button></span></div>';
+}
+
+function bindMarkerWalletSettings(panel) {
+    const views = [...panel.querySelectorAll('.marker-wallet-line')];
+    const cards = views.map(view => ({
+        value: view.querySelector('[data-marker-wallet-value]'),
+        refresh: view.querySelector('[data-marker-wallet-refresh]'),
+        reconnect: view.querySelector('[data-marker-wallet-reconnect]'),
+        disconnect: view.querySelector('[data-marker-wallet-disconnect]'),
+        cancel: view.querySelector('[data-marker-wallet-cancel]')
+    }));
+    views.forEach(view => { view.querySelector('[data-marker-wallet-recharge]').href = markerAccountPortalUrl(); });
+    const showValue = value => cards.forEach(card => { card.value.textContent = value; });
+    let active, current, reconnection, needsReconnect = false, confirming = false, checkedAt = 0;
+    function updateActions() {
+        for (const card of cards) {
+            card.refresh.hidden = needsReconnect || !!reconnection;
+            card.refresh.disabled = !!active;
+            card.reconnect.hidden = !needsReconnect;
+            card.reconnect.disabled = !!reconnection;
+            card.disconnect.hidden = !current?.managed;
+            card.disconnect.disabled = !!reconnection || confirming;
+            card.cancel.hidden = !reconnection;
+        }
+    }
+    function clearRequest() {
+        active?.abort();
+        active = null;
+    }
+    function accountChanged() {
+        panel.dispatchEvent(new Event('marker-account-refresh'));
+        panel.dispatchEvent(new Event('marker-quick-model-refresh'));
+    }
+    async function sync(force = false) {
+        const workflow = WorkflowManager.getWorkflow(panel.querySelector('#workflow-select').value);
+        const principal = workflow?.model?.provider;
+        const provider = panel.querySelector('#ai-provider').value;
+        const credential = principal && principal !== '5plus1官方' ? null : markerWalletCredential(provider);
+        views.forEach(view => { view.hidden = !credential; });
+        if (current?.credential !== credential?.credential || current?.managed !== credential?.managed) {
+            clearRequest();
+            current = credential;
+            needsReconnect = markerWalletNeedsReconnect(credential);
+            checkedAt = 0;
+        }
+        if (!credential || !panel.classList.contains('open') ||
+            !views.some(view => view.closest('.settings-page.active'))) {
+            clearRequest();
+            if (!credential) showValue('');
+            updateActions();
+            return;
+        }
+        updateActions();
+        if (reconnection) return;
+        if (needsReconnect) {
+            showValue('重新连接账号后可读取余额');
+            return;
+        }
+        if (active || (!force && checkedAt && Date.now() - checkedAt < 60000)) return;
+        const request = new AbortController();
+        active = request;
+        updateActions();
+        showValue('正在查询…');
+        try {
+            const balance = await readMarkerWallet(credential.credential, request.signal);
+            if (!request.signal.aborted) showValue(balance);
+        } catch (error) {
+            if (request.signal.aborted) return;
+            needsReconnect = markerWalletNeedsReconnect(credential, error.status);
+            showValue(!credential.managed && error.status === 403 ? '请在 5plus1API 密钥设置中开启查询用户额度' :
+                needsReconnect ? '重新连接账号后可读取余额' : '暂未获取余额，可稍后刷新');
+        } finally {
+            if (active === request) {
+                checkedAt = Date.now();
+                active = null;
+                updateActions();
+            }
+        }
+    }
+    panel.addEventListener('marker-wallet-refresh', () => { void sync(); });
+    for (const card of cards) {
+        card.refresh.onclick = () => { void sync(true); };
+        card.cancel.onclick = () => reconnection?.abort();
+        card.reconnect.onclick = async event => {
+            const account = markerManagedAccount();
+            if (!event.isTrusted || !needsReconnect || !current?.managed || !account || reconnection || confirming) return;
+            clearRequest();
+            reconnection = new AbortController();
+            updateActions();
+            showValue('正在打开五加一账号授权页…');
+            try {
+                await connectMarkerAccount({
+                    expectedAccountId: account.accountId, signal: reconnection.signal,
+                    onWaiting: () => showValue(markerConnectionMessage('pending'))
+                });
+                current = undefined;
+                needsReconnect = false;
+                showToast('五加一账号已重新连接');
+            } catch (error) {
+                showValue(markerConnectionMessage(error.code || error.message));
+            } finally {
+                reconnection = null;
+                if (needsReconnect) updateActions();
+                else accountChanged();
+            }
+        };
+        card.disconnect.onclick = async () => {
+            const account = markerManagedAccount();
+            if (!current?.managed || !account || reconnection || confirming) return;
+            confirming = true;
+            updateActions();
+            let cancelled = false;
+            try {
+                cancelled = !await showConfirmModal('解除此浏览器的五加一账号绑定？之后仍可重新连接。');
+                if (cancelled) return;
+                const latest = markerManagedAccount();
+                if (latest?.accountId !== account.accountId || latest?.uploadToken !== account.uploadToken ||
+                    latest?.connectionToken !== account.connectionToken ||
+                    latest?.apiKey !== account.apiKey) return;
+                const disconnected = await disconnectMarkerAccount();
+                showToast(disconnected ? '已解除五加一账号绑定' : '暂未解除账号绑定，请重试');
+                accountChanged();
+            } finally {
+                confirming = false;
+                updateActions();
+                if (cancelled) card.disconnect.focus();
+            }
+        };
+    }
+}
+
+function bindQuickModelSettings(panel) {
+    const views = [...panel.querySelectorAll('.quick-model-panel')];
+    let role = 'primary', timer;
+    const observedRequests = new Set();
+    const opened = new Set(views.filter(view => view.id === 'quick-model-for-ai'));
+    const roles = { primary: '主模型', secondary: '副模型', arbitration: '仲裁模型' };
+    const workflowSelect = panel.querySelector('#workflow-select');
+    const label = (value, className = 'marker-setting-note') =>
+        Object.assign(document.createElement('p'), { textContent: value, className });
+    const button = (value, action) => {
+        const element = Object.assign(document.createElement('button'), { type: 'button', textContent: value, className: 'preset-btn' });
+        element.addEventListener('click', action);
+        return element;
+    };
+
+    function paint() {
+        const config = PresetManager.getCurrentConfig();
+        const workflows = selectableWorkflows(workflowSelect.value, config);
+        const workflow = workflows.find(entry => entry.id === workflowSelect.value);
+        const reviewing = workflow?.dualEval?.enabled === true;
+        const mode = panel.querySelector('input[name="grading-mode"]:checked')?.value || config.gradingMode || 'normal';
+        const activeRole = reviewing ? role : 'primary';
+        const choice = workflow && getGradingModelChoice(workflow, config.quickModels, mode, activeRole);
+        const catalog = readOfficialModelCache();
+        const formattedModel = candidate => {
+            const id = candidate?.model?.model;
+            const model = candidate?.models.find(entry => entry.id === id);
+            return [model?.name || id, model?.multiplierLabel].filter(Boolean).join(' ');
+        };
+        const summary = [workflowDisplayName(workflow), reviewing
+            ? ['主 ' + formattedModel(getGradingModelChoice(workflow, config.quickModels, mode, 'primary')),
+                '副 ' + formattedModel(getGradingModelChoice(workflow, config.quickModels, mode, 'secondary'))].join(' / ')
+            : formattedModel(choice)].filter(Boolean).join(' · ');
+        for (const view of views) {
+            const oldFocus = document.activeElement;
+            const focusKey = view.contains(oldFocus) ? oldFocus.dataset.quickModelFocus : null;
+            const header = document.createElement('div');
+            header.className = 'quick-model-header';
+            const toggle = button('', () => {
+                if (opened.has(view)) opened.delete(view);
+                else opened.add(view);
+                paint();
+            });
+            toggle.className = 'quick-model-toggle';
+            toggle.dataset.quickModelFocus = 'expand';
+            toggle.setAttribute('aria-expanded', String(opened.has(view)));
+            toggle.setAttribute('aria-controls', view.id + '-options');
+            const title = Object.assign(document.createElement('strong'), { textContent: '工作流与模型' });
+            const arrow = document.createElement('span');
+            arrow.className = 'quick-model-arrow';
+            arrow.setAttribute('aria-hidden', 'true');
+            toggle.append(title, arrow);
+            if (summary) {
+                const current = Object.assign(document.createElement('span'), {
+                    className: 'quick-model-current', textContent: '当前：' + summary
+                });
+                toggle.append(current);
+            }
+            header.append(toggle);
+            const body = document.createElement('div');
+            body.id = view.id + '-options';
+            body.className = 'quick-model-body';
+            body.hidden = !opened.has(view);
+            view.replaceChildren(header, body);
+            if (focusKey === 'expand') toggle.focus({ preventScroll: true });
+            const workflowGroup = document.createElement('div');
+            workflowGroup.className = 'quick-model-workflows';
+            workflowGroup.setAttribute('role', 'group');
+            workflowGroup.setAttribute('aria-label', '工作流');
+            for (const entry of workflows) {
+                const type = builtinWorkflowType(entry);
+                const selector = button(workflowDisplayName(entry), () => {
+                    if (workflowSelect.value === entry.id) return;
+                    workflowSelect.value = entry.id;
+                    handleWorkflowChange();
+                });
+                selector.className = 'quick-model-role';
+                selector.dataset.quickModelFocus = 'workflow:' + (type || 'custom:' + entry.id);
+                selector.setAttribute('aria-pressed', String(workflow?.id === entry.id));
+                if (catalogWorkflowType(catalog, type)?.recommended) {
+                    selector.append(Object.assign(document.createElement('span'), {
+                        className: 'quick-workflow-recommendation', textContent: '推荐'
+                    }));
+                }
+                workflowGroup.append(selector);
+            }
+            body.append(workflowGroup);
+            if (workflow) {
+                const edit = button('编辑工作流', handleEditWorkflow);
+                edit.className = 'quick-model-edit';
+                edit.dataset.quickModelFocus = 'edit';
+                body.append(edit);
+                if (focusKey === 'edit') edit.focus({ preventScroll: true });
+            }
+            if (focusKey?.startsWith('workflow:')) [...workflowGroup.children]
+                .find(node => node.dataset.quickModelFocus === focusKey)?.focus({ preventScroll: true });
+            if (choice?.checkingPermission) {
+                body.append(label('正在核对令牌可用的模型…'));
+                continue;
+            }
+            if (!choice?.models.length) {
+                body.append(label(choice?.permission ? '当前令牌没有可用的阅卷模型，请检查密钥权限。' : '编辑工作流后即可选择模型。'));
+                continue;
+            }
+            if (reviewing) {
+                const roleGroup = document.createElement('div');
+                roleGroup.className = 'quick-model-roles';
+                roleGroup.setAttribute('role', 'group');
+                roleGroup.setAttribute('aria-label', '模型角色');
+                for (const [name, text] of Object.entries(roles)) {
+                    const tab = button(text, () => { role = name; paint(); });
+                    tab.className = 'quick-model-role';
+                    if (name === 'arbitration') tab.dataset.fpTooltip = '达到工作流的分差条件时使用';
+                    tab.dataset.quickModelFocus = name;
+                    tab.setAttribute('aria-pressed', String(activeRole === name));
+                    roleGroup.append(tab);
+                }
+                body.append(roleGroup);
+            }
+            if (choice.fallback) {
+                const notice = label(choice.permissionFallback ? '当前令牌无权使用原选模型，已切换为可用的推荐模型。' :
+                    choice.catalog.revision ? '原选模型已下架，已自动切换为当前推荐模型。' :
+                    '暂时无法读取原选模型，已使用离线应急模型。', 'quick-model-fallback');
+                notice.setAttribute('role', 'status');
+                body.append(notice);
+            }
+            if (!choice.official) body.append(label(choice.original.provider));
+            const options = document.createElement('div');
+            options.className = 'quick-model-options';
+            for (const model of choice.models) {
+                const modelId = model.id;
+                const item = button('', () => {
+                    if (PresetManager.getCurrentConfig() !== config) { paint(); return; }
+                    const selected = { ...choice.original, model: modelId, explicit: true,
+                        reasoningEffort: modelId === choice.original.model ? choice.original.reasoningEffort : (model.defaultReasoning || '') };
+                    const update = activeRole === 'primary' ? { model: selected } :
+                        { dualEval: { ...workflow.dualEval, [activeRole]: selected } };
+                    let saved = false;
+                    try { saved = WorkflowManager.updateWorkflow(workflow.name, update); } catch (_) {}
+                    if (!saved) showToast('模型暂未保存，请重试');
+                    else notifyGradingSettingsSaved();
+                    renderWorkflowInfo();
+                });
+                item.className = 'quick-model-option';
+                item.dataset.quickModelFocus = modelId;
+                item.dataset.fpTooltip = modelId;
+                item.setAttribute('aria-pressed', String(modelId === choice.model.model));
+                const name = Object.assign(document.createElement('strong'), { textContent: model.name });
+                const tags = document.createElement('span');
+                tags.className = 'quick-model-tags';
+                const tag = text => Object.assign(document.createElement('span'), { textContent: text });
+                if (model.multiplierLabel) tags.append(tag(model.multiplierLabel));
+                if (modelId === choice.recommended && choice.catalog?.revision) tags.append(tag('推荐'));
+                item.append(name, tags);
+                if (model.summary) item.append(Object.assign(document.createElement('span'), {
+                    textContent: model.summary, className: 'marker-setting-note'
+                }));
+                options.append(item);
+            }
+            body.append(options);
+            if (choice.catalog?.multiplierNote) body.append(label(choice.catalog.multiplierNote));
+            if (focusKey) [...view.querySelectorAll('[data-quick-model-focus]')]
+                .find(node => node.dataset.quickModelFocus === focusKey)?.focus({ preventScroll: true });
+        }
+    }
+
+    function refresh() {
+        void refreshOfficialModelCatalog();
+        paint();
+        if (panel.classList.contains('open')) timer ??= setInterval(refresh, 300000);
+        else if (timer) { clearInterval(timer); timer = null; }
+        for (const request of [officialModelRequest, officialModelAccess?.request]) {
+            if (!request || observedRequests.has(request)) continue;
+            observedRequests.add(request);
+            request.then(() => {
+                observedRequests.delete(request);
+                if (panel.isConnected) refresh();
+            });
+        }
+    }
+
+    panel.addEventListener('marker-quick-model-refresh', refresh);
+    panel.addEventListener('change', event => {
+        if (event.target.matches('input[name="grading-mode"]')) paint();
+    });
+}
+
 function renderWorkflowInfo() {
-    const wf = WorkflowManager.getActiveWorkflow();
+    const configured = PresetManager.getCurrentConfig();
+    const draft = WorkflowManager.getWorkflow(document.getElementById('workflow-select')?.value);
+    const wf = draft?.id === configured.workflowId ? PresetManager.getGradingWorkflow?.(configured) || draft : draft;
+    const panel = document.getElementById('ai-grading-settings');
+    panel?.dispatchEvent(new Event('marker-quick-model-refresh'));
+    panel?.dispatchEvent(new Event('marker-wallet-refresh'));
     const descEl = document.getElementById('workflow-desc');
     const infoEl = document.getElementById('workflow-model-info');
 
     if (descEl) {
-        descEl.textContent = wf ? wf.description : '';
+        const descriptions = { single: '使用一个模型评分。', dual: '两个模型独立评分，分差过大时由第三个模型仲裁。' };
+        descEl.textContent = descriptions[builtinWorkflowType(wf)] || wf?.description || '';
     }
 
     if (infoEl && wf) {
@@ -2921,14 +3452,34 @@ function renderWorkflowInfo() {
 }
 
 function handleWorkflowChange() {
-    const id = document.getElementById('workflow-select').value;
-    if (WorkflowManager.setActive(id) === false) return;
+    const select = document.getElementById('workflow-select');
+    const id = select.value;
+    const config = PresetManager.getCurrentConfig();
+    const previous = config.workflowId;
+    const previousSingle = config.singleWorkflowId;
+    const workflow = WorkflowManager.getWorkflow(id);
+    if (!workflow) return;
+    const single = [workflow, WorkflowManager.getWorkflow(previous)]
+        .find(entry => builtinWorkflowType(entry) === 'single');
+    config.workflowId = id;
+    if (single) config.singleWorkflowId = single.id;
+    let persisted = false;
+    try { persisted = PresetManager.save() === true; } catch (_) { /* 恢复已选方案。 */ }
+    if (!persisted) {
+        config.workflowId = previous;
+        if (previousSingle === undefined) delete config.singleWorkflowId;
+        else config.singleWorkflowId = previousSingle;
+        select.value = previous;
+        showToast('工作流暂未保存，请重试');
+    } else {
+        WorkflowManager.data.activeWorkflow = id;
+        notifyGradingSettingsSaved();
+    }
     renderWorkflowInfo();
-    markUnsavedChanges();
 }
 
 async function handleDeleteWorkflow() {
-    const wf = WorkflowManager.getActiveWorkflow();
+    const wf = WorkflowManager.getWorkflow(document.getElementById('workflow-select').value);
     if (!wf) return;
     if (wf.isBuiltin) {
         showAlertModal("默认工作流不允许删除！");
@@ -2958,7 +3509,7 @@ async function handleNewWorkflow() {
     }) === false) return;
     WorkflowManager.data.activeWorkflow = WorkflowManager.data.workflows[name].id;
     if (WorkflowManager.save() === false) return;
-    renderWorkflowDropdown();
+    renderWorkflowDropdown(WorkflowManager.data.activeWorkflow);
     showToast(`工作流「${name}」创建成功，正在打开编辑...`);
     // 自动弹出编辑窗口
     const wf = WorkflowManager.getActiveWorkflow();
@@ -2966,7 +3517,7 @@ async function handleNewWorkflow() {
 }
 
 async function handleEditWorkflow() {
-    const wf = WorkflowManager.getActiveWorkflow();
+    const wf = WorkflowManager.getWorkflow(document.getElementById('workflow-select').value);
     if (!wf) return;
     showWorkflowEditModal(wf);
 }
@@ -2978,11 +3529,20 @@ function showWorkflowEditModal(wf) {
     const providers = Object.keys(ProviderManager.data.providers);
     const providerOptions = providers.map(p => `<option value="${escapeSettingsHtml(p)}">${escapeSettingsHtml(p)}</option>`).join('');
 
-    function getModelOptions(providerName) {
-        const provider = ProviderManager.data.providers[providerName];
+    function getModelOptions(providerName, current) {
+        const provider = ProviderManager.getProvider(providerName);
         if (!provider) return '';
-        const opts = Object.entries(provider.models || {}).map(([id, info]) =>
-            `<option value="${escapeSettingsHtml(id)}">${escapeSettingsHtml(info.label || id)}</option>`
+        const official = providerName === '5plus1官方' && isOfficialModelProvider(provider);
+        const catalog = official ? readOfficialModelCache().models : [];
+        const options = new Map(official ? catalog.filter(item => item.enabled && item.vision).map(item => [item.id, item.name])
+            : Object.entries(provider.models || {}).map(([id, info]) => [id, info.label || id]));
+        if (current && !options.has(current)) {
+            const entry = catalog.find(item => item.id === current);
+            const name = entry?.name || provider.models?.[current]?.label || current;
+            options.set(current, ProviderManager.getCallConfig(providerName, current) ? name : name + '（当前不可用）');
+        }
+        const opts = [...options].map(([id, name]) =>
+            `<option value="${escapeSettingsHtml(id)}">${escapeSettingsHtml(name === id ? id : name + ' · ' + id)}</option>`
         ).join('');
         // 空态提示（#320）：模型为空时教师无从判断是没同步还是加错了供应商
         return opts || '<option value="">（该供应商暂无模型——请到设置页「AI 配置」先选中该供应商再添加模型）</option>';
@@ -3001,7 +3561,7 @@ function showWorkflowEditModal(wf) {
             <div class="ai-modal-header">编辑工作流</div>
             <div class="ai-modal-body" style="overflow-y:auto;flex:1;min-height:0;">
                 ${reasoningEffortOptions}
-                <div class="form-group"><label>名称</label><input type="text" id="wf-edit-name" value="${escapeSettingsHtml(wf.name)}" ${wf.isBuiltin ? 'readonly' : ''}></div>
+                <div class="form-group"><label>名称</label><input type="text" id="wf-edit-name" value="${escapeSettingsHtml(workflowDisplayName(wf))}" ${wf.isBuiltin ? 'readonly' : ''}></div>
                 <div class="form-group"><label>描述</label><input type="text" id="wf-edit-desc" value="${escapeSettingsHtml(wf.description || '')}"></div>
                 <div class="checkbox-group"><input type="checkbox" id="wf-edit-output-limit" ${wf.outputLimitEnabled !== false ? 'checked' : ''}><label for="wf-edit-output-limit">限制单次回答长度</label></div>
                 <div class="form-group" id="wf-output-limit-value"><label>回答长度上限 <span style="font-size:11px;color:#86868b;">(超出时会再尝试一次)</span></label><input type="number" id="wf-edit-max-output" min="1" step="1" value="${wf.maxOutputTokens || 2048}"></div>
@@ -3071,24 +3631,31 @@ function showWorkflowEditModal(wf) {
         return ProviderManager.getProvider(name) ? name : '';
     }
 
-    const resolvedMainProvider = resolveProvider(wf.model.provider);
+    const preset = PresetManager.getCurrentConfig();
+    const editableModel = role => {
+        const configured = role === 'primary' ? wf.model : wf.dualEval?.[role];
+        if (configured?.explicit) return configured;
+        return getGradingModelChoice(wf, preset.quickModels, preset.gradingMode, role)?.model || configured;
+    };
+    const primary = editableModel('primary');
+    const resolvedMainProvider = resolveProvider(primary.provider);
     mainProvider.value = resolvedMainProvider;
-    mainModel.innerHTML = getModelOptions(resolvedMainProvider);
-    mainModel.value = wf.model.model || '';
-    mainReasoning.value = wf.model.reasoningEffort || '';
+    mainModel.innerHTML = getModelOptions(resolvedMainProvider, primary.model);
+    mainModel.value = primary.model || '';
+    mainReasoning.value = primary.reasoningEffort || '';
 
     {
-        const secondary = wf.dualEval?.secondary || wf.model;
-        const arbitration = wf.dualEval?.arbitration || wf.model;
+        const secondary = editableModel('secondary') || primary;
+        const arbitration = editableModel('arbitration') || primary;
         const resolvedSecProvider = resolveProvider(secondary.provider);
         secProvider.value = resolvedSecProvider;
-        secModel.innerHTML = getModelOptions(resolvedSecProvider);
+        secModel.innerHTML = getModelOptions(resolvedSecProvider, secondary.model);
         secModel.value = secondary.model || '';
         secReasoning.value = secondary.reasoningEffort || '';
 
         const resolvedArbProvider = resolveProvider(arbitration.provider);
         arbProvider.value = resolvedArbProvider;
-        arbModel.innerHTML = getModelOptions(resolvedArbProvider);
+        arbModel.innerHTML = getModelOptions(resolvedArbProvider, arbitration.model);
         arbModel.value = arbitration.model || '';
         arbReasoning.value = arbitration.reasoningEffort || '';
 
@@ -3154,13 +3721,13 @@ function showWorkflowEditModal(wf) {
             maxOutputTokens: outputLimitToggle.checked ? maxOutputTokens : (wf.maxOutputTokens || 2048),
             model: {
                 provider: mainProvider.value,
-                model: mainModel.value,
+                model: mainModel.value, explicit: true,
                 reasoningEffort: mainReasoning.value.trim()
             },
             dualEval: dualEnabled ? {
                 enabled: true,
-                secondary: { provider: secProvider.value, model: secModel.value, reasoningEffort: secReasoning.value.trim() },
-                arbitration: { provider: arbProvider.value, model: arbModel.value, reasoningEffort: arbReasoning.value.trim() },
+                secondary: { provider: secProvider.value, model: secModel.value, explicit: true, reasoningEffort: secReasoning.value.trim() },
+                arbitration: { provider: arbProvider.value, model: arbModel.value, explicit: true, reasoningEffort: arbReasoning.value.trim() },
                 threshold,
                 mergeMode: (function () { var v = document.getElementById('wf-edit-merge-mode').value; return ['round', 'floor', 'ceil', 'min', 'max'].includes(v) ? v : 'round'; })()
             } : null
@@ -3170,7 +3737,7 @@ function showWorkflowEditModal(wf) {
             let saved;
             if (wf.isBuiltin) {
                 // 修改默认工作流需要确认
-                if (!await showConfirmModal(`确定要修改默认工作流【${escapeSettingsHtml(wf.name)}】吗？`)) return;
+                if (!await showConfirmModal(`确定要修改默认工作流【${escapeSettingsHtml(workflowDisplayName(wf))}】吗？`)) return;
                 saved = WorkflowManager.updateWorkflow(wf.name, config);
             } else {
                 const newName = document.getElementById('wf-edit-name').value.trim();
@@ -3200,7 +3767,7 @@ function showWorkflowEditModal(wf) {
 
         renderWorkflowDropdown();
         close();
-        showToast('工作流已保存');
+        showToast(notifyGradingSettingsSaved() ? '工作流已保存，后续评分将使用新设置' : '工作流已保存');
     };
 }
 
@@ -3355,7 +3922,8 @@ function saveAISettings(event) {
         questionGuard: { enabled: questionGuardEnabled },
         answerReview: { enabled: document.getElementById('answer-review-enabled')?.checked === true, maxPending: reviewLimit },
         outputMode: outputMode,
-        answerStatusCheck: document.getElementById('answer-status-check')?.checked === true,
+        answerChecks: readAnswerCheckSettings(document),
+        answerStatusCheck: Object.values(readAnswerCheckSettings(document)).some(Boolean),
         referenceImageEvidenceCheck: document.getElementById('reference-image-evidence-check')?.checked === true,
         questionEvidence,
         retryPolicy: {
@@ -3449,8 +4017,10 @@ function saveAISettings(event) {
         || zhixueQuotaInput.checked === zhixueAdapter.isQuotaContinuationEnabled()
         || zhixueAdapter.saveQuotaContinuation(zhixueQuotaInput.checked);
     if (quotaSaved) clearUnsavedChanges();
+    const running = notifyGradingSettingsSaved();
     const modeLabel = { normal: '普通模式', trial: '试改模式', unattended: '无人模式' }[gradingMode];
-    safeAlert(quotaSaved ? `「${activeName}」已保存 — ${modeLabel}` : '评分方案已保存，智学网续批设置未保存，请重试。');
+    if (quotaSaved && running) showToast('设置已保存，后续评分将使用新设置');
+    else safeAlert(quotaSaved ? `「${activeName}」已保存 — ${modeLabel}` : '评分方案已保存，智学网续批设置未保存，请重试。');
 
     // 仅当批阅份数配置发生变化时才重置计数
     const batchConfigChanged = (batchEnabled !== oldBatchEnabled) || (batchTargetCount !== oldBatchTargetCount);
@@ -3481,9 +4051,12 @@ function saveAISettings(event) {
 let _onboardingDialogOpen = false; // 防止重复弹出
 let _onboardingOverlayEl = null;   // 引导弹窗根元素（SPA 导航离开批改页时需主动关闭）
 let _onboardingApiCheck = null;
+let _onboardingReconnect = null;
 
 // 关闭新手引导弹窗（供「离开批改页」生命周期清理调用）
 function hideOnboardingDialog() {
+    _onboardingReconnect?.abort();
+    _onboardingReconnect = null;
     _onboardingApiCheck?.abort();
     _onboardingApiCheck = null;
     if (_onboardingOverlayEl) {
@@ -3539,18 +4112,21 @@ function showOnboardingDialog(forceShow, mode) {
         return { isFirst, hasApiStep, apiStep, nameModeStep, workflowStep, ctxStep, doneStep };
     }
 
+    const sameAccountCredential = (a, b) => a && b && a.accountId === b.accountId && a.apiKey === b.apiKey;
+
     function render() {
         const s = getStepInfo();
         const account = s.apiStep && markerManagedAccount();
+        if (s.apiStep && !sameAccountCredential(accountCheck, account)) accountCheck = null;
         const title = s.apiStep ? account ? '五加一账号已连接' : manualKeyEntry ? '输入 API 密钥' : '连接批改服务'
-            : s.nameModeStep ? '配置方案' : s.workflowStep ? '选择批改工作流' : s.ctxStep ? '填写批改资料' : '方案已保存';
+            : s.nameModeStep ? '配置方案' : s.workflowStep ? '选择评分方式' : s.ctxStep ? '填写批改资料' : '方案已保存';
 
         overlay.innerHTML = `
-            <div class="ai-modal-card ${s.apiStep ? 'ai-onboarding-account' : ''}" role="dialog" aria-modal="true" aria-labelledby="ob-title"
+            <div class="ai-modal-card ${s.apiStep ? 'ai-onboarding-account' : s.workflowStep ? 'ai-onboarding-workflow' : ''}" role="dialog" aria-modal="true" aria-labelledby="ob-title"
                 ${s.apiStep && !account && !manualKeyEntry ? 'data-marker-account-controls="onboarding"' : ''}
                 style="max-height:85vh;display:flex;flex-direction:column;">
                 <div class="ai-modal-header" style="display:flex;align-items:center;gap:10px;padding:20px 24px 12px;border-bottom:1px solid rgba(0,0,0,0.06);flex-shrink:0;">
-                    ${s.apiStep ? '' : '<span aria-hidden="true" style="font-size:20px;">🎓</span>'}
+                    ${s.apiStep || s.workflowStep ? '' : '<span aria-hidden="true" style="font-size:20px;">🎓</span>'}
                     <span id="ob-title">${title}</span>
                 </div>
                 <div class="ai-modal-body" style="overflow-y:auto;flex:1;min-height:0;padding:20px 24px;">
@@ -3573,7 +4149,9 @@ function showOnboardingDialog(forceShow, mode) {
             </div>
         `;
         bindEvents(account);
-        if (s.apiStep && account && accountCheck?.accountId !== account.accountId) queueMicrotask(testOnboardingAccountRoute);
+        if (account && !accountCheck && !_onboardingReconnect) queueMicrotask(() => {
+            if (!accountCheck) testOnboardingAccountRoute();
+        });
     }
 
     function renderApiStep(account) {
@@ -3583,15 +4161,16 @@ function showOnboardingDialog(forceShow, mode) {
             const pieces = celebrate && confirmed
                 ? Array.from({length: 8}, (_, index) => `<i style="--angle:${index * 45}deg;--piece:${index % 2 ? '#FCA948' : '#348B6B'}"></i>`).join('') : '';
             celebrate = false;
-            const message = confirmed ? `${escapeSettingsHtml(resolveOfficialApiLine(result.line).name)}已通过测试。`
+            const message = _onboardingReconnect ? '正在打开五加一账号授权页…'
+                : accountCheck?.reconnectError || (confirmed ? `${resolveOfficialApiLine(result.line).name}已通过测试。`
                 : result?.reason === 'balance' ? '5plus1API 批改账户余额不足。'
                     : result?.reason === 'service' ? '批改请求未通过。请核对账户余额或模型权限。'
-                    : result?.reason === 'invalid' ? '批改服务暂时无法验证，请检查五加一账号后重试。'
-                        : result ? '暂时无法连接批改线路，请检查网络后重试。' : '正在测试批改线路…';
+                    : result?.reason === 'invalid' ? '当前账号连接无法使用，请重新连接账号。'
+                        : result ? '暂时无法连接批改线路，请检查网络后重试。' : '正在测试批改线路…');
             return `<div class="ai-onboarding-result" role="status">
                 ${confirmed ? `<div class="ai-onboarding-check" aria-hidden="true">✓${pieces}</div>` : ''}
                 ${confirmed ? '<strong>批改服务已就绪</strong>' : ''}
-                <p id="ob-status">${message}</p>
+                <p id="ob-status">${escapeSettingsHtml(message)}</p>
                 ${result?.reason === 'balance' ? `<a class="ai-onboarding-later" href="${markerAccountPortalUrl()}" target="_blank" rel="noopener noreferrer">查看余额与充值</a>` : ''}
                 ${confirmed ? '<p>接下来，为当前题目配置批改方案。</p>' : ''}
             </div>`;
@@ -3619,7 +4198,11 @@ function showOnboardingDialog(forceShow, mode) {
         const later = '<a class="ai-onboarding-later" href="#" id="ob-skip">稍后设置</a>';
         if (account) {
             const result = accountCheck?.result;
-            const label = result?.success ? '配置批改方案' : result ? '重试线路测试' : '正在测试…';
+            if (_onboardingReconnect) {
+                return later + '<button type="button" class="ai-modal-btn-cancel" data-marker-cancel>取消授权</button>';
+            }
+            const label = result?.success ? '配置批改方案'
+                : result?.reason === 'invalid' ? '重新连接账号' : result ? '重试线路测试' : '正在测试…';
             return later + `<button type="button" class="ai-modal-btn-confirm" id="ob-next" ${result ? '' : 'disabled'}>${label}</button>`;
         }
         if (manualKeyEntry) return `
@@ -3629,25 +4212,63 @@ function showOnboardingDialog(forceShow, mode) {
         return later + '<button type="button" class="ai-modal-btn-cancel" data-marker-cancel style="display:none">取消授权</button>';
     }
 
+    async function reconnectOnboardingAccount(account) {
+        if (!overlay.isConnected || _onboardingReconnect || _onboardingApiCheck) return;
+        if (!sameAccountCredential(account, markerManagedAccount())) {
+            render();
+            return;
+        }
+        const controller = new AbortController();
+        _onboardingReconnect = controller;
+        render();
+        let error;
+        try {
+            await connectMarkerAccount({
+                expectedAccountId: account.accountId,
+                signal: controller.signal,
+                onWaiting: () => {
+                    if (controller === _onboardingReconnect && overlay.isConnected) {
+                        overlay.querySelector('#ob-status').textContent = markerConnectionMessage('pending');
+                    }
+                },
+            });
+        } catch (failure) { error = failure; }
+        if (controller !== _onboardingReconnect || !overlay.isConnected) return;
+        _onboardingReconnect = null;
+        if (error) {
+            if (sameAccountCredential(accountCheck, markerManagedAccount())) {
+                accountCheck.reconnectError = markerConnectionMessage(error.code || error.message);
+            }
+            render();
+            return;
+        }
+        accountCheck = null;
+        if (markerManagedAccount()) await testOnboardingAccountRoute();
+        else render();
+    }
+
     async function testOnboardingAccountRoute() {
         const account = markerManagedAccount();
-        if (!overlay.isConnected || !account || _onboardingApiCheck) return;
+        if (!overlay.isConnected || !getStepInfo().apiStep || !account || _onboardingApiCheck || _onboardingReconnect) return;
         const controller = new AbortController();
         _onboardingApiCheck = controller;
-        accountCheck = { accountId: account.accountId };
+        accountCheck = { accountId: account.accountId, apiKey: account.apiKey };
         render();
         let result;
         try {
             result = await verifyOfficialApiKey(account.apiKey, {
                 line: getOfficialApiLine(ProviderManager.getProvider('5plus1官方')),
                 signal: controller.signal,
-                onFallback: () => { overlay.querySelector('#ob-status').textContent = '正在测试备用线路…'; },
+                onFallback: () => {
+                    if (controller === _onboardingApiCheck && overlay.isConnected) {
+                        overlay.querySelector('#ob-status').textContent = '正在测试备用线路…';
+                    }
+                },
             });
         } catch (_) { result = { success: false, reason: 'network' }; }
         if (controller !== _onboardingApiCheck || !overlay.isConnected) return;
         _onboardingApiCheck = null;
-        const current = markerManagedAccount();
-        if (current?.accountId !== account.accountId || current.apiKey !== account.apiKey) {
+        if (!sameAccountCredential(account, markerManagedAccount())) {
             accountCheck = null;
             render();
             return;
@@ -3698,28 +4319,24 @@ function showOnboardingDialog(forceShow, mode) {
     }
 
     function renderWorkflowStep() {
-        const workflows = [
-            { id: 'fast', icon: '⚡', name: '快速批改（推荐）', desc: '快速低价，适合大多数题型', color: '#0052FF' },
-            { id: 'normal', icon: '🎯', name: '高精模式', desc: '响应速度较慢，消耗额度相对较高，准确度较高', color: '#1d1d1f' },
-            { id: 'dual', icon: '🔄', name: '双评模式（推荐）', desc: '兼顾准确度、速度与价格', color: '#7c3aed' }
-        ];
         return `
-            <p style="font-size:13px;color:#666;line-height:1.6;margin-bottom:16px;">
-                选择批改工作流，决定使用哪个 AI 模型进行评分。
-            </p>
-            <div style="display:flex;flex-direction:column;gap:10px;">
-                ${workflows.map(w => `
-                    <label style="display:flex;align-items:center;gap:14px;padding:16px;border:2px solid ${selectedWorkflow===w.id?w.color:'rgba(0,0,0,0.08)'};border-radius:12px;cursor:pointer;transition:all 0.2s;background:${selectedWorkflow===w.id?w.color+'08':'white'};">
-                        <input type="radio" name="ob-workflow" value="${w.id}" ${selectedWorkflow===w.id?'checked':''}>
-                        <div aria-hidden="true" style="width:40px;height:40px;border-radius:10px;background:${selectedWorkflow===w.id?w.color:'rgba(0,0,0,0.06)'};display:flex;align-items:center;justify-content:center;font-size:18px;flex-shrink:0;transition:all 0.2s;">
-                            ${w.icon}
-                        </div>
-                        <div style="flex:1 1 auto;min-width:0;">
-                            <div style="font-size:14px;font-weight:600;color:#1d1d1f;">${w.name}</div>
-                            <div style="font-size:12px;color:#68686d;margin-top:2px;">${w.desc}</div>
-                        </div>
-                    </label>
-                `).join('')}
+            <div class="ob-workflow-options" role="radiogroup" aria-labelledby="ob-title">
+                <label class="ob-workflow-option">
+                    <input type="radio" name="ob-workflow" value="fast" ${selectedWorkflow === 'fast' ? 'checked' : ''}
+                        aria-labelledby="ob-single-title" aria-describedby="ob-single-info">
+                    <span class="ob-workflow-content">
+                        <strong id="ob-single-title">${quickWorkflowLabels.single}模式 <span class="ob-workflow-recommendation">推荐</span></strong>
+                        <span id="ob-single-info">单个 AI 评分，速度快、费用低，适合大多数日常题型。</span>
+                    </span>
+                </label>
+                <label class="ob-workflow-option">
+                    <input type="radio" name="ob-workflow" value="dual" ${selectedWorkflow === 'dual' ? 'checked' : ''}
+                        aria-labelledby="ob-dual-title" aria-describedby="ob-dual-info">
+                    <span class="ob-workflow-content">
+                        <strong id="ob-dual-title">${quickWorkflowLabels.dual}模式</strong>
+                        <span id="ob-dual-info">两个 AI 独立评分，分差较大时自动仲裁复核，适合分值高或较复杂的题目。</span>
+                    </span>
+                </label>
             </div>
         `;
     }
@@ -3777,7 +4394,7 @@ function showOnboardingDialog(forceShow, mode) {
     }
 
     function renderDoneStep() {
-        const wfName = { fast: '快速批改', normal: '高精模式', dual: '双评模式' }[selectedWorkflow] || '快速批改';
+        const wfName = workflowDisplayName(WorkflowManager.getWorkflow(selectedWorkflow));
         const modeName = { normal: '普通模式', trial: '试改模式', unattended: '无人模式' }[gradingMode] || '试改模式';
         return `
             <div style="text-align:center;padding:20px 0;">
@@ -3798,12 +4415,24 @@ function showOnboardingDialog(forceShow, mode) {
             const skip = overlay.querySelector('#ob-skip');
             if (skip) skip.onclick = event => {
                 event.preventDefault();
-                cancelMarkerConnection();
+                if (!account) cancelMarkerConnection();
                 hideOnboardingDialog();
             };
             if (account) {
+                if (_onboardingReconnect) {
+                    const cancel = overlay.querySelector('[data-marker-cancel]');
+                    cancel.onclick = () => _onboardingReconnect?.abort();
+                    cancel.focus();
+                    return;
+                }
                 const result = accountCheck?.result;
-                next.onclick = result?.success ? () => { currentStep++; render(); } : testOnboardingAccountRoute;
+                next.onclick = result?.success ? () => {
+                    if (!sameAccountCredential(account, markerManagedAccount())) { render(); return; }
+                    currentStep++;
+                    render();
+                } : result?.reason === 'invalid' ? event => {
+                    if (event.isTrusted) return reconnectOnboardingAccount(account);
+                } : testOnboardingAccountRoute;
                 if (result) next.focus();
                 return;
             }

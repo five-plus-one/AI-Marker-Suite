@@ -1,0 +1,222 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>从一教育合成阅卷</title>
+<style>
+  body { font: 16px system-ui; margin: 12px; }
+  .subject-mark { display: grid; grid-template-columns: minmax(200px, 1fr) minmax(140px, 250px); gap: 12px; }
+  .mark-header { grid-column: 1 / -1; }
+  .svg-wrapper { display: block; width: 100%; max-width: 620px; height: auto; }
+  .score-list { margin-bottom: 8px; }
+  .score-input { width: 62px; }
+  #result { display: none; }
+</style>
+<div class="subject-mark">
+  <div class="mark-header">
+    <span class="subject-name">合成历史</span>
+    <span class="block-name">题块1</span>
+    <div class="content-progress">
+      <span class="content-progress-step">进度: 1/0/2</span>
+      <span id="paper-id">试卷ID: 10101</span>
+    </div>
+  </div>
+  <div class="subjectmark_content_svg">
+    <svg class="svg-wrapper" width="400" height="240" viewBox="0 0 400 240">
+      <image width="400" height="240"></image>
+    </svg>
+  </div>
+  <div id="scoringBoard">
+    <div class="score-list">
+      <span class="block-title">二.15</span>
+      <span><input class="score-input" min="0" max="18" placeholder="满分18"></span>
+    </div>
+    <div class="submit-auto"><label><input type="checkbox" checked>自动提交</label></div>
+    <button class="submit-button">提交</button>
+  </div>
+</div>
+<pre id="result"></pre>
+<script>
+const params = new URLSearchParams(location.search);
+const kind = params.get('fixture');
+const endpoint = 'https://ai.fixture.invalid/v1/chat/completions';
+const cdn = 'https://csourcen.cyeeedu.com';
+const store = { 'ai-grading-show-onboarding': false };
+if (kind === 'trial') Object.assign(store, {
+    'ai-grading-presets': JSON.stringify({ list: { 合成验收: {
+        question: '解释史料的历史意义。', answer: '给出两个角度', rubric: '符合要求得 18 分。',
+        workflowId: 'fixture', gradingMode: 'trial', scoring: { maxScore: 18, roundStep: 1, roundMethod: 'round' },
+        blankDetection: { enabled: false }
+    } }, active: '合成验收', bindings: {} }),
+    'ai-grading-providers-v2': JSON.stringify({ providers: {
+        '5plus1官方': { apiKey: 'fixture' }, Fixture: { endpoint, apiKey: 'fixture', models: { fixture: {} } }
+    }, activeProvider: 'Fixture', activeModel: 'fixture' }),
+    'ai-grading-workflows': JSON.stringify({ workflows: { Fixture: { id: 'fixture',
+        model: { provider: 'Fixture', model: 'fixture' }, dualEval: null } }, activeWorkflow: 'fixture' }),
+});
+let modelRequest;
+window.GM_getValue = (key, fallback) => store[key] ?? fallback;
+window.GM_setValue = (key, value) => { store[key] = value; };
+window.GM_registerMenuCommand = () => {};
+window.GM_xmlhttpRequest = request => {
+    if (kind === 'trial' && request.method === 'POST' && request.url === endpoint) {
+        modelRequest = JSON.parse(request.data);
+        queueMicrotask(() => request.onload({ status: 200, responseText: JSON.stringify({
+            choices: [{ message: { content: '【答案复述】\n合成史料答案\n【得分】\n18' }, finish_reason: 'stop' }]
+        }) }));
+        return { abort() {} };
+    }
+    const controller = new AbortController();
+    if (new URL(request.url).origin !== cdn) queueMicrotask(() => request.onerror?.());
+    else fetch(request.url, { signal: controller.signal })
+        .then(async response => request.onload({ status: response.status, response: await response.arrayBuffer() }))
+        .catch(() => request.onerror?.());
+    return { abort: () => controller.abort() };
+};
+const board = document.getElementById('scoringBoard');
+const checkbox = board.querySelector('input[type="checkbox"]');
+const submit = board.querySelector('.submit-button');
+const counter = document.querySelector('.content-progress-step');
+const paper = document.getElementById('paper-id');
+const image = document.querySelector('.svg-wrapper image');
+const svgRoot = image.parentElement.parentElement;
+const fields = () => [...board.querySelectorAll('.score-input')];
+const source = page => cdn + '/fixture/congyi/' + page + '.png?x-oss-process=image/crop,x_12,y_6,w_400,h_240';
+const setImage = (element, url) => {
+    element.setAttribute('src', url);
+    element.setAttributeNS('http://www.w3.org/1999/xlink', 'xlink:href', url);
+};
+setImage(image, source('a'));
+if (kind === 'multi') {
+    const row = board.querySelector('.score-list').cloneNode(true);
+    row.querySelector('.block-title').textContent = '二.16';
+    row.querySelector('input').setAttribute('max', '6.5');
+    board.querySelector('.score-list').after(row);
+    const svg = svgRoot.firstElementChild.cloneNode(true);
+    svgRoot.append(svg);
+    setImage(svg.querySelector('image'), source('c'));
+}
+const submissions = [];
+let writes = 0;
+board.addEventListener('input', event => {
+    if (!fields().includes(event.target)) return;
+    writes++;
+    if (checkbox.checked && fields().every(input => input.value !== '')) submit.click();
+});
+submit.addEventListener('click', () => {
+    submissions.push(fields().map(input => Number(input.value)));
+    if (kind === 'rejected') {
+        const notice = document.createElement('div');
+        notice.className = 'el-message--error';
+        notice.textContent = '保存失败';
+        document.body.append(notice);
+        return;
+    }
+    const final = submissions.length === 2;
+    counter.textContent = final ? '进度: 2/2/2' : '进度: 1/1/2';
+    if (final) return;
+    setTimeout(() => {
+        fields().forEach(field => { field.value = ''; });
+        counter.textContent = '进度: 2/1/2';
+        paper.textContent = '试卷ID: 10102';
+        setImage(image, source('b'));
+        svgRoot.querySelectorAll('svg')[1]?.remove();
+    }, 120);
+});
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+const until = async (predicate, message) => {
+    for (let attempt = 0; attempt < 150; attempt++) {
+        if (predicate()) return;
+        await wait(40);
+    }
+    throw Error(message);
+};
+</script>
+<script src="/__fixture/ai_marker.user.js"></script>
+<script>
+(async () => {
+    const checks = [];
+    const assert = (ok, label) => { if (!ok) throw Error(label); checks.push(label); };
+    const report = data => {
+        const result = { runId: params.get('run'), width: innerWidth, checks, ...data };
+        document.getElementById('result').textContent = btoa(unescape(encodeURIComponent(JSON.stringify(result))));
+    };
+    try {
+        if (kind === 'navigation') {
+            assert(!window.__AI_MARKER_ADAPTER__, '进度页保留原站入口');
+            location.hash = '/review/read/101/1';
+        }
+        await until(() => document.querySelector('.ai-grade-btn'), '未发现批改入口');
+        const adapter = window.__AI_MARKER_ADAPTER__;
+        assert(adapter?.id === 'congyi' && document.querySelectorAll('.ai-grade-btn').length === 1, '当前阅卷页启动唯一批改入口');
+        const paperId = adapter.getPaperIdentity();
+        const units = adapter.getQuestionContext()?.units;
+        const multi = kind === 'multi';
+        assert(paperId && units?.map(unit => unit.label + '/' + unit.maxScore).join(',') === (multi ? '二.15/18,二.16/6.5' : '二.15/18'),
+            '从原生评分栏读取题号及每项满分');
+        const urls = await adapter.gatherAnswerImages();
+        assert(urls.join(',') === (multi ? [source('a'), source('c')].join(',') : source('a'))
+            && (await Promise.all(urls.map(url => adapter.fetchImageAsBase64(url)))).every(data => atob(data).startsWith('\x89PNG\r\n\x1a\n')),
+            '按画板顺序读取 SVG 原图并保留裁剪参数');
+        if (kind === 'navigation') {
+            location.hash = '/review/progress/101';
+            assert(!adapter.isMarkingPage() && !adapter.getPaperIdentity(), '返回进度页后停止识别答卷');
+            report({ passed: true });
+            return;
+        }
+        const scores = multi ? [0, 5.25] : [18];
+        const task = adapter.getGradingTaskIdentifier();
+        const guard = { verify: () => {}, isCurrent: () => true, isCurrentTask: () => adapter.getGradingTaskIdentifier() === task };
+        if (kind === 'trial') {
+            const start = document.querySelector('.ai-grade-btn');
+            if (window.aiGradingState.hasUnsavedChanges) {
+                start.click();
+                await until(() => document.querySelector('#save-config-btn'), '未打开评分设置');
+                document.querySelector('#save-config-btn').click();
+                await until(() => !window.aiGradingState.hasUnsavedChanges && !start.disabled, '未保存评分设置');
+            }
+            start.click();
+            await until(() => document.querySelector('#auto-submit-dialog'), '未打开试改确认');
+            const dialog = document.querySelector('#auto-submit-dialog');
+            const confirm = dialog.querySelector('#confirm-submit-btn');
+            await until(() => dialog.querySelector('img[src^="data:image/"]')?.naturalWidth > 0, '试改未显示答卷');
+            assert(checkbox.checked && writes === 0 && submissions.length === 0 && fields()[0].value === ''
+                && modelRequest?.messages.some(message => Array.isArray(message.content)
+                    && message.content.filter(part => part.type === 'image_url').length === 1),
+                '试改显示答卷和建议分，确认前保留原站状态');
+            const bounds = confirm.getBoundingClientRect();
+            assert(bounds.left >= 0 && bounds.right <= innerWidth && bounds.bottom <= innerHeight, '确认按钮在阅卷窗口内可操作');
+            confirm.click();
+            await until(() => submissions.length === 1, '确认后未原生提交');
+        } else {
+            const invalid = multi ? [0, 6.51] : [18.01];
+            assert(!adapter.fillScores(invalid) && !await adapter.submitGrade(guard) && writes === 0, '超出满分时保护原站');
+            assert(adapter.fillScores(scores) && writes === 0 && checkbox.checked, '建议分在确认前保留于助手');
+            const other = source('a').replace('x_12', 'x_30');
+            setImage(image, other);
+            assert(!await adapter.submitGrade(guard) && writes === 0 && submissions.length === 0, '答卷裁剪区域变化时拦截旧分数');
+            setImage(image, source('a'));
+            fields()[0].value = '2';
+            assert(!adapter.fillScores(scores) && fields()[0].value === '2', '保留人工已填写的分数');
+            fields()[0].value = '';
+            assert(adapter.fillScores(scores), '重新核对后准备当前卷建议分');
+            const result = await adapter.submitGrade(guard);
+            if (kind === 'rejected') {
+                assert(!result && !checkbox.checked && submissions.length === 1 && adapter.getPaperIdentity() === paperId
+                    && /核对原站提示/.test(adapter.lastSubmitError) && !adapter.fillScores(scores), '原站拒绝保存后保留答卷并停止重发');
+                report({ passed: true });
+                return;
+            }
+            assert(result, '核对原站保存回执');
+        }
+        assert(!checkbox.checked && submissions.length === 1 && submissions[0].join(',') === scores.join(','),
+            '关闭原站自动提交，按给分项原生提交一次');
+        assert(await adapter.waitForNextPaper(urls[0], { paperId }) && adapter.getPaperIdentity() !== paperId
+            && adapter.getGradingTaskIdentifier() === task, '新卷号、进度和原图共同确认换卷');
+        assert(!await adapter.submitGrade(guard) && submissions.length === 1, '下一份答卷只接收本卷分数');
+        if (multi) {
+            assert(adapter.fillScores(scores) && await adapter.submitGrade(guard) && adapter.isGradingTaskComplete()
+                && submissions.length === 2, '最后一份保存后确认阅卷完成');
+        }
+        report({ passed: true });
+    } catch (error) { report({ passed: false, error: String(error) }); }
+})();
+</script>

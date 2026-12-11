@@ -30,6 +30,30 @@ window.getChannelName=window.getBuildChannel=window.getBuildChannelLabel=()=> 'd
   assert(HistoryManager.getPendingReviewCount()===1,'待复核记录已保存');assert((await ImageStore.get(id)).length===1,'原图可读取');
   renderChangelog=()=>{};createSettingsPanel({deferOpen:true});
   openSettingsPanel();document.querySelector('.settings-nav-item[data-page="automation"]').click();
+  const byId=id=>document.getElementById(id);
+  const retryCard=byId('retry-max-retries').closest('.form-section');
+  const answerCard=byId('answer-status-check').closest('.form-section');
+  assert(retryCard!==answerCard && retryCard.contains(byId('unattended-retries')) && answerCard.contains(byId('answer-review-enabled')), '自动重试与作答核对分卡展示');
+  assert(byId('retry-on-timeout').closest('.checkbox-group').nextElementSibling.id==='retry-timeout-charge-note', '超时计费说明紧跟勾选项');
+  const controls=[['answer-check-unreadable','unattended-answer-recovery'],['scoped-question-evidence','scoped-question-points'],['answer-review-enabled','unattended-review-limit']];
+  const hidden=(toggle,field)=>byId(field).disabled && getComputedStyle(byId(byId(toggle).getAttribute('aria-controls'))).display==='none';
+  assert(controls.every(([toggle,field])=>hidden(toggle,field)), '未开启核对时收起并禁用子项');
+  const groups = [...document.querySelectorAll('.settings-page[data-page="automation"] > .form-section > .section-header :is(h4,.section-title)')].map(node => node.firstChild.textContent);
+  assert(JSON.stringify(groups) === JSON.stringify(['自动重试','作答防错核对','专项增强核对','批改节奏与防串卷安全锁']), '自动化页按用途分成四组');
+  answerCard.scrollIntoView({block:'start'});
+  if(window.__captureBrowserFixture) await window.__captureBrowserFixture('answer-options-closed');
+  assert(byId('special-answer-checks').classList.contains('collapsed'), '专项核对默认折叠');
+  byId('special-answer-checks').querySelector('button.section-header').click();
+  for(const [toggle,field] of controls) {
+    byId(toggle).click();
+    assert(!byId(field).disabled && byId(field).getClientRects().length>0, '开启 '+toggle+' 后显示子项');
+  }
+  byId('unattended-answer-recovery').value='retry';
+  assert(byId('answer-status-check').checked && !byId('answer-check-blank-positive').checked && !byId('answer-check-conflict').checked, '仅开启选中的核对规则');
+  answerCard.scrollIntoView({block:'start'});
+  if(window.__captureBrowserFixture) await window.__captureBrowserFixture('answer-options-open');
+  for(const [toggle] of controls) byId(toggle).click();
+  assert(controls.every(([toggle,field])=>hidden(toggle,field)) && byId('unattended-answer-recovery').value==='retry', '收起时保留已选策略');
   assert(document.getElementById('unattended-review-limit').value==='5','允许数量显示默认上限');
   const quotaSetting = document.getElementById('zhixue-quota-setting');
   assert(quotaSetting.hidden && getComputedStyle(quotaSetting).display === 'none', '其他平台隐藏智学网续批折叠区');
@@ -144,6 +168,47 @@ window.getChannelName=window.getBuildChannel=window.getBuildChannelLabel=()=> 'd
   assert(await HistoryManager.delete(local.id), '可删除已导出的本机记录');
   await HistoryManager.init();
   assert(!HistoryManager.getById(local.id), '删除后本机记录不会重新出现');
+  const model = (provider, model) => ({provider,model});
+  const first = model('5plus1API','aimarker-fast'), second = model('教研组','qwen/vision-2026'), arb = model('5plus1API','aimarker-pro');
+  const base = { gradingMode:'trial', presetName:'语文默写', aiScore:6, finalScore:6, studentAnswer:'匿名样卷', aiComment:'原文要点齐全' };
+  const single = {...base, gradingModel:first};
+  const dual = {...base, dualEval:{scoreA:6,scoreB:6,diff:0,result:'consensus',modelA:first,modelB:second}};
+  const third = {...base, dualEval:{...dual.dualEval,scoreB:8,diff:2,result:'arbitration',arbScore:6,
+      arbAnalysis:'以答卷可辨认部分为依据',arbitrationModel:arb}};
+  const legacy = {...base};
+  const records = [single, dual, third, legacy];
+  for (const record of records) await HistoryManager.add(record);
+  await HistoryManager.init();
+  assert(HistoryManager.getById(single.id)?.gradingModel.model === 'aimarker-fast' &&
+    HistoryManager.getById(third.id)?.dualEval.arbitrationModel.model === 'aimarker-pro', '模型归属随历史保存并可重新加载');
+  byId('ai-history-panel').remove();byId('ai-history-overlay')?.remove();
+  showHistoryPanel();
+  assert(document.querySelector('.hist-model-list') && document.querySelector('.hist-model-list').scrollWidth <=
+     document.querySelector('.hist-model-list').clientWidth + 1, '历史摘要保留模型并适配窄屏');
+  const details = [[single, ['5plus1API/aimarker-fast'], 'history-single-model'],
+    [dual, ['老师A','老师B','教研组/qwen/vision-2026'], 'history-dual-models'],
+    [third, ['5plus1API/aimarker-fast','教研组/qwen/vision-2026','5plus1API/aimarker-pro','三评仲裁'], 'history-arbitration-models'],
+    [legacy, [], '']];
+  for (const [record, expected, shot] of details) {
+      showHistoryDetail(record);
+      const detail = byId('ai-history-detail-drawer');
+      assert(expected.every(value => detail.innerText.includes(value)) &&
+          !detail.innerText.includes('undefined') && !detail.innerText.includes('null'),
+          '历史详情正确显示' + (shot || '旧记录'));
+      if (shot && window.__captureBrowserFixture) await window.__captureBrowserFixture(shot);
+      detail.remove();
+      byId('ai-history-detail').remove();
+  }
+  await HistoryManager.exportHTML(records, {includeImages:false});
+  const html = await htmlBlob.text();
+  assert(['5plus1API/aimarker-fast','教研组/qwen/vision-2026','5plus1API/aimarker-pro'].every(value=>html.includes(value)), 'HTML 导出含所有评阅角色');
+  HistoryManager.exportCSV(records);
+  const csv = await htmlBlob.text();
+  assert(csv.includes('评分模型,模型A,模型B,仲裁模型') && csv.includes('"5plus1API/aimarker-fast","教研组/qwen/vision-2026","5plus1API/aimarker-pro"'), 'CSV 新列追加且角色对应');
+  HistoryManager.exportJSON(records);
+  const json=JSON.parse(await htmlBlob.text());
+  assert(json[0].modelTargets.grading==='5plus1API/aimarker-fast' && json[2].modelTargets.arbitration==='5plus1API/aimarker-pro' &&
+    !Object.hasOwn(json[3],'modelTargets'), 'JSON 保留原字段并附带格式化模型标识');
   document.getElementById('result').textContent=btoa(unescape(encodeURIComponent(JSON.stringify({runId,passed:true,width:innerWidth,checks}))));
  }catch(error){document.getElementById('result').textContent=btoa(unescape(encodeURIComponent(JSON.stringify({runId,passed:false,width:innerWidth,checks,error:String(error),stack:error.stack}))));}
 })();

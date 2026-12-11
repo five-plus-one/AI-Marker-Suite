@@ -26,7 +26,8 @@ function ensureToastStyles() {
             transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1) !important;
             pointer-events: none !important; opacity: 0 !important;
             display: flex !important;
-            align-items: center !important; gap: 8px !important; max-width: 400px !important;
+            align-items: center !important; gap: 8px !important;
+            box-sizing: border-box !important; width: max-content !important; max-width: min(400px, calc(100vw - 24px)) !important;
             line-height: 1.4 !important;
         }
         .toast-notification.show {
@@ -53,7 +54,7 @@ function ensureToastStyles() {
             font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Inter", sans-serif !important;
             font-weight: 700 !important;
         }
-        .toast-notification span { color: #172033 !important; }
+        .toast-notification span { color: #172033 !important; min-width: 0; overflow-wrap: anywhere; }
         .toast-notification .toast-close { color: #667085 !important; }
         .toast-notification .toast-close:hover { color: #172033 !important; }
         .toast-notification.success { border-left: 4px solid #287047 !important; }
@@ -81,6 +82,7 @@ function showToast(msg, type = 'info') {
 
     const toast = document.createElement('div');
     toast.className = `toast-notification ${type}`;
+    toast.setAttribute('role', type === 'error' ? 'alert' : 'status');
     // 消息内容转义（#299）：msg 可能含远程/平台文本
     const escMsg = String(msg == null ? '' : msg).replace(/[&<>"']/g, ch => (
         { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]

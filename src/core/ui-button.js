@@ -21,7 +21,7 @@ const AI_UI_ROOTS = [
     '#ai-settings-overlay', '#ai-grading-settings',
     '#ai-md-editor-overlay', '#ai-md-editor', '.md-formula-panel',
     '#ai-crop-overlay', '.ai-img-choice-overlay', '.ai-recog-overlay',
-    '#ai-history-overlay', '#ai-history-panel', '#ai-history-detail',
+    '#ai-history-overlay', '#ai-history-panel', '#ai-history-detail', '#ai-history-detail-drawer',
     '#ai-tools-page',
     '.fp-embedded-toolbar-menu',
     '.ai-grade-btn', '.ai-history-btn', '.ai-settings-btn',
@@ -102,6 +102,7 @@ function ensureUIIsolation() {
     style.textContent = `
         ${AI_UI_ROOT_SELECTOR} {
             box-sizing: border-box !important;
+            color-scheme: light only !important;
         }
         ${AI_UI_BUTTON_SELECTOR} {
             min-width: max-content;
@@ -285,7 +286,7 @@ function createMainButton() {
 
     settingsBtn.onclick = () => {
         const panel = document.getElementById('ai-grading-settings');
-        if (panel && panel.classList.contains('open')) {
+        if (panel?.classList.contains('open')) {
             closeSettingsPanel();
         } else {
             openSettingsPanel();
@@ -609,6 +610,7 @@ function resumeGrading(btn) {
     if (config.questionGuard?.enabled === true && !supportsQuestionGuard()) {
         showToast('当前平台暂不支持题号校验，请核对题目和评分方案');
     }
+    if (typeof GradingTelemetry !== 'undefined') GradingTelemetry.single()?.status('running');
     if (typeof DiagnosticLog !== 'undefined') {
         DiagnosticLog.grading('grading-resumed', null, { mode: window.aiGradingState.gradingMode }, { persist: true });
     }
@@ -644,6 +646,15 @@ function toggleAutoGrading(event) {
             return;
         }
     }
+    if (!window.aiGradingState.isRunning && !window.aiGradingState.hasUnsavedChanges &&
+        adapter?.isMultiPaperMode?.()) {
+        closeSettingsPanel({ immediate: true });
+        openMultiPaperReview(adapter).catch(error => {
+            console.error('[阅卷] 无法开启同屏批改', error);
+            showToast('暂时无法打开同屏批改，请核对评分设置后重试');
+        });
+        return;
+    }
     btn.disabled = true;
     setTimeout(() => btn.disabled = false, 800);
 
@@ -664,6 +675,7 @@ function toggleAutoGrading(event) {
         }
         window.aiGradingState.isPaused = true;
         window.aiGradingState.isRunning = false;
+        if (typeof GradingTelemetry !== 'undefined') GradingTelemetry.single()?.status('paused');
         invalidateGradingRun();
 
         // 清除无人值守模式的自动刷新标记，防止暂停后页面被自动重载
@@ -705,11 +717,13 @@ function toggleAutoGrading(event) {
 
 // ========== 停止打分 ==========
 function stopAutoGrading() {
+    if (typeof GradingTelemetry !== 'undefined') GradingTelemetry.single()?.stop();
     invalidateGradingRun();
     window.aiGradingState.gradingTaskId = null;
     window.aiGradingState.isRunning = false;
     window.aiGradingState.isPaused = false;
-    window.aiGradingState.gradingMode = 'normal';
+    window.aiGradingState.gradingMode = window.__AI_MARKER_ADAPTER__?.requiresGradingConfirmation?.()
+        ? 'trial' : PresetManager.getCurrentConfig()?.gradingMode || 'normal';
     window.aiGradingState.errorRetryCount = 0;
     window.aiGradingState.outputLimitPolicy = null;
     if (window.aiGradingState.abortController) window.aiGradingState.abortController.abort();

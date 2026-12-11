@@ -1,0 +1,240 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Fuulea 合成阅卷</title>
+<style>
+  body{margin:0;background:#f3f5f9;color:#243247;font:15px/1.55 system-ui,sans-serif}
+  .mark-top-header{display:flex;gap:18px;align-items:center;flex-wrap:wrap;padding:12px 20px;background:#fff;border-bottom:1px solid #e1e6ef}
+  .header-action-card{display:flex;align-items:center;gap:7px;padding:4px 10px;border-radius:7px;background:#f0f4fb}
+  .layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(178px,300px);gap:18px;margin:18px}
+  fl-mark-sketch, .exercise-mark-panel{display:block;background:#fff;border:1px solid #e1e6ef;border-radius:10px;padding:14px}
+  .min-h-full .relative{position:relative}.min-h-full .flex img{display:block;width:100%}
+  .konvajs-content{position:absolute;inset:0;pointer-events:none}.konvajs-content canvas{width:100%;height:100%}
+  .question_score,.score-panel{display:block;padding:8px}.detail-line,.submit-btn,.score-panel label{margin-bottom:9px}
+  button,input{font:inherit}.detail-line input{width:90px;padding:6px;border:1px solid #cbd5e1;border-radius:6px}
+  .ant-btn-primary{background:#245bd1;color:#fff;border:0;border-radius:6px;padding:6px 16px}
+  .ant-btn-primary:disabled{background:#e5ebf5;color:#536179}
+  #result{display:none}
+  @media(max-width:620px){.layout{grid-template-columns:minmax(0,1fr);gap:8px;margin:8px}.mark-top-header{padding:8px;gap:8px}}
+</style>
+<fl-root><fl-mark>
+  <fl-mark-top-header>
+    <div class="mark-top-header">
+      <strong>Fuulea 阅卷</strong>
+      <nz-select><nz-select-item class="ant-select-selection-item">18</nz-select-item></nz-select>
+      <div class="header-action-card"><div>已阅</div><div class="text-bold" id="marked">0</div></div>
+      <div class="header-action-card header-action-card-active"><div>剩余</div><div class="text-bold" id="left">2</div></div>
+    </div>
+  </fl-mark-top-header>
+  <div class="layout">
+    <fl-mark-sketch><div class="min-h-full"><div class="relative">
+      <div class="flex"><img class="select-none w-full" alt="合成答卷"></div>
+      <div class="konvajs-content"><canvas aria-label="批注层"></canvas></div>
+    </div></div></fl-mark-sketch>
+    <fl-mark-panel><div class="exercise-mark-panel">
+      <nz-card class="question_score">
+        <div class="detail-line current-detail"><input class="ant-input number" data-detailid="901" placeholder="满分6" type="text" aria-label="分数"></div>
+        <div class="submit-btn"><button class="ant-btn-primary" id="native-submit" disabled>提交</button></div>
+      </nz-card>
+      <nz-card class="score-panel">
+        <div>给分步长 <nz-select><nz-select-item class="ant-select-selection-item">1</nz-select-item></nz-select></div>
+        <label><input type="checkbox" id="native-auto">自动提交</label>
+        <fl-score-list><button>6</button><button>3</button><button>0</button></fl-score-list>
+      </nz-card>
+    </div></fl-mark-panel>
+  </div>
+</fl-mark></fl-root>
+<pre id="result"></pre>
+<script>
+const params = new URLSearchParams(location.search);
+const kind = params.get('fixture');
+const forbidden = kind === 'forbidden';
+const trial = kind === 'trial' || forbidden;
+const multi = kind === 'multi';
+const cdn = 'https://s-chengdu.100tifen.com';
+const endpoint = 'https://ai.fixture.invalid/v1/chat/completions';
+const store = { 'ai-grading-show-onboarding': false };
+if (trial) Object.assign(store, {
+    'ai-grading-presets': JSON.stringify({ list: { 合成验收: {
+        question: '计算 12 + 6。', answer: '18', rubric: '答对得 6 分。',
+        workflowId: 'fixture', gradingMode: 'trial', scoring: { maxScore: 6, roundStep: 1, roundMethod: 'round' },
+        blankDetection: { enabled: false }
+    } }, active: '合成验收', bindings: {} }),
+    'ai-grading-providers-v2': JSON.stringify({ providers: {
+        '5plus1官方': { apiKey: 'fixture' }, Fixture: { endpoint, apiKey: 'fixture', models: { fixture: {} } }
+    }, activeProvider: 'Fixture', activeModel: 'fixture' }),
+    'ai-grading-workflows': JSON.stringify({ workflows: { Fixture: { id: 'fixture',
+        model: { provider: 'Fixture', model: 'fixture' }, dualEval: null } }, activeWorkflow: 'fixture' }),
+});
+let modelRequest;
+window.GM_getValue = (key, fallback) => store[key] ?? fallback;
+window.GM_setValue = (key, value) => { store[key] = value; };
+window.GM_registerMenuCommand = () => {};
+window.GM_xmlhttpRequest = request => {
+    if (trial && request.method === 'POST' && request.url === endpoint) {
+        modelRequest = JSON.parse(request.data);
+        queueMicrotask(() => request.onload({ status: 200, responseText: JSON.stringify({
+            choices: [{ message: { content: '【答案复述】\n12 + 6 = 18\n【得分】\n6' }, finish_reason: 'stop' }]
+        }) }));
+        return { abort() {} };
+    }
+    const controller = new AbortController();
+    if (new URL(request.url).origin !== cdn) queueMicrotask(() => request.onerror?.());
+    else fetch(request.url, { signal: controller.signal })
+        .then(async response => request.onload({ status: response.status, response: await response.arrayBuffer() }))
+        .catch(() => request.onerror?.());
+    return { abort: () => controller.abort() };
+};
+const image = document.querySelector('fl-mark-sketch img');
+const button = document.getElementById('native-submit');
+const checkbox = document.getElementById('native-auto');
+const board = document.querySelector('.question_score');
+const marked = document.getElementById('marked'), left = document.getElementById('left');
+const step = document.querySelector('.score-panel nz-select-item');
+const fields = () => [...document.querySelectorAll('.detail-line input')];
+const sources = letter => cdn + '/fixture/fuulea/' + letter + '.png?imageMogr2/thumbnail/735x';
+const showImage = async url => { image.src = url; await image.decode(); };
+const imageReady = showImage(sources('a'));
+const submissions = [];
+let inputWrites = 0;
+checkbox.checked = trial;
+if (multi) {
+    fields()[0].placeholder = '满分2';
+    const second = board.querySelector('.detail-line').cloneNode(true);
+    second.firstElementChild.setAttribute('data-detailid', '902');
+    second.firstElementChild.placeholder = '满分4';
+    board.querySelector('.detail-line').after(second);
+    step.textContent = '0.5';
+}
+board.addEventListener('input', () => {
+    inputWrites++;
+    button.disabled = fields().some(input => input.value === '');
+    if (checkbox.checked && !button.disabled) button.click();
+});
+button.addEventListener('click', async () => {
+    submissions.push(fields().map(input => Number(input.value)));
+    button.disabled = true;
+    if (forbidden) {
+        const result = await fetch('/v2/exam/101/mark/?arbitration=false', { method: 'POST' });
+        if (result.status === 403) {
+            const notice = document.createElement('div');
+            notice.className = 'ant-message-error';
+            notice.textContent = 'Request failed with status code ' + result.status;
+            document.body.append(notice);
+        }
+        return;
+    }
+    fields().forEach(input => { input.value = ''; });
+    marked.textContent = String(Number(marked.textContent) + 1);
+    left.textContent = String(Number(left.textContent) - 1);
+    setTimeout(() => {
+        fields().forEach(input => { input.dataset.detailid = String(Number(input.dataset.detailid) + 10); });
+        showImage(sources('b'));
+    }, 80);
+});
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+const until = async (predicate, message) => {
+    for (let attempt = 0; attempt < 150; attempt++) {
+        if (predicate()) return;
+        await wait(40);
+    }
+    throw Error(message);
+};
+</script>
+<script src="/__fixture/ai_marker.user.js"></script>
+<script>
+(async () => {
+    const runId = params.get('run');
+    const checks = [];
+    const assert = (ok, label) => { if (!ok) throw Error(label); checks.push(label); };
+    const report = data => { document.getElementById('result').textContent = btoa(unescape(encodeURIComponent(
+        JSON.stringify({ runId, width: innerWidth, checks, ...data })
+    ))); };
+    try {
+        await imageReady;
+        const adapter = window.__AI_MARKER_ADAPTER__;
+        if (kind === 'foreign-route') {
+            await wait(250);
+            assert(!adapter && !document.querySelector('.ai-grade-btn'), '同域其他路径保持原站');
+            report({ passed: true });
+            return;
+        }
+        await until(() => document.querySelector('.ai-grade-btn'), '未发现共享批改入口');
+        assert(adapter?.id === 'fuulea' && document.querySelectorAll('.ai-grade-btn').length === 1, '注册唯一批改入口');
+        const context = adapter.getQuestionContext();
+        const paperId = adapter.getPaperIdentity();
+        assert(context?.question === '18' && context.units.length === fields().length && paperId, '核对题块和给分点');
+        const [source] = await adapter.gatherAnswerImages();
+        assert(source === sources('a') && atob(await adapter.fetchImageAsBase64(source)).startsWith('\x89PNG\r\n\x1a\n'),
+            '跨域保留裁剪参数并读取合成原图');
+        if (trial) {
+            const start = document.querySelector('.ai-grade-btn');
+            if (window.aiGradingState.hasUnsavedChanges) {
+                start.click();
+                await until(() => document.querySelector('#save-config-btn'), '设置未打开');
+                document.querySelector('#save-config-btn').click();
+                await until(() => !window.aiGradingState.hasUnsavedChanges && !start.disabled, '设置未保存');
+            }
+            start.click();
+            await until(() => document.querySelector('#auto-submit-dialog'), '试改确认未打开');
+            const dialog = document.querySelector('#auto-submit-dialog');
+            const confirm = dialog.querySelector('#confirm-submit-btn');
+            await until(() => dialog.querySelector('img[src^="data:image/"]')?.naturalWidth > 0, '共享弹窗未显示合成原图');
+            assert(modelRequest?.messages.some(message => Array.isArray(message.content)
+                && message.content.filter(part => part.type === 'image_url').length === 1), '试改只发送合成原图');
+            assert(confirm?.textContent.trim() === '确认提交' && inputWrites === 0 && submissions.length === 0
+                && marked.textContent === '0' && fields().every(input => input.value === ''), '试改只在共享弹窗展示建议分数');
+            assert(!checkbox.checked, '开始试改自动关闭原站自动提交');
+            const bounds = confirm.getBoundingClientRect();
+            assert(bounds.left >= 0 && bounds.right <= innerWidth && bounds.bottom <= innerHeight, '宽窄窗口都能操作共享确认按钮');
+            if (forbidden) {
+                checkbox.checked = true;
+                confirm.click();
+                await until(() => start.classList.contains('paused'), '原站拒绝保存后未暂停');
+                assert(!checkbox.checked && /拒绝保存/.test(adapter.lastSubmitError)
+                    && document.body.innerText.includes(adapter.lastSubmitError), '评分弹窗确认后显示原站拒绝保存');
+                assert(marked.textContent === '0' && adapter.getPaperIdentity() === paperId
+                    && !await adapter.submitGrade() && submissions.length === 1, '拒绝保存时保留当前答卷且不重发');
+                report({ passed: true });
+                return;
+            }
+            if (window.__captureBrowserFixture) await window.__captureBrowserFixture('trial');
+            const cancel = dialog.querySelector('#cancel-submit-btn');
+            if (cancel.closest('[role="menu"]')?.hidden) dialog.querySelector('.fp-embedded-more').click();
+            cancel.click();
+            await until(() => !document.querySelector('#auto-submit-dialog'), '试改弹窗未关闭');
+            assert(inputWrites === 0 && submissions.length === 0 && marked.textContent === '0'
+                && !checkbox.checked && adapter.getPaperIdentity() === paperId, '取消试改时保持原站安全给分设置和已阅进度');
+            report({ passed: true });
+            return;
+        }
+        const scores = multi ? [0, 3.5] : [0];
+        const units = adapter.getScoreInputs();
+        assert(units.map(unit => unit.maxScore).join(',') === (multi ? '2,4' : '6')
+            && units.every(unit => unit.roundStep === (multi ? 0.5 : 1)), '读取满分与评分步长');
+        assert(!adapter.fillScores(multi ? [1, 3.25] : [6.5]), '拒绝超分及步长不匹配');
+        const queryUpdate = sources('a').replace('735x', '650x');
+        await showImage(queryUpdate);
+        assert(adapter.getPaperIdentity() === paperId, '同一原图缩放不视为换卷');
+        const duplicate = document.querySelector('fl-mark-sketch img').cloneNode();
+        image.after(duplicate);
+        assert(!adapter.getPaperIdentity() && (await adapter.gatherAnswerImages()).length === 0
+            && !adapter.fillScores(scores), '多余原图时暂停写分');
+        duplicate.remove();
+        checkbox.checked = true;
+        const task = adapter.getGradingTaskIdentifier();
+        const guard = { verify: () => {}, isCurrent: () => true, isCurrentTask: () => adapter.getGradingTaskIdentifier() === task };
+        assert(adapter.fillScores(scores) && !checkbox.checked && fields().every(input => input.value === '')
+            && inputWrites === 0 && submissions.length === 0, '建议分待确认，原站自动提交已关闭');
+        checkbox.checked = true;
+        const submitted = await adapter.submitGrade(guard);
+        assert(!checkbox.checked, '写分前再次确认原站自动提交关闭');
+        assert(submitted && submissions.length === 1 && submissions[0].join(',') === scores.join(','),
+            '按当前给分点送出一次原生提交');
+        assert(marked.textContent === '1' && left.textContent === '1'
+            && await adapter.waitForNextPaper(source, { paperId }) && adapter.getPaperIdentity() !== paperId, '计数与新原图共同证实换卷');
+        assert(adapter.getGradingTaskIdentifier() === task && fields()[0].dataset.detailid === '911', '答卷明细变化时保留题目身份');
+        assert(!await adapter.submitGrade() && submissions.length === 1, '换卷后旧分数不能再次提交');
+        report({ passed: true });
+    } catch (error) { report({ passed: false, error: String(error) }); }
+})();
+</script>

@@ -54,9 +54,10 @@
  * @property {() => Promise<string[]>} gatherAnswerImages
  *   获取当前页面上所有答题卡图片的 URL 数组
  *
- * @property {(url: string) => Promise<string>} fetchImageAsBase64
+ * @property {(url: string, signal?: AbortSignal, options?: {autoRefreshOn403?: boolean}) => Promise<string>} fetchImageAsBase64
  *   下载指定 URL 的图片并返回 base64 编码数据（不含 data: 前缀）。
  *   可包含平台特定的错误处理（如 403 自动刷新）。
+ *   批量阅卷传入 autoRefreshOn403: false，保证单份取图失败保留在当前阅卷页。
  *
  * === 分数输入（核心层据此构建评分单元配置）===
  * @property {() => ScoreInputInfo[]} getScoreInputs
@@ -105,4 +106,10 @@
  *   当前阅卷模式逐份确认分数，使用试改流程。
  * @property {() => string} [getPostSubmitNotice]
  *   平台确认保存后，返回本次批改应停止并显示的提示。返回空串继续检查下一份答卷。
+ * @property {() => boolean} [isMultiPaperMode]
+ *   识别平台的同屏多卷页面，包括尚未就绪的批量页。批量页由独立入口处理。
+ * @property {() => {taskKey: string, question: string, maxScore: number, step?: number, allowedScores?: number[], allowMaxScore?: boolean, submissionReady: boolean, papers: {key: string, revision: string, label?: string, imageUrls: string[]}[]} | null} [readMultiPaperSnapshot]
+ *   读取当前题目、稳定作答来源和现有分值规则。答卷仍在加载时可返回空图组；无法校验当前上下文时返回 null。
+ * @property {(group: {taskKey: string, score: number, papers: {key: string, revision: string}[], signal: AbortSignal, isCurrent: () => boolean}) => Promise<'saved'|'blocked'|'unknown'>} [submitMultiPaperGroup]
+ *   确认精确选卷、分数和题目后，通过原生操作逐组保存。saved 需要可信回执，blocked 表示尚未派发，unknown 表示可能已派发。
  */

@@ -1016,7 +1016,10 @@ function showAIRecognitionModal(imageBase64Array, targetImages, callConfig, onCo
             confirmBtn.disabled = false;
             confirmBtn.textContent = '确认插入';
         }).catch(function (err) {
-            bodyEl.innerHTML = '<div style="color:#D93025;padding:20px;">识别失败: ' + (err.message || err) + '</div>';
+            const failure = document.createElement('div');
+            failure.style.cssText = 'color:#D93025;padding:20px;';
+            failure.textContent = '识别失败：' + gradingFailureMessage(err);
+            bodyEl.replaceChildren(failure);
         });
     } else {
         bodyEl.innerHTML = '<div style="color:#D93025;padding:20px;">AI 功能不可用</div>';
@@ -1179,7 +1182,7 @@ function doAIRecognition(imageBase64Array, textarea, images, callConfig, schedul
         }).catch(function (err) {
             // 移除加载状态
             textarea.value = textarea.value.substring(0, pos) + textarea.value.substring(pos + loadingText.length);
-            if (typeof showToast === 'function') showToast('AI识别失败: ' + (err.message || err), 'error');
+            if (typeof showToast === 'function') showToast('AI识别失败: ' + gradingFailureMessage(err), 'error');
         });
     }
 }
@@ -1231,7 +1234,7 @@ function startAIPolish(textarea, callConfig, schedulePreview) {
             if (typeof showToast === 'function') showToast('AI润色完成', 'success');
         }).catch(function (err) {
             textarea.value = textarea.value.substring(0, start) + inputText + textarea.value.substring(start + marker.length);
-            if (typeof showToast === 'function') showToast('AI润色失败: ' + (err.message || err), 'error');
+            if (typeof showToast === 'function') showToast('AI润色失败: ' + gradingFailureMessage(err), 'error');
         });
     }
 
@@ -1363,22 +1366,24 @@ function injectMarkdownStyles() {
         '  box-shadow: 0 0 0 2px rgba(0,0,0,0.04);',
         '}',
         '.md-preview-container .md-placeholder { color: #999; font-style: italic; }',
-        '.md-preview-container .md-edit-btn {',
-        '  display: none; pointer-events: none; color: #fff;',
-        '}',
-        '.md-preview-container:hover .md-edit-btn {',
+        ':is(#ai-grading-settings, #ai-onboarding) .md-preview-container { padding-inline-end: 66px; }',
+        ':is(#ai-grading-settings, #ai-onboarding) .md-preview-container > .md-edit-btn {',
         '  display: inline-flex;',
         '  position: absolute;',
         '  top: 6px; right: 6px;',
         '  padding: 3px 10px;',
         '  font-size: 12px;',
-        '  background: #1d1d1f;',
-        '  color: #fff !important;',
+        '  background-color: #1d1d1f !important;',
+        '  color: #ffffff !important;',
+        '  -webkit-text-fill-color: #ffffff !important;',
         '  border: none;',
         '  border-radius: 6px;',
-        '  pointer-events: none;',
+        '  cursor: pointer;',
         '  z-index: 1;',
         '}',
+        ':is(#ai-grading-settings, #ai-onboarding) .md-preview-container > .md-edit-btn:hover { background-color: #39393d !important; }',
+        ':is(#ai-grading-settings, #ai-onboarding) .md-preview-container > .md-edit-btn:focus-visible { outline: 2px solid #ffffff; outline-offset: -3px; }',
+        '@media (pointer: coarse) { :is(#ai-grading-settings, #ai-onboarding) .md-preview-container > .md-edit-btn { min-height: 44px; } }',
         /* 预览区内的 Markdown 样式 */
         '.md-preview-content h1, .md-preview-content h2, .md-preview-content h3 {',
         '  margin: 8px 0 4px; font-weight: 600;',

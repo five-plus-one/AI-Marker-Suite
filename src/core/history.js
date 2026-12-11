@@ -313,8 +313,8 @@ const HistoryManager = {
         return new Set(this._readReviewRecords().filter(r => r.reviewStatus === 'pending').map(r => r.id)).size;
     },
 
-    async savePendingReview(context, result) {
-        requireCurrentGradingContext(context);
+    async savePendingReview(context, result, validate = requireCurrentGradingContext, validateTarget = requireGradingContextTarget) {
+        validate(context);
         const images = context.base64DataArray.slice();
         if (!images.length || images.some(image => typeof image !== 'string' || !image.trim())) throw new Error('待复核答卷图片未保存，请核对本卷');
         const prefix = JSON.stringify([location.origin, context.adapter?.id || '', context.taskId]);
@@ -325,7 +325,7 @@ const HistoryManager = {
             for (const record of records.filter(r => r.reviewOrigin === location.origin && r.taskIdentifier === context.taskId && r.reviewStatus === 'pending'
                 && (!context.paperId || r.paperId === context.paperId))) {
                 const saved = await ImageStore.get(record.id);
-                requireCurrentGradingContext(context);
+                validate(context);
                 if (JSON.stringify(saved) === JSON.stringify(images)) { existing = record; break; }
             }
         }
@@ -340,7 +340,7 @@ const HistoryManager = {
         if (bytes > 8 * 1024 * 1024 || (await ImageStore.getSize()).totalBytes + bytes > 50 * 1024 * 1024) {
             throw new Error('答卷图片缓存空间不足，请先导出并清理已复核记录');
         }
-        requireCurrentGradingContext(context);
+        validate(context);
         try {
             await ImageStore.save(id, images);
             if (JSON.stringify(await ImageStore.get(id)) !== JSON.stringify(images)) throw new Error('image readback mismatch');
@@ -348,8 +348,8 @@ const HistoryManager = {
             console.error('[待复核] 保存答卷图片失败:', error);
             throw new Error('待复核答卷图片尚未保存，请恢复后继续批改');
         }
-        requireCurrentGradingContext(context);
-        requireGradingContextTarget(context);
+        validate(context);
+        validateTarget(context);
         records = this._readReviewRecords();
         checkCapacity(records);
         const record = {
@@ -357,12 +357,14 @@ const HistoryManager = {
             aiScore: Number.isFinite(result?.score) ? result.score : null,
             aiComment: result?.comment || '', studentAnswer: result?.studentAnswer || '无法辨认',
             scoringDetails: result?._sections || null,
+            gradingModel: result?.dualEval ? null : result?.gradingModel,
+            dualEval: result?.dualEval || null,
             status: 'pending', finalScore: null,
             reviewStatus: 'pending', reviewReason: '作答无法辨认，需要教师核对原图并评分',
             reviewKey: context.paperId ? prefix + ':' + context.paperId : existing?.reviewKey || prefix + ':' + id,
             reviewOrigin: location.origin, paperId: context.paperId, platformName: context.adapter?.name || '',
             taskIdentifier: context.taskId, pageUrl: context.pageUrl, presetName: context.presetName,
-            gradingMode: window.aiGradingState.gradingMode, outputMode: getGradingOutputMode(context.configuration), scriptVersion: SCRIPT_CONFIG.VERSION,
+            gradingMode: context.gradingMode || window.aiGradingState.gradingMode, outputMode: getGradingOutputMode(context.configuration), scriptVersion: SCRIPT_CONFIG.VERSION,
             imageUrls: context.imageUrls.slice(),
             configurationSnapshot: JSON.parse(JSON.stringify({ question: context.configuration.question, answer: context.configuration.answer,
                 rubric: context.configuration.rubric, scoring: context.configuration.scoring, outputMode: context.configuration.outputMode }))
@@ -649,11 +651,12 @@ const HistoryManager = {
     exportCSV(records) {
         records = records || this.records;
         // 注意：新列一律追加在末尾，避免破坏既有列序（下游按列号解析的用户不受影响）
-        const header = '时间,配置方案,模式,AI分数,最终分数,是否纠错,纠错理由,识别答案,AI评语,勤勉等级,勤勉加分,勤勉依据,双评模式,老师A得分,老师A评分依据,老师A分数计算,老师B得分,老师B评分依据,老师B分数计算,分差,双评结果,仲裁得分,仲裁分析,用时(秒),随机延迟(秒),复核状态,复核原因\n';
+        const header = '时间,配置方案,模式,AI分数,最终分数,是否纠错,纠错理由,识别答案,AI评语,勤勉等级,勤勉加分,勤勉依据,双评模式,老师A得分,老师A评分依据,老师A分数计算,老师B得分,老师B评分依据,老师B分数计算,分差,双评结果,仲裁得分,仲裁分析,用时(秒),随机延迟(秒),复核状态,复核原因,评分模型,模型A,模型B,仲裁模型\n';
         const rows = records.map(r => {
             const time = new Date(r.timestamp).toLocaleString('zh-CN');
             const esc = s => '"' + String(s || '').replace(/"/g, '""') + '"';
             const d = r.dualEval;
+            const modelCell = value => esc(formatGradingModel(value).replace(/^[+\-@=]/, char => "'" + char));
             const durSec = (r.durationMs !== null && r.durationMs !== undefined) ? (r.durationMs / 1000).toFixed(1) : '';
             const delaySec = (r.pacingDelayMs !== null && r.pacingDelayMs !== undefined) ? (r.pacingDelayMs / 1000).toFixed(1) : '';
             return [time, r.presetName, r.gradingMode, r.aiScore, r.finalScore,
@@ -665,7 +668,8 @@ const HistoryManager = {
                 d?.diff ?? '',
                 d?.result === 'consensus' ? '共识' : d?.result === 'arbitration' ? '仲裁' : d?.result === 'average-fallback' ? '取平均' : '',
                 d?.arbScore ?? '', esc(d?.arbAnalysis ?? ''),
-                durSec, delaySec, r.reviewStatus === 'pending' ? '待复核' : r.reviewStatus === 'reviewed' ? '已复核' : '', esc(r.reviewReason || '')
+                durSec, delaySec, r.reviewStatus === 'pending' ? '待复核' : r.reviewStatus === 'reviewed' ? '已复核' : '', esc(r.reviewReason || ''),
+                modelCell(d ? null : r.gradingModel), modelCell(d?.modelA), modelCell(d?.modelB), modelCell(d?.arbitrationModel)
             ].join(',');
         }).join('\n');
         this._download(header + rows, '评阅历史_' + this._fileTimestamp() + '.csv', 'text/csv;charset=utf-8');
@@ -673,7 +677,14 @@ const HistoryManager = {
 
     exportJSON(records) {
         records = records || this.records;
-        this._download(JSON.stringify(records, null, 2), '评阅历史_' + this._fileTimestamp() + '.json', 'application/json');
+        const exported = records.map(record => {
+            const dual = record.dualEval;
+            const targets = dual ? { modelA: formatGradingModel(dual.modelA), modelB: formatGradingModel(dual.modelB),
+                arbitration: formatGradingModel(dual.arbitrationModel) } : { grading: formatGradingModel(record.gradingModel) };
+            const modelTargets = Object.fromEntries(Object.entries(targets).filter(([, value]) => value));
+            return Object.keys(modelTargets).length ? { ...record, modelTargets } : record;
+        });
+        this._download(JSON.stringify(exported, null, 2), '评阅历史_' + this._fileTimestamp() + '.json', 'application/json');
     },
 
     // base64（可含 data: 前缀）→ Uint8Array
@@ -795,6 +806,10 @@ const HistoryManager = {
                 return b64 ? `<img src="data:image/png;base64,${escHistDeep(b64)}" style="max-width:100%;border-radius:6px;margin-top:8px;">` : '';
             }).join('');
             const d = r.dualEval;
+            const modelText = value => {
+                const target = formatGradingModel(value);
+                return target ? `<div class="model-source">${escHistDeep(target)}</div>` : '';
+            };
             const dualHtml = d ? `
                 <div style="margin:8px 0;padding:10px 14px;background:#f8f8f8;border-radius:8px;border:1px solid #e5e5e5;">
                     <div style="font-size:12px;font-weight:600;color:#1d1d1f;margin-bottom:8px;">双评结果</div>
@@ -806,17 +821,20 @@ const HistoryManager = {
                     </div>
                     <div style="margin-top:8px;padding:8px 12px;background:#fff;border-radius:6px;border:1px solid #eee;margin-bottom:6px;">
                         <div style="font-size:12px;font-weight:600;margin-bottom:4px;">老师A 评分：<strong>${d.scoreA !== null ? escHistDeep(d.scoreA + '分') : '失败'}</strong></div>
+                        ${modelText(d.modelA)}
                         ${d.detailA ? `<div style="font-size:11px;color:#666;margin-bottom:4px;"><strong>评分依据：</strong><div class="md-content">${renderMd(getGradingOutputText(d.detailA['评分依据'], r, '评分依据'))}</div></div>` : ''}
                         ${d.detailA && d.detailA['分数计算'] ? `<div style="font-size:11px;font-weight:600;"><strong>分数计算：</strong><div class="md-content">${renderMd(d.detailA['分数计算'])}</div></div>` : ''}
                     </div>
                     <div style="margin-top:6px;padding:8px 12px;background:#fff;border-radius:6px;border:1px solid #eee;margin-bottom:6px;">
                         <div style="font-size:12px;font-weight:600;margin-bottom:4px;">老师B 评分：<strong>${d.scoreB !== null ? escHistDeep(d.scoreB + '分') : '失败'}</strong></div>
+                        ${modelText(d.modelB)}
                         ${d.detailB ? `<div style="font-size:11px;color:#666;margin-bottom:4px;"><strong>评分依据：</strong><div class="md-content">${renderMd(getGradingOutputText(d.detailB['评分依据'], r, '评分依据'))}</div></div>` : ''}
                         ${d.detailB && d.detailB['分数计算'] ? `<div style="font-size:11px;font-weight:600;"><strong>分数计算：</strong><div class="md-content">${renderMd(d.detailB['分数计算'])}</div></div>` : ''}
                     </div>
                     ${d.result === 'arbitration' ? `
                     <div style="margin-top:6px;padding:8px 12px;background:rgba(124,58,237,0.04);border-radius:6px;border:1px solid rgba(124,58,237,0.15);">
                         <div style="font-size:12px;font-weight:600;color:#7c3aed;margin-bottom:4px;">仲裁结果：<strong>${d.arbScore !== undefined ? escHistDeep(d.arbScore + '分') : '—'}</strong></div>
+                        ${modelText(d.arbitrationModel)}
                         ${d.arbAnalysis ? `<div style="font-size:11px;color:#666;line-height:1.5;"><strong>仲裁分析：</strong><div class="md-content">${renderMd(d.arbAnalysis)}</div></div>` : ''}
                     </div>` : ''}
                 </div>
@@ -828,6 +846,7 @@ const HistoryManager = {
                         <span style="font-size:16px;font-weight:600;">${escHistDeep(scoreText)}${typeof r.finalScore === 'number' ? '分' : ''}${markedRow}</span>
                     </div>
                     ${correctedRow}
+                    ${d ? '' : modelText(r.gradingModel)}
                     ${dualHtml}
                     <div style="font-size:13px;color:#4a4a4a;margin:8px 0;line-height:1.6;">
                         <div><strong>识别答案：</strong><div class="md-content">${renderMd(getGradingOutputText(r.studentAnswer, r, '识别答案', '未能识别'))}</div></div>
@@ -847,7 +866,9 @@ const HistoryManager = {
 <style>
     body { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", sans-serif; max-width: 800px; margin: 0 auto; padding: 40px 20px; color: #1d1d1f; }
     h1 { font-size: 20px; margin-bottom: 4px; }
+    :root { color-scheme: light only; background: #fff; }
     .meta { color: #86868b; font-size: 13px; margin-bottom: 24px; }
+    .model-source { color: #475569; font-size: 12px; margin: 4px 0 8px; overflow-wrap: anywhere; }
     .md-content { display: inline; }
     .md-content p { margin: 0 0 6px; }
     .md-content ul, .md-content ol { margin: 4px 0; padding-left: 20px; }
@@ -984,6 +1005,7 @@ HistoryManager.init().catch(e => console.error('[历史] 初始化失败:', e));
 
 // ========== 历史面板 UI ==========
 function showHistoryPanel() {
+    if (typeof activeMultiPaperReview !== 'undefined') activeMultiPaperReview?.suspendForSettings();
     const old = document.getElementById('ai-history-panel');
     if (old) { old.previousElementSibling?.id === 'ai-history-overlay' && old.previousElementSibling.remove(); old.remove(); return; }
 
@@ -1132,6 +1154,8 @@ function showHistoryPanel() {
             .hist-item-main { min-width:0; }
             .hist-item-top { display:flex; align-items:center; gap:8px; min-width:0; margin-bottom:8px; }
             .hist-item-time { color:#667085 !important; font-size:12px; font-weight:700; white-space:nowrap; }
+            .hist-model-list { display:flex; flex-wrap:wrap; gap:2px 12px; margin:4px 0; font-size:12px; color:var(--fp-muted,#475569); overflow-wrap:anywhere; }
+            .hist-model-list span { min-width:0; }
             .hist-item-meta { color:#667085 !important; font-size:12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
             .hist-item-tags { display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-top:8px; }
             .hist-tag { display:inline-flex; align-items:center; height:20px; padding:0 7px; border-radius:5px; font-size:11px; font-weight:700; }
@@ -1438,7 +1462,7 @@ function showHistoryPanel() {
                 }
             }
             dialog = document.createElement('dialog');
-            dialog.style.cssText = 'box-sizing:border-box;width:min(360px,calc(100% - 32px));padding:22px;border:1px solid GrayText;border-radius:12px;color:CanvasText;background:Canvas;color-scheme:light dark;font:inherit;';
+            dialog.style.cssText = 'box-sizing:border-box;width:min(360px,calc(100% - 32px));padding:22px;border:1px solid #dce3ed;border-radius:12px;color:#172033;background:#fff;color-scheme:light only;font:inherit;';
             dialog.setAttribute('aria-labelledby', 'hist-export-progress-title');
             dialog.innerHTML = `
                 <h2 id="hist-export-progress-title" style="margin:0 0 12px;font-size:17px;">正在导出评阅历史</h2>
@@ -1661,6 +1685,13 @@ function showHistoryPanel() {
 
         // 渲染当前页记录
         listEl.innerHTML = pageRecords.map(r => {
+            const sources = r.dualEval
+                ? [[r.dualEval.modelA, 'A'], [r.dualEval.modelB, 'B'], [r.dualEval.arbitrationModel, '仲裁']]
+                : [[r.gradingModel, '']];
+            const modelSummary = sources.flatMap(([identity, label]) => {
+                const target = formatGradingModel(identity);
+                return target ? [`<span>${label ? label + ' · ' : ''}${escHistDeep(target)}</span>`] : [];
+            }).join('');
             r = escHistDeep(r); // #299 渲染点转义（含存量记录）
             const time = new Date(r.timestamp).toLocaleString('zh-CN');
             const modeLabel = { normal: '普通', unattended: '无人', trial: '试改' }[r.gradingMode] || r.gradingMode;
@@ -1692,6 +1723,7 @@ function showHistoryPanel() {
                             <span class="hist-item-time">${time}</span>
                             <span class="hist-item-meta">${presetName} · ${modeLabel}模式</span>
                         </div>
+                        ${modelSummary ? `<div class="hist-model-list">${modelSummary}</div>` : ''}
                         <p class="hist-item-text">答案：${answerPreview}</p>
                         <div class="hist-item-tags">${dualTag}${diligenceTag}${imageTag}${markedTag}${correctedTag}</div>
                     </div>
@@ -1821,16 +1853,17 @@ function showHistoryPanel() {
 // ========== 历史详情（右侧抽屉） ==========
 function showHistoryDetail(record) {
     if (!record) return;
-    const old = document.getElementById('ai-history-detail');
-    if (old) old.remove();
+    document.getElementById('ai-history-detail')?.remove();
+    document.getElementById('ai-history-detail-drawer')?.remove();
 
     const drawerOverlay = document.createElement('div');
     drawerOverlay.id = 'ai-history-detail';
     drawerOverlay.style.cssText = 'position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,0.2);z-index:2147483647;opacity:0;transition:opacity 0.25s;';
 
     const drawer = document.createElement('div');
+    drawer.id = 'ai-history-detail-drawer';
     drawer.style.cssText = `
-        position:fixed;top:0;right:0;width:480px;max-width:94vw;height:100vh;
+        position:fixed;top:0;right:0;width:480px;max-width:94vw;height:100vh;color-scheme:light only;color:#172033;
         background:rgba(255,255,255,0.96);backdrop-filter:blur(32px) saturate(180%);
         border-left:1px solid rgba(0,0,0,0.06);
         box-shadow:-8px 0 40px rgba(0,0,0,0.08);
@@ -1840,6 +1873,14 @@ function showHistoryDetail(record) {
         overflow:hidden;
     `;
 
+    const modelText = value => {
+        const target = formatGradingModel(value);
+        return target ? `<div style="color:var(--fp-muted,#475569);font-size:12px;margin:4px 0 8px;overflow-wrap:anywhere;">${escHistDeep(target)}</div>` : '';
+    };
+    const models = record.dualEval ? {
+        a: modelText(record.dualEval.modelA), b: modelText(record.dualEval.modelB),
+        arbitration: modelText(record.dualEval.arbitrationModel)
+    } : { grading: modelText(record.gradingModel) };
     record = escHistDeep(record); // #299 渲染点转义（含存量记录，数据层保持原样）
     const time = new Date(record.timestamp).toLocaleString('zh-CN');
     const modeLabel = { normal: '普通', unattended: '无人', trial: '试改' }[record.gradingMode] || record.gradingMode;
@@ -1892,6 +1933,7 @@ function showHistoryDetail(record) {
                 </div>
             </div>` : ''}
             ${record.isCorrected ? `<div style="background:rgba(0,82,255,0.04);border-left:3px solid #0052FF;padding:10px 14px;border-radius:0 8px 8px 0;font-size:12px;color:#0052FF;margin-bottom:16px;line-height:1.5;">${record.correctionReason || '已纠错'}</div>` : ''}
+            ${models.grading || ''}
             ${record.dualEval ? `
             <div style="margin-bottom:16px;">
                 <div style="font-size:11px;color:#86868b;text-transform:uppercase;font-weight:600;letter-spacing:0.5px;margin-bottom:8px;">双评结果</div>
@@ -1911,6 +1953,7 @@ function showHistoryDetail(record) {
                 </div>
                 <div style="padding:10px 14px;background:rgba(0,0,0,0.02);border-radius:8px;border:1px solid rgba(0,0,0,0.04);margin-bottom:10px;">
                     <div style="font-size:12px;font-weight:600;color:#1d1d1f;margin-bottom:8px;">老师A 评分</div>
+                    ${models.a}
                     <div style="display:flex;justify-content:space-between;margin-bottom:8px;">
                         <span style="font-size:12px;color:#666;">得分</span>
                         <span style="font-size:14px;font-weight:600;">${record.dualEval.scoreA !== null ? record.dualEval.scoreA + '分' : '失败'}</span>
@@ -1928,6 +1971,7 @@ function showHistoryDetail(record) {
                 </div>
                 <div style="padding:10px 14px;background:rgba(0,0,0,0.02);border-radius:8px;border:1px solid rgba(0,0,0,0.04);margin-bottom:10px;">
                     <div style="font-size:12px;font-weight:600;color:#1d1d1f;margin-bottom:8px;">老师B 评分</div>
+                    ${models.b}
                     <div style="display:flex;justify-content:space-between;margin-bottom:8px;">
                         <span style="font-size:12px;color:#666;">得分</span>
                         <span style="font-size:14px;font-weight:600;">${record.dualEval.scoreB !== null ? record.dualEval.scoreB + '分' : '失败'}</span>
@@ -1945,7 +1989,8 @@ function showHistoryDetail(record) {
                 </div>
                 ${record.dualEval.result === 'arbitration' ? `
                 <div style="padding:10px 14px;background:rgba(124,58,237,0.04);border-radius:8px;border:1px solid rgba(124,58,237,0.12);">
-                    <div style="font-size:12px;font-weight:600;color:#7c3aed;margin-bottom:8px;">仲裁结果</div>
+                    <div style="font-size:12px;font-weight:600;color:#7c3aed;margin-bottom:8px;">三评仲裁</div>
+                    ${models.arbitration}
                     <div style="display:flex;justify-content:space-between;margin-bottom:8px;">
                         <span style="font-size:12px;color:#7c3aed;">仲裁得分</span>
                         <span style="font-size:14px;font-weight:600;color:#7c3aed;">${record.dualEval.arbScore !== undefined ? record.dualEval.arbScore + '分' : '—'}</span>

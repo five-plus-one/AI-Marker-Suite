@@ -107,6 +107,7 @@ test('内嵌增强图生成紧凑身份并等待整组新图稳定', async () =>
 
 test('增强图直接读取字节，网络下载传递取消信号', async () => {
     const f = fixture(), controller = new AbortController();
+    load(f.e, 'src/core/image.js');
     const fetch = f.a.fetchImageAsBase64;
     let requested;
     f.e.sb.fetchImageAsBase64 = async (url, signal) => { requested = {url, signal}; return 'NETWORK'; };
@@ -115,6 +116,9 @@ test('增强图直接读取字节，网络下载传递取消信号', async () =>
     assert.equal(await fetch('https://oss.test/A.png', controller.signal), 'NETWORK');
     assert.equal(requested.signal, controller.signal);
     await assert.rejects(fetch('data:text/html;base64,AAAA'), /图片格式无效/);
+    f.e.state.isPaused = true;
+    await assert.rejects(fetch(inline('answer'), controller.signal), /用户主动暂停/);
+    assert.equal(await fetch(inline('answer'), controller.signal, { respectGlobalPause: false }), Buffer.from('answer').toString('base64'));
     controller.abort(); await assert.rejects(fetch(inline('answer'), controller.signal), /用户主动暂停/);
 });
 

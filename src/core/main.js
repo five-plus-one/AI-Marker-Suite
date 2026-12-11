@@ -270,6 +270,27 @@ function handleLeaveMarkingPage() {
 }
 
 // ========== 主控流程 ==========
+function calculateGradingResult(result, scoringConfig, maxScore) {
+    const answerLength = result.answerLength ?? (result.studentAnswer || '').replace(/\[(?:未作答|无法辨认)\]|\s/g, '').length;
+    const diligenceLevel = answerLength <= 15 || isExplicitlyBlankGradingResult(result) ? 0 : result.diligenceLevel || 0;
+    const units = scoringConfig.units || [];
+    const aiUnitScores = result.subScores?.map((score, index) => ({
+        ...score,
+        roundStep: (result.scopedQuestionsTotalOnly ? score.roundStep : units[index]?.roundStep) || scoringConfig.roundStep
+    })) || null;
+    return {
+        diligenceLevel,
+        ...ScoreCalculator.calculate({
+            aiScore: result.rawScore ?? result.score,
+            diligenceLevel,
+            maxScore,
+            scoringConfig,
+            aiUnitScores,
+            totalOnly: result.scopedQuestionsTotalOnly
+        })
+    };
+}
+
 async function startAutoGrading() {
     if (!window.aiGradingState.isRunning || window.aiGradingState.isPaused) return;
     const activeAdapter = window.__AI_MARKER_ADAPTER__;
@@ -277,6 +298,11 @@ async function startAutoGrading() {
     if (startError) {
         stopAutoGrading();
         showToast(startError);
+        return;
+    }
+    if (activeAdapter?.isMultiPaperMode?.()) {
+        stopAutoGrading();
+        showToast('已切换到批量阅卷，请点击 AI 批改继续');
         return;
     }
     if (stopIfGradingTaskChanged()) return;
@@ -309,6 +335,10 @@ async function startAutoGrading() {
         await verifyNextGradingPaper(runContext);
 
         // 使用新的配置获取方式（优先工作流，回退直接配置）
+        const originalConfig = PresetManager.getActiveCallConfig();
+        if (originalConfig.officialApiLine) await refreshOfficialModelAccess();
+        requireCurrentGradingContext(runContext);
+        const configRevision = gradingSettingsRevision();
         const config = JSON.parse(JSON.stringify(PresetManager.getActiveCallConfig()));
         if (!config.apiKey && !config.officialAccountId) {
             openSettingsPanel();
@@ -342,9 +372,20 @@ async function startAutoGrading() {
 
         // 获取工作流信息（用于双评判断）
         const workflowId = presetConfig.workflowId;
-        const sourceWorkflow = workflowId ? WorkflowManager.getWorkflow(workflowId) : null;
+        const sourceWorkflow = workflowId ? (PresetManager.getGradingWorkflow?.(presetConfig) ?? WorkflowManager.getWorkflow(workflowId)) : null;
         const workflow = sourceWorkflow ? JSON.parse(JSON.stringify(sourceWorkflow)) : null;
         const isDualEval = workflow && workflow.dualEval && workflow.dualEval.enabled;
+        if (typeof GradingTelemetry !== 'undefined') {
+            const question = runContext.questionBaseline || readGradingQuestionContext(runContext.adapter);
+            const units = presetConfig.questionEvidence?.enabled && presetConfig.questionEvidence.questions?.length
+                ? presetConfig.questionEvidence.questions : effectiveUnits;
+            const session = GradingTelemetry.updateSingle(runContext.adapter, config, workflow,
+                window.aiGradingState.gradingMode, batch?.enabled ? batch.targetCount : 0, () => {
+                    const state = window.aiGradingState;
+                    return state.isPaused ? 'paused' : state.isRunning ? null : 'stopped';
+                }, { presetName: runContext.presetName, question: question?.question, units });
+            session?.status('running');
+        }
         const diagnosticGradingId = typeof DiagnosticLog === 'undefined' ? undefined : DiagnosticLog.traceId();
         if (diagnosticGradingId) DiagnosticLog.record('core/main.js', '读取本卷批改配置', {
             gradingId: diagnosticGradingId, taskId: runContext.taskId, paperId: runContext.paperId,
@@ -549,27 +590,49 @@ async function startAutoGrading() {
         await retryUnattendedStep(runContext, 'score-ready', () => requireGradingContextTarget(runContext),
             context => requireGradingContextTarget(context, false));
         diagnostic?.grading('scoring-request-started', runContext, { imageCount: base64DataArray.length, dual: !!isDualEval });
-        // 根据是否启用双评，选择调用方式
-        const outputObservation = { upgraded: false };
-        const outputLimitKey = JSON.stringify({
-            preset: PresetManager.data.active,
-            workflowId,
-            model: workflow?.model || config.model,
-            dualEval: workflow?.dualEval || null,
-            endpoint: config.endpoint,
-            outputLimitEnabled: config.outputLimitEnabled !== false,
-            maxOutputTokens: config.maxOutputTokens || 2048
-        });
-        const gradingConfig = { ...config, workflowId, workflowSnapshot: workflow, outputObservation, outputLimitKey, diagnosticGradingId,
+        const makeRequest = (current, workflowSnapshot, revision) => ({
+            ...current, workflowSnapshot, settingsRevision: revision,
+            outputObservation: { upgraded: false }, diagnosticGradingId,
+            outputLimitKey: JSON.stringify({
+                preset: runContext.presetName, workflow: workflowSnapshot, model: current.model, endpoint: current.endpoint,
+                outputLimitEnabled: current.outputLimitEnabled !== false, maxOutputTokens: current.maxOutputTokens || 2048
+            }),
             signal: runContext.controller.signal,
-            imageGateRemovedCount: window.aiGradingState.imageGateRemovedCount || 0 };
-        const result = await requestGradingWithRecognitionRetry(runContext, async (unattendedRetryBudget) => isDualEval
-            ? await callDualEvaluation(base64DataArray, { ...gradingConfig, unattendedRetryBudget }, (streamedText) => {
-                if (isGradingContextCurrent(runContext) && window.aiGradingState.gradingMode !== 'unattended') updateStreamPanel(streamedText);
-            })
-            : await callAIGrading(base64DataArray, { ...gradingConfig, unattendedRetryBudget }, (streamedText) => {
-                if (isGradingContextCurrent(runContext) && window.aiGradingState.gradingMode !== 'unattended') updateStreamPanel(streamedText);
-            }), () => confirmStudentAnswerStatus(base64DataArray, gradingConfig));
+            imageGateRemovedCount: window.aiGradingState.imageGateRemovedCount || 0
+        });
+        let gradingConfig = makeRequest(config, workflow, configRevision);
+        runContext.refreshScoreSettings = () => {
+            const revision = gradingSettingsRevision();
+            if (gradingConfig.settingsRevision === revision) return false;
+            if (PresetManager.data.active !== runContext.presetName ||
+                (runContext.taskId && runContext.taskId !== readGradingTaskIdentifier())) {
+                throw new Error('评分方案或题块已切换，请核对当前答卷');
+            }
+            const preset = JSON.parse(JSON.stringify(PresetManager.getCurrentConfig()));
+            const current = JSON.parse(JSON.stringify(PresetManager.getActiveCallConfig()));
+            const units = PresetManager.getScoringUnits?.() || preset.scoring?.units || [];
+            const maxScore = PresetManager.getMaxScore();
+            if (maxScore !== gradingMaxScore || units.length !== effectiveUnits.length ||
+                units.some((unit, index) => Number(unit.maxScore) !== Number(effectiveUnits[index].maxScore))) {
+                throw new Error('给分项目已变化，请先核对本题满分与给分项');
+            }
+            if ((!current.apiKey && !current.officialAccountId) || !extractFieldText(preset.answer).trim()
+                || !extractFieldText(preset.rubric).trim()) throw new Error('请先核对参考答案、评分标准和模型');
+            preset.scoring = { ...preset.scoring, maxScore, units: JSON.parse(JSON.stringify(units)) };
+            current.scoring = preset.scoring;
+            const next = preset.workflowId ? (PresetManager.getGradingWorkflow?.(preset) ?? WorkflowManager.getWorkflow(preset.workflowId)) : null;
+            gradingConfig = makeRequest(current, next, revision);
+            runContext.configuration = preset;
+            runContext.gradingMode = runContext.adapter?.requiresGradingConfirmation?.() ? 'trial' : preset.gradingMode;
+            return true;
+        };
+        const updateGradingStream = text => {
+            if (isGradingContextCurrent(runContext) && window.aiGradingState.gradingMode !== 'unattended') updateStreamPanel(text);
+        };
+        const result = await requestGradingWithRecognitionRetry(runContext, async unattendedRetryBudget => {
+            const evaluate = gradingConfig.workflowSnapshot?.dualEval?.enabled ? callDualEvaluation : callAIGrading;
+            return evaluate(base64DataArray, { ...gradingConfig, unattendedRetryBudget }, updateGradingStream);
+        }, () => confirmStudentAnswerStatus(base64DataArray, gradingConfig));
 
         requireCurrentGradingContext(runContext);
         hideStreamPanel();
@@ -578,40 +641,10 @@ async function startAutoGrading() {
         diagnostic?.grading('scoring-request-finished', runContext, { hasScore: Number.isFinite(result.score) });
         if (result.score !== undefined && result.score !== null) {
             recordOutputLimitOutcome(gradingConfig);
-            const scoringConfig = presetConfig.scoring || { roundStep: 1, roundMethod: 'round' };
-            const maxScore = gradingMaxScore;
-
-            // 字数 ≤ 15 或未作答时，强制无勤勉分
-            let diligenceLevel = result.diligenceLevel || 0;
-            const answerLen = result.answerLength ?? (result.studentAnswer || '').replace(/\[(?:未作答|无法辨认)\]|\s/g, '').length;
-            const explicitlyBlank = isExplicitlyBlankGradingResult(result);
-            if (answerLen <= 15 || explicitlyBlank) diligenceLevel = 0;
-
-            // 使用 ScoreCalculator 统一计算流水线
-            // 将配置中的 roundStep 合并到 AI 返回的小题分数中
-            const configUnits = scoringConfig.units || [];
-            const aiUnitScores = result.subScores
-                ? result.subScores.map((sq, i) => ({
-                    ...sq,
-                    roundStep: (result.scopedQuestionsTotalOnly ? sq.roundStep : configUnits[i]?.roundStep) || scoringConfig.roundStep
-                }))
-                : null;
-
-            const calculated = ScoreCalculator.calculate({
-                aiScore: result.rawScore ?? result.score,
-                diligenceLevel,
-                maxScore,
-                scoringConfig,
-                aiUnitScores,
-                totalOnly: result.scopedQuestionsTotalOnly
-            });
-
-            const { finalScore, finalUnitScores, bonus: roundedBonus, breakdown } = calculated;
+            const scoringConfig = runContext.configuration.scoring || { roundStep: 1, roundMethod: 'round' };
+            const { finalScore, finalUnitScores, bonus: roundedBonus, breakdown, diligenceLevel } =
+                calculateGradingResult(result, scoringConfig, gradingMaxScore);
             const platformUnitScores = result.scopedQuestionsTotalOnly ? null : finalUnitScores;
-            if (isAnswerStatusCheckEnabled(presetConfig)) {
-                requireGradingEvidence(result, [finalScore, ...(finalUnitScores || []).map(unit => unit.score)]);
-            }
-
             window.aiGradingState.currentStudentAnswer = result.studentAnswer || '未能识别';
             window.aiGradingState.errorRetryCount = 0;
             // ===== 离开批改页检查（先于答卷校验：填分/提交必须在批改页上）=====
@@ -659,6 +692,7 @@ async function startAutoGrading() {
                 scoringDetails,
                 answerStatus: getGradingAnswerStatus(result),
                 dualEval: result.dualEval || null,
+                gradingModel: result.gradingModel,
                 rawScore: result.rawScore || result.score,
                 diligence: {
                     level: diligenceLevel,
@@ -670,7 +704,7 @@ async function startAutoGrading() {
                 blankRatios: blankRatiosData
             });
         } else {
-            throw missingGradingScore();
+            throw withGradingModel(missingGradingScore(), result?.gradingModel || gradingConfig);
         }
 
     } catch (error) {
@@ -684,6 +718,11 @@ async function startAutoGrading() {
 
         console.error('❌ 打分失败:', error);
         diagnostic?.grading('grading-paused', runContext, { reason: 'grading-error' }, { error, persist: true });
+        if (typeof GradingTelemetry !== 'undefined') {
+            const session = GradingTelemetry.single();
+            session?.add(error?.code === 'GRADING_EVIDENCE_REVIEW' ? { review: 1 } : { failed: 1 });
+            session?.status('paused');
+        }
         console.error('❌ 批改失败，已暂停:', error);
         window.aiGradingState.isRunning = false;
         window.aiGradingState.isPaused = true;
@@ -693,7 +732,7 @@ async function startAutoGrading() {
             btn.classList.remove('running', 'unattended', 'trial');
             btn.classList.add('paused');
         }
-        showToast(`批改已暂停：${error.message}。检查后可继续批改`);
+        showToast(`批改已暂停：${gradingFailureMessage(error, error.modelTarget ? undefined : error.message)}。检查后可继续批改`, 'error');
     }
 }
 
@@ -728,14 +767,14 @@ function initBatchProgress() {
     }
 }
 
-function updateBatchProgress() {
+function updateBatchProgress(count = 1) {
     const batch = window.aiGradingState.batchProgress;
     if (!batch.enabled) {
         console.log('📊 [诊断] updateBatchProgress — batch.enabled=false，跳过');
         return;
     }
 
-    batch.currentCount++;
+    batch.currentCount += count;
     sessionStorage.setItem('ai-batch-current-count', batch.currentCount.toString());
     console.log(`📊 [诊断] updateBatchProgress — 已批阅: ${batch.currentCount}/${batch.targetCount}`);
 
