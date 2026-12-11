@@ -138,24 +138,34 @@ test('接口默认额度截断时不使用部分评分或重复请求', async ()
     assert.equal(requests.length, 1);
 });
 
-test('官方快速批改超时重试后遇到 4096 截断，明确提高总输出额度', async () => {
+test('官方快速批改超时重试后按 4096、8192、16384 提额，并消耗总重试次数', async () => {
     const truncated = event({ delta: { content: '得分：1' }, finish_reason: 'length' }, { completion_tokens: 4096 });
-    const full = event({ delta: { content: '得分：8' }, finish_reason: 'stop' }, { completion_tokens: 4600 });
-    const { call, requests, diagnostics } = setup([{ kind: 'timeout' }, { body: truncated }, { body: full }], {
+    const exhaustedByReasoning = event({ delta: { reasoning_content: '核对' }, finish_reason: 'length' }, {
+        completion_tokens: 8192, completion_tokens_details: { reasoning_tokens: 8192 },
+    });
+    const full = event({ delta: { content: '得分：8' }, finish_reason: 'stop' }, { completion_tokens: 9200 });
+    const requestBudget = { remaining: 4 };
+    const { call, requests, diagnostics } = setup([
+        { kind: 'timeout' }, { body: truncated }, { body: exhaustedByReasoning }, { body: full },
+    ], {
         ...config, endpoint: 'https://api.ai.five-plus-one.com/v1/chat/completions', model: 'aimarker-fast', outputLimitEnabled: false,
+        requestBudget, retryPolicy: { maxRetries: 3 },
     });
     assert.equal(await call(), '得分：8');
-    assert.equal(requests.length, 3);
+    assert.equal(requests.length, 4);
+    assert.equal(requestBudget.remaining, 0);
     assert.deepEqual(requests[1], requests[0]);
     assert.equal(Object.hasOwn(requests[0], 'max_tokens'), false);
     assert.equal(Object.hasOwn(requests[0], 'max_completion_tokens'), false);
-    assert.equal(Object.hasOwn(requests[2], 'max_tokens'), false);
-    assert.equal(requests[2].max_completion_tokens, 8192);
+    for (const [index, cap] of [[2, 8192], [3, 16384]]) {
+        assert.equal(Object.hasOwn(requests[index], 'max_tokens'), false);
+        assert.equal(requests[index].max_completion_tokens, cap);
+    }
     const attempts = diagnostics().filter(entry => entry.message === '发出模型请求');
-    assert.deepEqual(attempts.map(entry => entry.details.maxOutputTokens), [null, null, 8192]);
+    assert.deepEqual(attempts.map(entry => entry.details.maxOutputTokens), [null, null, 8192, 16384]);
 });
 
-test('官方快速批改仅提高一次总输出额度，仍截断时停止', async () => {
+test('官方快速批改到达总输出重试上限，仍截断时停止', async () => {
     const truncated = event({ delta: { content: '得分：1' }, finish_reason: 'length' }, { completion_tokens: 9000 });
     const { call, requests } = setup([{ body: truncated }, { body: truncated }], {
         ...config, endpoint: 'https://api.ai.five-plus-one.com/v1/chat/completions', model: 'aimarker-fast', maxOutputTokens: 8192,
