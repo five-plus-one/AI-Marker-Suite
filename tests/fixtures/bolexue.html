@@ -111,6 +111,20 @@ form.addEventListener('submit', async event => {
     beginListeners.forEach(listener => listener(manager, { get_postBackElement: () => button, get_request: () => request }));
     if (outcome === 'unknown') return;
     await delay(45);
+    let canReadStatus = true;
+    const response = {
+        get_webRequest: () => request,
+        get_responseAvailable: () => true,
+        get_aborted: () => false,
+        get_timedOut: () => false,
+        get_statusCode() {
+            if (!canReadStatus) throw new Error('Cannot call get_statusCode outside of a completed event handler.');
+            return outcome === 'http-error' ? 500 : 200;
+        },
+    };
+    const error = response.get_statusCode() === 200 ? null : new Error('Postback failed');
+    canReadStatus = false;
+    await delay(25); // The page finishes loading scripts after the executor releases the response.
     if (outcome === 'accepted' && review) {
         for (const input of inputs()) {
             const rendered = input.cloneNode();
@@ -123,10 +137,11 @@ form.addEventListener('submit', async event => {
         inputs().forEach(input => input.value = '');
         total.textContent = '0';
         setTimeout(() => void showImages(multi ? ['c', 'd'] : ['c']), 450);
+    } else if (outcome === 'http-error') {
+        count.textContent = String(Number(count.textContent) + 1);
     }
     busy = false;
-    const response = { get_webRequest: () => request, get_responseAvailable: () => true, get_statusCode: () => 200 };
-    endListeners.forEach(listener => listener(manager, { get_response: () => response, get_error: () => null }));
+    endListeners.forEach(listener => listener(manager, { get_response: () => response, get_error: () => error }));
 });
 </script>
 <script src="/__fixture/ai_marker.user.js"></script>
@@ -215,8 +230,10 @@ async function waitFor(predicate) {
                     '回评只收到 HTTP 响应时不会宣告保存成功或重复提交');
             } else {
                 confirmButton().click();
-                await waitFor(() => adapter.getPaperIdentity() && adapter.getPaperIdentity() !== first);
-                assert(submissions.length === 1 && submissions[0][0] === '6.5' && adapter.getPaperIdentity() !== first,
+                const advanced = () => adapter.lastSubmitError === '' && Boolean(adapter.getPaperIdentity())
+                    && adapter.getPaperIdentity() !== first;
+                await waitFor(advanced);
+                assert(submissions.length === 1 && submissions[0][0] === '6.5' && advanced(),
                     '试改确认后保存一次并进入下一份');
             }
         } else {
@@ -243,10 +260,11 @@ async function waitFor(predicate) {
             assert(await adapter.waitForNextPaper(urls[0], { paperId: first, taskId }) && submissions.length === 1, '同题新图稳定后换卷');
 
             await adapter.gatherAnswerImages();
-            outcome = multi ? 'unknown' : 'rejected';
+            outcome = multi ? 'unknown' : 'http-error';
             const cancellation = new AbortController();
             if (multi) setTimeout(() => cancellation.abort(), 85);
-            assert(adapter.fillScores(values) && !await adapter.submitGrade({ signal: cancellation.signal }), '回执不明或评卷量未增加时停止');
+            assert(adapter.fillScores(values) && !await adapter.submitGrade({ signal: cancellation.signal }),
+                '回执缺失或请求失败时停止，即使评卷量增加也要核对');
             assert(!await adapter.submitGrade() && submissions.length === 2 && !beginListeners.size && !endListeners.size,
                 '防止重复提交并清理监听');
         }

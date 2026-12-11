@@ -254,9 +254,11 @@ const BolexueAdapter = {
         const end = (_sender, args) => {
             const response = args.get_response();
             if (!request || request !== response?.get_webRequest()) return;
-            complete = true;
+            // endRequest may run after the executor has released the HTTP status.
+            // PageRequestManager reports HTTP and postback failures through get_error().
             successful = !args.get_error() && response.get_responseAvailable()
-                && response.get_statusCode() >= 200 && response.get_statusCode() < 300;
+                && !response.get_aborted() && !response.get_timedOut();
+            complete = true;
         };
         let manager;
         let button;
