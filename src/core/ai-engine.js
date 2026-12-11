@@ -873,7 +873,7 @@ function aiHttpErrorMessage(status, billingLimit) {
     return 'AI 服务暂时无法完成批改，请检查线路和模型设置';
 }
 
-function callAIOnce(prompt, base64DataArray, config, onStreamUpdate, extraImages, maxTokens) {
+function callAIOnce(prompt, base64DataArray, config, onStreamUpdate, extraImages, maxTokens, maxCompletionTokens = null) {
     let apiKey = config.apiKey;
     if (config.officialAccountId) {
         const account = markerManagedAccount();
@@ -930,7 +930,8 @@ function callAIOnce(prompt, base64DataArray, config, onStreamUpdate, extraImages
             messages: [{ role: "user", content: messageContent }],
             stream: true
         };
-        if (maxTokens !== null) requestBody.max_tokens = maxTokens;
+        if (maxCompletionTokens !== null) requestBody.max_completion_tokens = maxCompletionTokens;
+        else if (maxTokens !== null) requestBody.max_tokens = maxTokens;
 
         // 如果配置了思考链深度，添加 reasoning_effort 参数
         if (config.reasoningEffort === 'disabled') {
@@ -1107,6 +1108,9 @@ function callAIOnce(prompt, base64DataArray, config, onStreamUpdate, extraImages
                         ? 'AI回答达到接口输出上限，结果不完整；请检查模型设置后继续批改'
                         : 'AI回答达到设定的输出上限，结果不完整');
                     error.code = 'OUTPUT_TRUNCATED';
+                    if (Number.isSafeInteger(usage?.completion_tokens) && usage.completion_tokens > 0) {
+                        error.completionTokens = usage.completion_tokens;
+                    }
                     return reject(error);
                 }
                 if (finishReason && finishReason !== 'stop') return reject(new Error(`AI响应未正常完成 (${finishReason})`));
@@ -1211,7 +1215,7 @@ function classifyTransientError(error, policy) {
     return null;
 }
 
-// 每次先遵循用户设置；截断时仅升级一次，由接口决定重试请求的输出额度。
+// 每次先遵循用户设置。截断重试遵循模型支持的输出参数。
 async function callAI(prompt, base64DataArray, config, onStreamUpdate, extraImages) {
     config = { ...config, signal: config.signal || window.aiGradingState.abortController?.signal };
     if (typeof DiagnosticLog !== 'undefined') config.diagnosticCallId = DiagnosticLog.traceId();
@@ -1235,6 +1239,8 @@ async function callAI(prompt, base64DataArray, config, onStreamUpdate, extraImag
     const configuredLimit = Number(config.maxOutputTokens);
     let maxTokens = config.outputLimitEnabled === false || policy?.useProviderDefault
         ? null : (Number.isSafeInteger(configuredLimit) && configuredLimit > 0 ? configuredLimit : 2048);
+    const supportsCompletionBudget = config.model === 'aimarker-fast' && isTrustedOfficialEndpoint(config.endpoint);
+    let maxCompletionTokens = null;
     let upgraded = false;
     let serverRetried = 0;
     let transientRetried = 0;
@@ -1242,11 +1248,11 @@ async function callAI(prompt, base64DataArray, config, onStreamUpdate, extraImag
         if (config.signal?.aborted) throw new Error('用户主动暂停');
         if (budget && budget.remaining-- <= 0) throw new Error('AI请求次数已达到上限');
         try {
-            const result = await callAIOnce(prompt, base64DataArray, config, onStreamUpdate, extraImages, maxTokens);
+            const result = await callAIOnce(prompt, base64DataArray, config, onStreamUpdate, extraImages, maxTokens, maxCompletionTokens);
             if (switched && !config.signal?.aborted && routes.revision === officialApiRoutes.revision) {
                 officialApiFallback = line === preferred ? null : { preferred: preferred.id, line: line.id, expires: Date.now() + 300000 };
             }
-            if (upgraded && config.outputObservation) config.outputObservation.upgraded = true;
+            if (upgraded && maxCompletionTokens === null && config.outputObservation) config.outputObservation.upgraded = true;
             return result;
         } catch (error) {
             const canRetry = unattendedBudget ? unattendedBudget.remaining > 0
@@ -1264,12 +1270,19 @@ async function callAI(prompt, base64DataArray, config, onStreamUpdate, extraImag
                 onStreamUpdate?.('当前端点连接失败，正在尝试另一条线路…');
                 continue;
             }
-            if (error.code === 'OUTPUT_TRUNCATED' && maxTokens !== null && !upgraded) {
+            if (error.code === 'OUTPUT_TRUNCATED' && !upgraded && (supportsCompletionBudget || maxTokens !== null)) {
+                if (supportsCompletionBudget) {
+                    // 豆包的总输出上限同时覆盖推理和评分正文。
+                    const previousBudget = Math.max(4096, maxTokens ?? 0, error.completionTokens ?? 0);
+                    const retryBudgetCeiling = 16384;
+                    if (previousBudget >= retryBudgetCeiling) throw error;
+                    maxCompletionTokens = Math.min(previousBudget * 2, retryBudgetCeiling);
+                }
                 if (unattendedBudget && !await unattendedBudget.retry(undefined, 'output-limit')) throw error;
                 upgraded = true;
                 maxTokens = null;
                 if (typeof DiagnosticLog !== 'undefined') DiagnosticLog.record('core/ai-engine.js', '重试模型请求', {
-                    callId: config.diagnosticCallId, reason: '输出达到上限',
+                    callId: config.diagnosticCallId, reason: '输出达到上限', maxOutputTokens: maxCompletionTokens,
                 });
                 if (onStreamUpdate) onStreamUpdate('回答较长，正在继续分析…');
                 continue;
