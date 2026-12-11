@@ -163,7 +163,7 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
             'congyi-batch-flow', 'congyi-batch-rejected',
             'qiguang-original-deployment', 'qiguang-public-deployment', 'qiguang-private-deployment', 'qiguang-domain-deployment',
             'qiguang-late-deployment', 'qiguang-module-negative', 'qiguang-form-negative', 'ameqp-fast', 'ameqp-slow',
-            'ameqp-multi', 'ameqp-fill-palette', 'ameqp-fill-keyboard', 'ameqp-unknown', 'ameqp-prefixed', 'ameqp-query', 'ameqp-unknown-multi', 'ameqp-mixed', 'qiguang-zhenxue-deployment',
+            'ameqp-multi', 'ameqp-fill-palette', 'ameqp-fill-keyboard', 'ameqp-fill-single', 'ameqp-unknown', 'ameqp-prefixed', 'ameqp-query', 'ameqp-unknown-multi', 'ameqp-mixed', 'qiguang-zhenxue-deployment',
             'qiguang-zhenxue-late', 'qiguang-zhenxue-module-negative',
             'jzsmartedu-ready', 'jzsmartedu-scoreboard', 'jzsmartedu-late', 'jzsmartedu-spa', 'jzsmartedu-foreign-route',
             'dongni-scoreboard', 'dongni-keyboard', 'dongni-spa', 'dongni-foreign-route',
@@ -221,6 +221,7 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
         const qiwangHtml = fs.readFileSync(path.join(root, 'tests/fixtures/qiwang.html'), 'utf8');
         const dcesaHtml = fs.readFileSync(path.join(root, 'tests/fixtures/dcesa.html'), 'utf8');
         const xkwCloudHtml = fs.readFileSync(path.join(root, 'tests/fixtures/xkw-cloud.html'), 'utf8');
+        const wentongyunHtml = fs.readFileSync(path.join(root, 'tests/fixtures/wentongyun.html'), 'utf8');
         const qitianHtml = fs.readFileSync(path.join(root, 'tests/fixtures/qitian.html'), 'utf8');
         const xinjiaoyuHtml = fs.readFileSync(path.join(root, 'tests/fixtures/xinjiaoyu.html'), 'utf8');
         const hanhanHtml = fs.readFileSync(path.join(root, 'tests/fixtures/hanhan.html'), 'utf8');
@@ -256,7 +257,14 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
                     return;
                 }
                 let body = '', type = 'text/plain', status = 404;
-                if (url.origin === 'https://yue.cyeeedu.com' && url.pathname === '/') {
+                if (url.hostname === 'www.wtjy.com' && url.pathname === '/') {
+                    body = wentongyunHtml; type = 'text/html; charset=utf-8'; status = 200;
+                } else if (url.hostname === 'www.wtjy.com' && url.pathname === '/dist/ai_marker.user.js') {
+                    body = bundle; type = 'application/javascript'; status = 200;
+                } else if (url.hostname === 'static.wtjy.com' && url.pathname === '/fixture/answer.png') {
+                    body = '<svg xmlns="http://www.w3.org/2000/svg" width="900" height="620"><text x="20" y="40">Practice answer</text></svg>';
+                    type = 'image/svg+xml'; status = 200;
+                } else if (url.origin === 'https://yue.cyeeedu.com' && url.pathname === '/') {
                     body = url.searchParams.get('fixture')?.startsWith('batch-') ? congyiBatchHtml : congyiHtml;
                     type = 'text/html; charset=utf-8'; status = 200;
                 } else if (url.origin === 'https://csourcen.cyeeedu.com' && /^\/fixture\/congyi\/[abcde]\.png$/.test(url.pathname)) {
@@ -462,7 +470,7 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
                         .replace('data-main="examOnlineOrc.js"', 'data-main="other.js"')
                         .replace('data-requiremodule="examOnlineOrc"', 'data-requiremodule="other"');
                     type = 'text/html; charset=utf-8'; status = 200;
-                } else if (url.pathname === '/AMEQP/Webroot/mar/mar_mark.aspx') {
+                } else if (/^\/ameqp\/Webroot\/mar\/mar_mark\.aspx$/i.test(url.pathname)) {
                     body = ameqpHtml; type = 'text/html; charset=utf-8'; status = 200;
                 } else if (/^\/answers\/(?:\d+|scan_\d+)_\d+_\d+_\d+\.svg$/.test(url.pathname)
                     || /^\/answers\/生物地理_\d+\.svg$/.test(decodeURIComponent(url.pathname)) || url.pathname === '/answers/image.ashx') {
@@ -544,6 +552,7 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
             const markview = markviewOrigins[fixture];
             const baishi = fixture === 'baishi';
             const xkwCloud = fixture === 'xkw-cloud';
+            const wentongyun = fixture === 'wentongyun';
             const eiduo = fixture === 'eiduo';
             const markingOss = ['qiwang', 'marking-oss-xinkao'].includes(fixture);
             const willclass = fixture === 'willclass';
@@ -561,7 +570,7 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
             const youfen = fixture.startsWith('youfen-');
             const xiaoleyouyue = fixture.startsWith('xiaoleyouyue-');
             let url = pathToFileURL(path.join(root, `tests/fixtures/${startup ? 'startup' : fixture}.html`)).href + '?run=' + runId + '&mode=' + mode;
-            if (deployment || ameqp || fuulea || congyi || jzsmartedu || dongni || dameijia || kaow || txdat || bolexue || jiukexing || zhixue || zhixueHomework || haofenshu || wzedu || xiaoxianai || huixue || youfen || xiaoleyouyue || xiangshangxue || yuandingbang || qitian || hanhan || xinjiaoyu || taowei || xinkao || markview || baishi || xkwCloud || eiduo || dcesa || markingOss || yunhen || willclass) {
+            if (deployment || ameqp || fuulea || congyi || jzsmartedu || dongni || dameijia || kaow || txdat || bolexue || jiukexing || zhixue || zhixueHomework || haofenshu || wzedu || xiaoxianai || huixue || youfen || xiaoleyouyue || xiangshangxue || yuandingbang || qitian || hanhan || xinjiaoyu || taowei || xinkao || markview || baishi || xkwCloud || wentongyun || eiduo || dcesa || markingOss || yunhen || willclass) {
                 if (!interceptionEnabled) { await client.send('Fetch.enable', { patterns: [{ urlPattern: '*', requestStage: 'Request' }] }); interceptionEnabled = true; }
                 const origin = zhixue ? 'https://www.zhixue.com' : fixture.startsWith('qiguang-zhenxue-') ? 'https://crock.51zhenxue.com'
                     : fixture === 'qiguang-original-deployment' ? 'http://120.78.5.37:8091'
@@ -571,7 +580,10 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
                     : fixture === 'qiguang-module-negative' || fixture === 'qiguang-zhenxue-module-negative' ? 'foreign-main'
                     : fixture === 'qiguang-form-negative' ? 'foreign-form' : 'ready';
                 url = origin + '/OraOnlineCheck/OraCheck/Review?run=' + runId + '&mode=' + deploymentMode + '&SubjectId=subject&questionGroupId=group';
-                if (ameqp) url = 'http://10.20.0.8/AMEQP/Webroot/mar/mar_mark.aspx?run=' + runId + '&mode=' + fixture.slice(6);
+                if (ameqp) {
+                    const directory = fixture === 'ameqp-fill-single' ? 'ameqp' : 'AMEQP';
+                    url = `http://10.20.0.8/${directory}/Webroot/mar/mar_mark.aspx?run=${runId}&mode=${fixture.slice(6)}`;
+                }
                 if (fuulea) {
                     const route = fixture === 'fuulea-foreign-route' ? '/marking' : '/mark';
                     url = 'https://ftbz.fuulea.com' + route + '?examId=101&subjectId=7&arbitration=false&enter=1&mode=0'
@@ -619,6 +631,8 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
             if (fixture === 'marking-oss-xinkao') url = 'https://exam.xinkaoyun.com/MarkingOss/NormalReadOssPaper?score=17&run=' + runId;
             if (dcesa) url = 'https://dcesa.cn/?run=' + runId + '#/exam/area/sample-exam';
             if (xkwCloud) url = 'https://xycp.xkw.com/static-v2/exam/index.html?run=' + runId + '#/exam/index';
+            if (wentongyun) url = 'https://www.wtjy.com/?run=' + runId
+                + '#/mark/new-mark-question?examPaperId=exam&sheetDetailId=sheet&questionNum=18&score=16&type=5&again=0&isClass=1&finshed=false';
             if (baishi) url = 'https://ebs.bsedu.com/tasklist?projectId=exercise&run=' + runId;
             if (qitian) url = 'https://yj.7net.cc/Review?th=15&km=chemistry&run=' + runId;
             if (xinjiaoyu) url = 'https://www.xinjiaoyu.com/teacher/grading_center/homework/2/class/3/grading_by_question/17?run=' + runId;

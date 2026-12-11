@@ -240,6 +240,7 @@ const ADAPTERS = [
         dom: { 'fl-mark': { getClientRects: () => [1], querySelectorAll: () => [] }, 'fl-mark-panel': 1, 'fl-mark-sketch': 1 } },
       near: [{ label: 'Fuulea 其他子域', form: { host: 'school.fuulea.com' } },
              { label: 'Fuulea 近似域名', form: { host: 'ftbz.fuulea.com.example.com' } },
+             { label: 'Fuulea 非 HTTPS 入口', form: { protocol: 'http:' } },
              { label: 'Fuulea 批量或未知模式', form: { search: '?examId=101&subjectId=7&arbitration=false&enter=1&mode=1' } },
              { label: 'Fuulea 仲裁入口', form: { search: '?examId=101&subjectId=7&arbitration=true&enter=1&mode=0' } },
              { label: 'Fuulea 重复题卷参数', form: { search: '?examId=101&examId=102&subjectId=7&arbitration=false&enter=1&mode=0' } },
