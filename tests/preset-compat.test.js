@@ -50,6 +50,30 @@ test('旧数据结构自动补 outputMode 与 retryPolicy', () => {
     assert.strictEqual(cfg.retryPolicy.retryOnEmpty, true);
 });
 
+test('细粒度作答核对沿用旧方案并回写旧脚本可读的开关', () => {
+    const { PM, store } = loadPreset({
+        '旧方案已勾选': { answerStatusCheck: true },
+        '旧方案未勾选': {},
+        '仅核对矛盾': { answerChecks: { conflict: true }, answerStatusCheck: false },
+        '新方案已关闭': { answerChecks: {}, answerStatusCheck: true }
+    });
+    const saved = JSON.parse(store['ai-grading-presets']).list;
+    const expected = {
+        '旧方案已勾选': [true, true, true],
+        '旧方案未勾选': [false, false, false],
+        '仅核对矛盾': [false, false, true],
+        '新方案已关闭': [false, false, false]
+    };
+    for (const [name, rules] of Object.entries(expected)) {
+        const { answerChecks, answerStatusCheck } = saved[name];
+        assert.deepStrictEqual(Object.values(answerChecks), rules);
+        assert.strictEqual(answerStatusCheck, rules.some(Boolean));
+    }
+    const first = store['ai-grading-presets'];
+    PM.migrateAll();
+    assert.strictEqual(store['ai-grading-presets'], first);
+});
+
 test('迁移不覆盖用户已有选择（幂等）', () => {
     const cfg = {
         question: { text: '', images: [], format: 'plain' },

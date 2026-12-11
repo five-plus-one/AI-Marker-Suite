@@ -124,3 +124,46 @@ test('提交确认后换卷默认等待六轮，换卷完成后才继续', async
     assert.equal(e.state.pendingGradingPaper, null);
     assert.equal(e.state.isRunning, true);
 });
+
+test('五岳普通模式在保存结果未知时继续已换卷的批改，不重提或虚增进度', async () => {
+    for (const advance of [true, false]) {
+        const e = flow();
+        e.state.gradingMode = e.cfg.gradingMode = 'normal';
+        e.adapter.id = 'wuyue';
+        let observations = 0;
+        e.adapter.submitGrade = async () => {
+            e.calls.submit.push('A');
+            e.adapter.lastSubmissionOutcome = 'unknown';
+            return false;
+        };
+        e.sb.abortableGradingDelay = async () => {
+            observations++;
+            if (advance) e.setPaper('B');
+        };
+        const dialog = e.sb.showAutoSubmitDialog(4, '', null);
+        await dialog.confirmSubmit();
+        assert.equal(observations, 2);
+        assert.equal(e.calls.submit.length, 1);
+        assert.equal(e.calls.history.length, 0);
+        assert.equal(e.calls.progress, 0);
+        assert.equal(e.state.isPaused, !advance);
+    }
+});
+
+test('五岳确定未发出且用尽重试次数后保留暂停状态', async () => {
+    const e = flow();
+    e.adapter.id = 'wuyue';
+    e.cfg.retryPolicy = { unattendedRetries: 2 };
+    let attempts = 0;
+    e.adapter.submitGrade = async guard => {
+        attempts++;
+        e.adapter.lastSubmissionOutcome = 'not-dispatched';
+        guard.onNotDispatched();
+        return false;
+    };
+    const dialog = e.sb.showAutoSubmitDialog(4, '', null);
+    await dialog.confirmSubmit();
+    assert.equal(attempts, 3);
+    assert.equal(e.calls.progress, 0);
+    assert.equal(e.state.isPaused, true);
+});

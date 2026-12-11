@@ -12,13 +12,19 @@ function env() {
     const ids = new Map(), intervals = new Map(), timeouts = new Map();
     let seq = 0;
     function node() {
-        const children = new Map();
+        const selectors = new Map();
+        const attributes = new Map();
         return {
             style: { setProperty() {}, removeProperty() {} }, classList: { add() {}, remove() {}, toggle() {} },
-            listeners: {}, setAttribute() {}, getAttribute() { return null; },
-            appendChild(n) { n.parentNode = this; if (n.id) ids.set(n.id, n); },
+            children: [], dataset: {}, listeners: {},
+            setAttribute(name, value) { attributes.set(name, String(value)); },
+            getAttribute(name) { return attributes.get(name) ?? null; },
+            removeAttribute(name) { attributes.delete(name); },
+            appendChild(n) { this.children.push(n); n.parentNode = this; if (n.id) ids.set(n.id, n); },
+            append(...nodes) { for (const child of nodes) this.appendChild(child); },
+            before(n) { this.beforeNode = n; },
             remove() { this.removed = true; ids.delete(this.id); this.parentNode = null; },
-            querySelector(s) { if (!children.has(s)) children.set(s, node()); return children.get(s); },
+            querySelector(s) { if (!selectors.has(s)) selectors.set(s, node()); return selectors.get(s); },
             querySelectorAll() { return []; },
             addEventListener(t, f) { this.listeners[t] = f; }, removeEventListener() {},
             getBoundingClientRect() { return { width: 100, height: 100 }; },

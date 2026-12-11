@@ -73,6 +73,37 @@ function setup(responses, cfg) {
     };
 }
 
+test('请求失败保留 HTTP 状态、供应商和模型，过滤上游敏感信息', async () => {
+    for (const [status, reason] of [[404, '接口不存在或模型未找到'], [502, '网关错误'], [503, '网关错误'],
+        [504, '网关错误'], [500, '服务端错误'], [401, '连接已失效'], [403, '服务拒绝访问'], [429, '请求过于频繁']]) {
+        const e = setup([{ status, body: '{"error":{"message":"hidden-upstream-secret"}}' }], {
+            ...config, provider: 'official', model: 'qwen3.8-flash', retryPolicy: { maxRetries: 0 }
+        });
+        await assert.rejects(e.call(), error => {
+            assert.equal(error.status, status);
+            assert.equal(error.provider, '5plus1API');
+            assert.equal(error.model, 'qwen3.8-flash');
+            assert.equal(error.modelTarget, '5plus1API/qwen3.8-flash');
+            const display = e.context.gradingFailureMessage(error);
+            assert.ok(display.includes(reason));
+            assert.ok(display.includes('HTTP ' + status));
+            assert.equal(display.split(error.modelTarget).length, 2);
+            assert.ok(!display.includes('hidden-upstream-secret'));
+            return true;
+        });
+    }
+});
+
+test('自定义供应商显示名称或主机名，忽略 URL 中的凭证和路径', () => {
+    const { context } = setup([]);
+    const config = { endpoint: 'https://secret-user:secret-pass@vision.example.com/private-key?api_key=secret', model: 'vendor/vision:free' };
+    assert.equal(context.formatGradingModel(config), 'vision.example.com/vendor/vision:free');
+    assert.equal(context.formatGradingModel({ ...config, provider: '物理组' }), '物理组/vendor/vision:free');
+    assert.equal(context.formatGradingModel({ ...config, model: 'sk-secret-secret' }), '');
+    assert.equal(context.formatGradingModel(null), '');
+    assert.equal(context.formatGradingModel({ model: 'undefined' }), '');
+});
+
 test('Ling 关闭长思考发送 thinking.disabled 并保留输出上限', async () => {
     const { call, requests } = setup([{ body: event({ delta: { content: '得分：8' }, finish_reason: 'stop' }) }],
         { ...config, model: 'Ling-3.2-flash', reasoningEffort: 'disabled' });

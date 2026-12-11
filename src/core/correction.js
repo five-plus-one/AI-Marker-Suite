@@ -5,7 +5,7 @@ function showCorrectionPanel(context) {
     const overlay = document.createElement('div');
     overlay.className = 'ai-modal-overlay';
     overlay.id = 'correction-panel';
-    overlay.style.setProperty('z-index', '2147483647', 'important');
+    if (typeof coverGradingDialog === 'function') coverGradingDialog(overlay);
 
     const imagesHtml = (context.base64DataArray || []).map(b64 =>
         `<img src="data:image/png;base64,${b64}" style="width:100%;border-radius:10px;margin-bottom:10px;box-shadow:0 2px 8px rgba(0,0,0,0.06);">`
@@ -733,7 +733,7 @@ function showCorrectionPanel(context) {
             }
         } catch (err) {
             if (streamEl) {
-                streamEl.innerHTML = `<div style="color:#D93025;margin-bottom:10px;">分析失败：${String(err.message == null ? '' : err.message).replace(/</g, '&lt;').replace(/>/g, '&gt;')}</div>
+                streamEl.innerHTML = `<div style="color:#D93025;margin-bottom:10px;">分析失败：${gradingFailureMessage(err, err.modelTarget ? undefined : err.message).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</div>
                     <button class="ai-modal-btn-confirm" id="cor-retry-analysis" style="margin-right:8px;">重试分析</button>
                     <button class="ai-modal-btn-cancel" id="cor-back-step1">返回修改</button>`;
                 streamEl.querySelector('#cor-retry-analysis').onclick = e => {

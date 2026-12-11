@@ -20,9 +20,9 @@ async function fillScore(score, comment, subScores, runContext = window.aiGradin
     let filled = false;
     if (adapter) {
         if (adapter.fillScores && subScores && subScores.length > 0) {
-            filled = adapter.fillScores(subScores.map(sq => sq.score));
+            filled = await adapter.fillScores(subScores.map(sq => sq.score));
         } else if (adapter.fillScores) {
-            filled = adapter.fillScores([score]);
+            filled = await adapter.fillScores([score]);
         } else if (adapter.fillScore) {
             filled = adapter.fillScore({ total: score, subScores });
         }
@@ -99,12 +99,13 @@ async function waitForNextPaperWithRetry(adapter, oldImgUrl, maxRounds = 3, runC
     return false;
 }
 
-async function findPaperAfterUnconfirmedSubmission(context) {
+async function findPaperAfterUnconfirmedSubmission(context, ordinaryChecks = 0) {
     const budget = createUnattendedRetryBudget(context, 'submission-receipt', requireCurrentGradingContext);
     if (!context.paperId) return false;
     let observedPaper = null;
     do {
-        if (stopIfGradingTaskChanged(context) || PresetManager.data.active !== context.presetName) return false;
+        if (!isGradingContextCurrent(context) || stopIfGradingTaskChanged(context)
+            || PresetManager.data.active !== context.presetName) return false;
         try {
             requireGradingQuestionContext(context);
             const paper = readGradingPaperIdentity(context.adapter);
@@ -114,32 +115,39 @@ async function findPaperAfterUnconfirmedSubmission(context) {
             if (error.code !== 'GRADING_STEP_RETRY') throw error;
             observedPaper = null;
         }
-    } while (await budget.retry(3000, 'unconfirmed'));
+        if (ordinaryChecks > 0) {
+            ordinaryChecks--;
+            await abortableGradingDelay(3000, context.controller.signal);
+        } else if (!await budget.retry(3000, 'unconfirmed')) {
+            break;
+        }
+    } while (true);
     return false;
 }
 
 // 批改节奏：按「每 N 份」计数，到点则随机休息（均在「下一份已出现」之后调用）
-async function pacingRestIfNeeded() {
+async function pacingRestIfNeeded(paperCount = 1, keepWaiting) {
     const hpCfg = (typeof PresetManager !== 'undefined' && PresetManager.getCurrentConfig)
         ? PresetManager.getCurrentConfig().humanPacing : null;
     if (!hpCfg || !hpCfg.enabled || !hpCfg.rest || !hpCfg.rest.enabled) return;
 
     const hpState = window.aiGradingState.humanPacing = window.aiGradingState.humanPacing || {};
-    hpState.paperCount = (hpState.paperCount || 0) + 1;
+    hpState.paperCount = (hpState.paperCount || 0) + paperCount;
     const every = Math.max(1, Math.floor(hpCfg.rest.everyCount) || 20);
     if (hpState.paperCount < every) return;
 
-    hpState.paperCount = 0;
+    hpState.paperCount %= every;
     const rMin = Math.max(1, Math.floor(hpCfg.rest.restMin) || 30);
     const rMax = Math.max(rMin, Math.floor(hpCfg.rest.restMax) || 180);
     const restSec = rMin + Math.floor(Math.random() * (rMax - rMin + 1));
     console.log(`☕ [批改节奏] 拟人休息 ${restSec}s`);
-    await showPacingRestBanner(restSec);
+    await showPacingRestBanner(restSec, keepWaiting);
 }
 
 // 拟人休息横幅（批改节奏 · 实验性）：固定顶栏显示剩余时间，可点「立即继续」跳过
 // 停止/暂停批改时自动收起。休息放在下一份已出现之后，平台会把休息时间计入下一份用时
-function showPacingRestBanner(seconds) {
+function showPacingRestBanner(seconds, keepWaiting = () =>
+    window.aiGradingState.isRunning && !window.aiGradingState.isPaused) {
     return new Promise((resolve) => {
         const old = document.getElementById('human-pacing-rest-banner');
         if (old) old.remove();
@@ -175,7 +183,7 @@ function showPacingRestBanner(seconds) {
         });
         timer = setInterval(() => {
             // 停止/暂停批改时收起横幅（调用方会检查状态决定是否继续）
-            if (!window.aiGradingState.isRunning || window.aiGradingState.isPaused) {
+            if (!keepWaiting()) {
                 finish();
                 return;
             }
@@ -190,11 +198,210 @@ function showPacingRestBanner(seconds) {
     });
 }
 
+function saveGradingPromptCorrection(correctionInfo) {
+    if (correctionInfo.newAnswer || correctionInfo.newRubric) {
+        const activeName = PresetManager.data.active;
+        const cfg = PresetManager.data.list[activeName];
+        if (cfg) {
+            if (correctionInfo.newAnswer) cfg.answer = correctionInfo.newAnswer;
+            if (correctionInfo.newRubric) cfg.rubric = correctionInfo.newRubric;
+            PresetManager.save();
+            showToast('提示词已更新');
+            // 同步更新 Markdown 数据和预览
+            if (typeof normalizeMarkdownField === 'function') {
+                window.__aiMarkdownData = window.__aiMarkdownData || {};
+                if (correctionInfo.newAnswer) {
+                    window.__aiMarkdownData.answer = normalizeMarkdownField(cfg.answer);
+                    if (typeof renderMarkdownPreview === 'function') renderMarkdownPreview('answer', window.__aiMarkdownData.answer);
+                }
+                if (correctionInfo.newRubric) {
+                    window.__aiMarkdownData.rubric = normalizeMarkdownField(cfg.rubric);
+                    if (typeof renderMarkdownPreview === 'function') renderMarkdownPreview('rubric', window.__aiMarkdownData.rubric);
+                }
+            }
+        }
+    }
+}
+
+function submitCountdownMarkup(countdownSeconds) {
+    return `<div class="asd-countdown" id="countdown-display">
+                <svg class="asd-countdown-ring" viewBox="0 0 36 36">
+                    <circle cx="18" cy="18" r="16" fill="none" stroke="rgba(0,0,0,0.06)" stroke-width="2.5"/>
+                    <circle id="countdown-ring-fill" cx="18" cy="18" r="16" fill="none" stroke="#1d1d1f" stroke-width="2.5"
+                        stroke-dasharray="100.53" stroke-dashoffset="0" stroke-linecap="round"
+                        transform="rotate(-90 18 18)" style="transition: stroke-dashoffset 0.9s linear;"/>
+                </svg>
+                <span class="asd-countdown-num" id="countdown-number">${countdownSeconds}</span>
+            </div>`;
+}
+
+function bindSubmitDialogWindow(dialog, { onCancel, onMinimize, onRestore }) {
+    // 最小化/恢复
+    const minimizedBar = dialog.querySelector('#asd-minimized-bar');
+    const overlay = dialog.querySelector('.asd-overlay');
+    const grid = dialog.querySelector('.asd-grid');
+    const footer = dialog.querySelector('.asd-footer');
+
+    dialog.querySelector('#minimize-btn').addEventListener('click', () => {
+        // 隐藏主对话框内容
+        // 防御样式（#ai-ui-hardening-styles）对 width/maxWidth 以及 .asd-grid/.asd-footer 的 display
+        // 都用了 !important，普通内联 display:none 会被碾压（表现为最小化后仍显示全尺寸内容），
+        // 必须同样带 important 覆盖（#271）
+        overlay.style.setProperty('display', 'none', 'important');
+        dialog.querySelector('.asd-header').style.setProperty('display', 'none', 'important');
+        if (grid) grid.style.setProperty('display', 'none', 'important');
+        if (footer) footer.style.setProperty('display', 'none', 'important');
+        dialog.style.setProperty('width', 'auto', 'important');
+        dialog.style.setProperty('max-width', 'none', 'important');
+        dialog.style.setProperty('overflow', 'visible', 'important');
+        dialog.style.borderRadius = '16px';
+        dialog.style.top = 'auto';
+        dialog.style.left = '50%';
+        dialog.style.transform = 'translateX(-50%)';
+        dialog.style.bottom = '20px';
+        dialog.style.animation = 'none';
+        dialog.style.boxShadow = '0 8px 24px rgba(0,0,0,0.12)';
+        // 显示最小化浮动条
+        if (minimizedBar) {
+            minimizedBar.style.display = 'flex';
+            minimizedBar.querySelector('#restore-btn').focus({ preventScroll: true });
+        }
+        onMinimize?.();
+    });
+
+    if (minimizedBar) {
+        minimizedBar.querySelector('#restore-btn').addEventListener('click', () => {
+            // 恢复主对话框（removeProperty 清除最小化写入的 important 内联，回落防御/基础样式）
+            overlay.style.removeProperty('display');
+            dialog.querySelector('.asd-header').style.removeProperty('display');
+            if (grid) grid.style.removeProperty('display');
+            if (footer) footer.style.removeProperty('display');
+            dialog.style.removeProperty('width');
+            dialog.style.removeProperty('max-width');
+            dialog.style.removeProperty('overflow');
+            dialog.style.borderRadius = '';
+            dialog.style.top = '';
+            dialog.style.left = '';
+            dialog.style.transform = '';
+            dialog.style.bottom = '';
+            dialog.style.animation = '';
+            dialog.style.boxShadow = '';
+            minimizedBar.style.display = 'none';
+            dialog.querySelector('#minimize-btn').focus({ preventScroll: true });
+            onRestore?.();
+        });
+
+        minimizedBar.querySelector('#minimized-cancel-btn').addEventListener('click', onCancel);
+    }
+
+    // 拖动功能
+    const dragHandle = dialog.querySelector('#asd-drag-handle');
+    if (dragHandle) {
+        let isDragging = false;
+        let dragOffsetX = 0;
+        let dragOffsetY = 0;
+
+        dragHandle.style.touchAction = 'none';
+        dragHandle.addEventListener('pointerdown', (e) => {
+            if (!e.isPrimary || e.button !== 0 || e.target.closest('button, input, select, textarea, a')) return;
+            isDragging = true;
+            const rect = dialog.getBoundingClientRect();
+            dragOffsetX = e.clientX - rect.left;
+            dragOffsetY = e.clientY - rect.top;
+            // 移除居中定位，使用绝对定位
+            dialog.style.transform = 'none';
+            dialog.style.left = rect.left + 'px';
+            dialog.style.top = rect.top + 'px';
+            getUIRoot().style.userSelect = 'none';
+        });
+
+        const onDialogMouseMove = (e) => {
+            if (!isDragging) return;
+            let newLeft = e.clientX - dragOffsetX;
+            let newTop = e.clientY - dragOffsetY;
+            // 边界限制
+            const maxLeft = window.innerWidth - dialog.offsetWidth;
+            const maxTop = window.innerHeight - dialog.offsetHeight;
+            newLeft = Math.max(0, Math.min(newLeft, maxLeft));
+            newTop = Math.max(0, Math.min(newTop, maxTop));
+            dialog.style.left = newLeft + 'px';
+            dialog.style.top = newTop + 'px';
+        };
+        const onDialogMouseUp = () => { isDragging = false; getUIRoot().style.userSelect = ''; };
+        document.addEventListener('pointermove', onDialogMouseMove);
+        document.addEventListener('pointerup', onDialogMouseUp);
+        document.addEventListener('pointercancel', onDialogMouseUp);
+        dialog.cleanupListeners = () => {
+            document.removeEventListener('pointermove', onDialogMouseMove);
+            document.removeEventListener('pointerup', onDialogMouseUp);
+            document.removeEventListener('pointercancel', onDialogMouseUp);
+            getUIRoot().style.userSelect = '';
+        };
+    }
+
+}
+
+function mountNextGradingMode(dialog, mode, scope, getPending, setPending) {
+    let current = Object.hasOwn(GRADING_MODE_LABELS, mode) ? mode : 'normal';
+    const next = scope === 'batch' ? '下一屏' : '下一份';
+    const thisItem = scope === 'batch' ? '本屏' : '本份';
+    const control = document.createElement('div');
+    control.className = 'asd-next-mode';
+    const group = document.createElement('div');
+    group.className = 'fp-embedded-segmented';
+    group.setAttribute('role', 'group');
+    group.setAttribute('aria-label', '从' + next + '起切换模式');
+    const hint = document.createElement('span');
+    hint.className = 'asd-next-mode-hint';
+    hint.setAttribute('role', 'status');
+    for (const [value, label] of Object.entries(GRADING_MODE_LABELS)) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.dataset.mode = value;
+        button.textContent = label.replace(/模式$/, '');
+        button.setAttribute('aria-label', label);
+        button.addEventListener('click', () => {
+            setPending(value === current ? null : value);
+            update();
+        });
+        group.append(button);
+    }
+    function update() {
+        const pending = getPending();
+        for (const button of group.children) {
+            const value = button.dataset.mode;
+            const label = GRADING_MODE_LABELS[value];
+            if (value === current) {
+                button.setAttribute('aria-current', 'true');
+                button.removeAttribute('aria-pressed');
+                button.dataset.fpTooltip = pending ? '取消切换，' + next + '继续使用' + label : '当前使用' + label;
+            } else {
+                button.removeAttribute('aria-current');
+                button.setAttribute('aria-pressed', String(value === pending));
+                button.dataset.fpTooltip = '从' + next + '起切换为' + label + '（不中断' + thisItem + '）';
+            }
+        }
+        hint.textContent = pending ? next + '切至' + GRADING_MODE_LABELS[pending].replace(/模式$/, '') : '';
+    }
+    control.append(group, hint);
+    dialog.querySelector('.asd-window-controls').before(control);
+    update();
+    group.setGradingMode = value => { if (current !== value) { current = value; update(); } };
+    return group;
+}
+
 function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
-    const runContext = extraInfo?.runContext || window.aiGradingState.activeRun || createGradingContext(!window.aiGradingState.isRunning);
-    if (!isGradingContextCurrent(runContext)) return null;
-    if (!runContext.imageUrls.length) runContext.imageUrls = (window.aiGradingState.currentImageUrls || []).slice();
-    if (!runContext.base64DataArray.length) runContext.base64DataArray = (window.aiGradingState.currentBase64DataArray || []).slice();
+    const batchView = extraInfo?.batchView;
+    const runContext = batchView?.context || extraInfo?.runContext || window.aiGradingState.activeRun || createGradingContext(!window.aiGradingState.isRunning);
+    if (!batchView && !isGradingContextCurrent(runContext)) return null;
+    if (typeof GradingTelemetry !== 'undefined' && !batchView && !runContext.manual && !runContext.telemetryGraded) {
+        runContext.telemetryGraded = true;
+        const session = GradingTelemetry.single();
+        session?.add({ graded: 1 });
+        if ((runContext.gradingMode || window.aiGradingState.gradingMode) === 'trial') session?.status('idle');
+    }
+    if (!batchView && !runContext.imageUrls.length) runContext.imageUrls = (window.aiGradingState.currentImageUrls || []).slice();
+    if (!batchView && !runContext.base64DataArray.length) runContext.base64DataArray = (window.aiGradingState.currentBase64DataArray || []).slice();
     // XSS 防御（#296）：AI 产出（学生答案/评语/评分依据/小题评语）均为不可信文本，
     // 模板插值进 innerHTML 前统一转义——入口一次性处理，覆盖全部下游插值点
     const escAi = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, ch => (
@@ -204,7 +411,7 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
     // #315 G4：入库/纠错/回评链一律用 raw——渲染边界（escHistDeep）已兜底，转义文本入库会逐轮累积
     const rawComment = comment;
     const rawSubScores = subScores;
-    const rawStudentAnswer = window.aiGradingState.currentStudentAnswer;
+    const rawStudentAnswer = batchView ? batchView.studentAnswer : window.aiGradingState.currentStudentAnswer;
     const rawExtraInfo = extraInfo;
     comment = escAi(comment);
     if (Array.isArray(subScores)) {
@@ -237,9 +444,13 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
     if (oldDialog) destroySubmitDialog(oldDialog);
 
     const needsConfirmation = runContext.adapter?.requiresGradingConfirmation?.() === true;
-    const mode = needsConfirmation ? 'trial' : window.aiGradingState.gradingMode;
+    let mode = batchView?.mode || (needsConfirmation ? 'trial' : window.aiGradingState.gradingMode);
     const scoringDetails = extraInfo?.scoringDetails || null;
     const dualEval = extraInfo?.dualEval || null;
+    const modelSource = identity => {
+        const target = formatGradingModel(identity);
+        return target ? `<div class="asd-model-source" style="overflow-wrap:anywhere;color:var(--fp-muted,#475569);font-size:12px;margin:4px 0 8px;">${escAi(target)}</div>` : '';
+    };
     const rawScore = extraInfo?.rawScore || score;
     const diligence = extraInfo?.diligence || null;
 
@@ -252,41 +463,30 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
     }
     const scoreMismatch = subSum !== null && Math.abs(subSum - score) > 0.01;
 
-    window.aiGradingState.countdownPaused = false;
+    if (!batchView) window.aiGradingState.countdownPaused = false;
     const studentAnswer = escAi(getGradingOutputText(rawStudentAnswer, runContext.configuration, '识别答案', '未能识别'));
     const imageUrls = runContext.imageUrls.slice();
     const isUnattended = mode === 'unattended';
     const isTrial = mode === 'trial';
 
-    // ===== 批改节奏（实验性）=====
-    // 关闭时零行为变化（普通 5s / 无人 1s）；开启后普通/无人模式在配置区间内随机延迟，试改不参与
-    const humanPacingCfg = (typeof PresetManager !== 'undefined' && PresetManager.getCurrentConfig)
-        ? (PresetManager.getCurrentConfig().humanPacing || {}) : {};
-    const pacingActive = humanPacingCfg.enabled === true && !isTrial;
-    let countdownSeconds = isUnattended ? 1 : 5;
-    let pacingDelaySeconds = 0;
-    if (pacingActive) {
-        const range = isUnattended ? humanPacingCfg.unattendedDelay : humanPacingCfg.normalDelay;
-        const defMin = isUnattended ? 0 : 5;
-        const defMax = isUnattended ? 8 : 15;
-        const min = Math.max(0, Math.floor(range?.min ?? defMin));
-        const max = Math.max(min, Math.floor(range?.max ?? defMax));
-        pacingDelaySeconds = min + Math.floor(Math.random() * (max - min + 1));
-        countdownSeconds = pacingDelaySeconds;
+    const canCountDown = !batchView && !runContext.manual && !extraInfo?.fillFailed;
+    let pacing = PresetManager.getCurrentConfig()?.humanPacing || {};
+    function sampleDelay(activeMode) {
+        const unattended = activeMode === 'unattended';
+        if (canCountDown && pacing?.enabled && activeMode !== 'trial') {
+            const range = unattended ? pacing.unattendedDelay : pacing.normalDelay;
+            const min = Math.max(0, Math.floor(range?.min ?? (unattended ? 0 : 5)));
+            const max = Math.max(min, Math.floor(range?.max ?? (unattended ? 8 : 15)));
+            return { seconds: min + Math.floor(Math.random() * (max - min + 1)), paced: true };
+        }
+        return { seconds: unattended ? 1 : 5, paced: false };
     }
-    window.aiGradingState.humanPacing = window.aiGradingState.humanPacing || {};
-    window.aiGradingState.humanPacing.lastDelayMs = pacingActive ? pacingDelaySeconds * 1000 : 0;
+    const initialDelay = sampleDelay(mode);
+    const showCountdown = canCountDown && !isTrial;
 
-    // 填分失败/含缺分的弹窗不得自动倒计时提交（#299：无人模式 1s 倒计时曾自动提交空分）
-    const showCountdown = !isTrial && !runContext.manual && !(extraInfo && extraInfo.fillFailed);
-    const showCorrectionBtn = !isUnattended;
-
-    const headerLabel = isTrial ? '试改确认' : '批改完成';
-    const modeTag = isUnattended ? '<span style="color:#888;font-weight:normal;font-size:12px;margin-left:8px;">[自动模式]</span>'
-                   : isTrial ? '<span style="color:#7c3aed;font-weight:normal;font-size:12px;margin-left:8px;">[试改模式]</span>' : '';
-    const pacingTag = pacingActive
-        ? `<span style="color:#0f7b6c;font-weight:normal;font-size:12px;margin-left:8px;">[拟人节奏 · 延迟 ${pacingDelaySeconds}s]</span>`
-        : '';
+    const headerLabel = batchView ? escAi(batchView.label) : isTrial ? '试改确认' : '批改完成';
+    const modeTag = needsConfirmation ? '<small class="asd-current-mode">' + GRADING_MODE_LABELS.trial + '</small>' : '';
+    const pacingTag = '<span class="asd-pacing" style="color:#0f7b6c;font-weight:normal;font-size:12px;margin-left:8px;"></span>';
     const isBlankCard = extraInfo?.isBlankCard || false;
     const blankRatios = extraInfo?.blankRatios || null;
     const blankTag = isBlankCard ? '<span style="color:#E67E22;font-weight:normal;font-size:12px;margin-left:8px;">[空白卡]</span>' : '';
@@ -296,42 +496,33 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
         ? runContext.base64DataArray.map(data => `data:image/png;base64,${data}`) : imageUrls;
     const imagesHtml = previewImages.map(url => `<img src="${escAi(url)}" style="width: 100%; height: auto; display: block; border-bottom: 2px dashed rgba(0,0,0,0.06); margin-bottom: -2px;">`).join('');
 
-    const correctionBtnHtml = showCorrectionBtn
-        ? `<button class="asd-cancel-btn" id="correction-btn" style="color:#D93025;border-color:rgba(217,48,37,0.2);">分数有误</button>` : '';
-    const pauseBtnHtml = isTrial ? '' : `<button class="asd-cancel-btn" id="pause-cancel-btn">暂停</button>`;
+    const correctionBtnHtml = `<button class="asd-cancel-btn" id="correction-btn" style="color:#D93025;border-color:rgba(217,48,37,0.2);" ${isUnattended ? 'hidden' : ''}>分数有误</button>`;
+    const pauseBtnHtml = `<button class="asd-cancel-btn" id="pause-cancel-btn" ${isTrial ? 'hidden' : ''}>暂停</button>`;
     const confirmLabel = isTrial ? '确认提交' : '立即提交';
     const cancelBtnHtml = `<button class="asd-cancel-btn" id="cancel-submit-btn">取消</button>`;
     // 空白卡相关按钮：自动检测为空白时显示「这不是空白卡」，否则显示「标记为空白卡」
     let blankBtnHtml = '';
-    if (!isUnattended) {
+    {
         if (isBlankCard) {
-            blankBtnHtml = `<button class="asd-cancel-btn" id="not-blank-btn" style="color:#2166ad;border-color:rgba(33,102,173,0.2);">这不是空白卡</button>`;
+            blankBtnHtml = `<button class="asd-cancel-btn" id="not-blank-btn" ${isUnattended ? 'hidden' : ''} style="color:#2166ad;border-color:rgba(33,102,173,0.2);">这不是空白卡</button>`;
         } else {
-            blankBtnHtml = `<button class="asd-cancel-btn" id="mark-blank-btn" style="color:#E67E22;border-color:rgba(230,126,34,0.2);">标记为空白卡</button>`;
+            blankBtnHtml = `<button class="asd-cancel-btn" id="mark-blank-btn" ${isUnattended ? 'hidden' : ''} style="color:#E67E22;border-color:rgba(230,126,34,0.2);">标记为空白卡</button>`;
         }
     }
 
     // 环形分数显示 — 根据分数计算百分比和颜色
-    const maxScore = PresetManager.getMaxScore() || 100;  // UI 显示用，0 时回退 100 避免除零
-    const pct = Math.min(score / maxScore, 1);
+    const maxScore = batchView?.maxScore || PresetManager.getMaxScore() || 100;  // UI 显示用，0 时回退 100 避免除零
+    const pct = Number.isFinite(score) ? Math.min(score / maxScore, 1) : 0;
     const circumference = 2 * Math.PI * 44;
     const dashoffset = circumference * (1 - pct);
     const scoreColor = pct >= 0.6 ? '#1d1d1f' : '#D93025';
 
-    const countdownHtml = showCountdown
-        ? `<div class="asd-countdown" id="countdown-display">
-                <svg class="asd-countdown-ring" viewBox="0 0 36 36">
-                    <circle cx="18" cy="18" r="16" fill="none" stroke="rgba(0,0,0,0.06)" stroke-width="2.5"/>
-                    <circle id="countdown-ring-fill" cx="18" cy="18" r="16" fill="none" stroke="#1d1d1f" stroke-width="2.5"
-                        stroke-dasharray="100.53" stroke-dashoffset="0" stroke-linecap="round"
-                        transform="rotate(-90 18 18)" style="transition: stroke-dashoffset 0.9s linear;"/>
-                </svg>
-                <span class="asd-countdown-num" id="countdown-number">${countdownSeconds}</span>
-            </div>`
+    const countdownHtml = showCountdown ? submitCountdownMarkup(initialDelay.seconds)
         : `<div class="asd-countdown" style="color:#7c3aed;font-size:12px;font-weight:500;">等待教师确认</div>`;
 
     const dialog = document.createElement('div');
     dialog.id = 'auto-submit-dialog';
+    if (batchView) dialog.classList.add('asd-batch');
     dialog.innerHTML = `
         <style>
             #auto-submit-dialog {
@@ -399,6 +590,19 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
                 color: #172033;
                 font-size: 18px;
                 font-weight: 750;
+            }
+            #auto-submit-dialog #asd-heading:focus { outline: none; }
+            #auto-submit-dialog button[hidden] { display:none !important; }
+            #auto-submit-dialog .asd-header { flex-wrap: wrap; column-gap: 10px; }
+            #auto-submit-dialog .asd-current-mode { color: #425670; font-size: 12px; margin-inline-start: 8px; }
+            #auto-submit-dialog .asd-next-mode {
+                display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-width: 0;
+                cursor: default; color-scheme: light only;
+            }
+            #auto-submit-dialog .asd-next-mode-hint { color: #1d4ed8; font-size: 12px; white-space: nowrap; }
+            #auto-submit-dialog .asd-next-mode-hint:empty { display: none; }
+            @media (max-width: 460px) {
+                #auto-submit-dialog .asd-next-mode { width: 100%; order: 2; }
             }
             #auto-submit-dialog .asd-grid {
                 grid-template-columns: minmax(360px, 1.05fr) minmax(340px, 0.95fr);
@@ -480,9 +684,9 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
         </style>
         <div class="asd-overlay"></div>
         <div class="asd-header" id="asd-drag-handle" style="cursor:move;">
-            <span>${headerLabel} ${modeTag}${pacingTag}${blankTag}</span>
-            <div style="display:flex;gap:6px;margin-left:auto;">
-                <button id="minimize-btn" style="background:none;border:1px solid #d8dee8;border-radius:6px;width:28px;height:28px;cursor:pointer;font-size:14px;color:#666;display:flex;align-items:center;justify-content:center;" title="最小化">—</button>
+            <span id="asd-heading"><span class="asd-heading-text">${headerLabel}</span> ${batchView ? '' : modeTag}${pacingTag}${blankTag}</span>
+            <div class="asd-window-controls" style="display:flex;gap:6px;margin-left:auto;">
+                <button id="minimize-btn" style="background:none;border:1px solid #d8dee8;border-radius:6px;width:28px;height:28px;cursor:pointer;font-size:14px;color:#666;display:flex;align-items:center;justify-content:center;" aria-label="最小化评分弹窗" data-fp-tooltip="最小化">—</button>
             </div>
         </div>
         <div class="asd-grid">
@@ -497,7 +701,7 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
                                 stroke-dashoffset="${circumference}"
                                 style="transition: stroke-dashoffset 0.8s cubic-bezier(0.16,1,0.3,1) 0.2s;"/>
                         </svg>
-                        <span class="asd-score-num">${score}</span>
+                        <span class="asd-score-num">${score ?? '—'}</span>
                     </div>
                     <div class="asd-score-meta">
                         <div class="asd-score-label">最终得分</div>
@@ -532,6 +736,7 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
                     <div class="asd-info-label">分数计算</div>
                     <div class="asd-info-content" style="font-weight:600;">${scoringDetails['分数计算']}</div>
                 </div>` : ''}
+                ${dualEval ? '' : modelSource(extraInfo?.gradingModel)}
                 ${dualEval ? `
                 <div class="asd-info-block">
                     <div class="asd-info-label">双评结果</div>
@@ -556,6 +761,7 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
                 </div>
                 <div class="asd-info-block">
                     <div class="asd-info-label">老师A 评分</div>
+                        ${modelSource(dualEval.modelA)}
                     <div style="padding:10px 14px;background:rgba(0,0,0,0.02);border-radius:8px;border:1px solid rgba(0,0,0,0.04);">
                         <div style="display:flex;justify-content:space-between;margin-bottom:8px;">
                             <span style="font-size:12px;color:#666;">得分</span>
@@ -575,6 +781,7 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
                 </div>
                 <div class="asd-info-block">
                     <div class="asd-info-label">老师B 评分</div>
+                        ${modelSource(dualEval.modelB)}
                     <div style="padding:10px 14px;background:rgba(0,0,0,0.02);border-radius:8px;border:1px solid rgba(0,0,0,0.04);">
                         <div style="display:flex;justify-content:space-between;margin-bottom:8px;">
                             <span style="font-size:12px;color:#666;">得分</span>
@@ -594,7 +801,8 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
                 </div>
                 ${dualEval.result === 'arbitration' ? `
                 <div class="asd-info-block">
-                    <div class="asd-info-label">仲裁结果</div>
+                    <div class="asd-info-label">三评仲裁</div>
+                        ${modelSource(dualEval.arbitrationModel)}
                     <div style="padding:10px 14px;background:rgba(124,58,237,0.04);border-radius:8px;border:1px solid rgba(124,58,237,0.12);">
                         <div style="display:flex;justify-content:space-between;margin-bottom:8px;">
                             <span style="font-size:12px;color:#7c3aed;">仲裁得分</span>
@@ -667,8 +875,8 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
             </div>
         </div>
         <!-- 最小化后的浮动条 -->
-        <div id="asd-minimized-bar" style="display:none; position:fixed; bottom:20px; left:50%; transform:translateX(-50%); z-index:2147483647; background:#fff; border:1px solid #e1e6ef; border-radius:12px; box-shadow:0 8px 24px rgba(0,0,0,0.12); padding:10px 20px; display:none; align-items:center; gap:12px; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Inter',sans-serif;">
-            <span style="font-size:18px;font-weight:700;color:${scoreColor};">${score}分</span>
+        <div id="asd-minimized-bar" aria-label="已最小化的评分弹窗" style="display:none; position:fixed; bottom:20px; left:50%; transform:translateX(-50%); z-index:2147483647; background:#fff; border:1px solid #e1e6ef; border-radius:12px; box-shadow:0 8px 24px rgba(0,0,0,0.12); padding:10px 20px; display:none; align-items:center; gap:12px; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Inter',sans-serif;">
+            <span id="asd-minimized-score" style="font-size:18px;font-weight:700;color:${scoreColor};">${Number.isFinite(score) ? score + '分' : ''}</span>
             <span style="font-size:12px;color:#86868b;">${headerLabel}${isBlankCard ? ' [空白卡]' : ''}</span>
             <button id="restore-btn" style="background:#172033;color:#fff;border:none;border-radius:6px;padding:6px 14px;font-size:12px;font-weight:600;cursor:pointer;">恢复</button>
             <button id="minimized-cancel-btn" style="background:#fff;color:#344054;border:1px solid #d8dee8;border-radius:6px;padding:6px 14px;font-size:12px;font-weight:600;cursor:pointer;">取消</button>
@@ -680,7 +888,7 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
     if (window.__aiMarkdownRenderer) {
         dialog.querySelectorAll('.asd-info-content, .asd-md-content').forEach(function (el) {
             var raw = el.textContent;
-            if (raw) el.innerHTML = window.__aiMarkdownRenderer.renderWithImages(raw, window.aiGradingState.currentBase64DataArray || []);
+            if (raw) el.innerHTML = window.__aiMarkdownRenderer.renderWithImages(raw, runContext.base64DataArray);
         });
     }
 
@@ -690,8 +898,36 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
         if (ringFill) ringFill.style.strokeDashoffset = dashoffset;
     });
 
+    if (typeof coverGradingDialog === 'function') coverGradingDialog(dialog);
+    if (batchView) {
+        bindSubmitDialogWindow(dialog, batchView);
+        batchView.mount(dialog);
+        return dialog;
+    }
+
+    let nextModeControl;
+    if (!needsConfirmation) {
+        nextModeControl = mountNextGradingMode(dialog, mode, 'single', () => runContext.nextGradingMode, value => {
+            if (isGradingContextCurrent(runContext)) runContext.nextGradingMode = value;
+        });
+    }
+
+    if (typeof openSettingsPanel === 'function' && typeof switchSettingsPage === 'function') {
+        const settings = document.createElement('button');
+        settings.type = 'button';
+        settings.id = 'asd-settings';
+        settings.className = 'asd-close-btn';
+        settings.setAttribute('aria-label', '批改设置');
+        settings.dataset.fpTooltip = '批改设置';
+        const icon = document.querySelector('.ai-settings-btn svg')?.cloneNode(true);
+        if (icon) settings.append(icon);
+        else settings.textContent = '设置';
+        settings.onclick = () => { openSettingsPanel(); switchSettingsPage('grading'); };
+        dialog.querySelector('.asd-window-controls').appendChild(settings);
+    }
+
     // "分数有误" 按钮
-    if (showCorrectionBtn) {
+    {
         dialog.querySelector('#correction-btn').addEventListener('click', () => {
             if (dialog.gradingDisposed || !isGradingContextCurrent(runContext)) return;
             if (dialog.countdownTimer) clearInterval(dialog.countdownTimer);
@@ -705,28 +941,7 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
                 async onAccept(finalScore, correctionInfo) {
                     try { await verifyGradingContext(runContext); } catch (error) { if (isGradingContextCurrent(runContext)) { stopAutoGrading(); showToast(error.message); } return; }
                     const correctedSubScores = correctionInfo.correctedSubScores || rawSubScores;
-                    if (correctionInfo.newAnswer || correctionInfo.newRubric) {
-                        const activeName = PresetManager.data.active;
-                        const cfg = PresetManager.data.list[activeName];
-                        if (cfg) {
-                            if (correctionInfo.newAnswer) cfg.answer = correctionInfo.newAnswer;
-                            if (correctionInfo.newRubric) cfg.rubric = correctionInfo.newRubric;
-                            PresetManager.save();
-                            showToast('提示词已更新');
-                            // 同步更新 Markdown 数据和预览
-                            if (typeof normalizeMarkdownField === 'function') {
-                                window.__aiMarkdownData = window.__aiMarkdownData || {};
-                                if (correctionInfo.newAnswer) {
-                                    window.__aiMarkdownData.answer = normalizeMarkdownField(cfg.answer);
-                                    if (typeof renderMarkdownPreview === 'function') renderMarkdownPreview('answer', window.__aiMarkdownData.answer);
-                                }
-                                if (correctionInfo.newRubric) {
-                                    window.__aiMarkdownData.rubric = normalizeMarkdownField(cfg.rubric);
-                                    if (typeof renderMarkdownPreview === 'function') renderMarkdownPreview('rubric', window.__aiMarkdownData.rubric);
-                                }
-                            }
-                        }
-                    }
+                    saveGradingPromptCorrection(correctionInfo);
                     await fillScore(finalScore, rawComment, correctedSubScores, runContext, {
                         ...rawExtraInfo, correction: { ...correctionInfo, aiScore: score, aiComment: rawComment }
                     });
@@ -761,7 +976,7 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
     }
 
     // "取消" 按钮 — 关闭对话框，不提交，恢复按钮状态
-    dialog.querySelector('#cancel-submit-btn').addEventListener('click', () => {
+    const cancel = () => {
         if (dialog.gradingDisposed || !isGradingContextCurrent(runContext)) return;
         if (dialog.countdownTimer) clearInterval(dialog.countdownTimer);
         destroySubmitDialog(dialog);
@@ -774,7 +989,9 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
             btn.classList.remove('running', 'paused', 'unattended', 'trial');
         }
         showToast('已取消本次批改');
-    });
+    };
+    dialog.querySelector('#cancel-submit-btn').addEventListener('click', cancel);
+    bindSubmitDialogWindow(dialog, { onCancel: cancel });
 
     // "标记为空白卡" 按钮 — 采集范本 + 填0分 + 提交
     const markBlankBtn = dialog.querySelector('#mark-blank-btn');
@@ -798,7 +1015,7 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
                 const units = runContext.configuration.scoring?.units || [];
                 const zeros = units.length ? units.map(u => ({ ...u, score: 0 })) : null;
                 const adapter = runContext.adapter;
-                if (!adapter?.fillScores || !safeFillScores(adapter, zeros ? zeros.map(() => 0) : [0], '空白卡填0')) {
+                if (!adapter?.fillScores || !await safeFillScores(adapter, zeros ? zeros.map(() => 0) : [0], '空白卡填0')) {
                     throw new Error('0 分未成功填入，请手动给分并提交');
                 }
                 window.aiGradingState.currentStudentAnswer = '空白答题卡';
@@ -823,115 +1040,6 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
             window.aiGradingState.errorRetryCount = 0;
             setTimeout(() => { if (isGradingContextCurrent(runContext)) startAutoGrading(); }, 300);
         });
-    }
-
-    // 最小化/恢复
-    const minimizedBar = dialog.querySelector('#asd-minimized-bar');
-    const overlay = dialog.querySelector('.asd-overlay');
-    const grid = dialog.querySelector('.asd-grid');
-    const footer = dialog.querySelector('.asd-footer');
-
-    dialog.querySelector('#minimize-btn').addEventListener('click', () => {
-        // 隐藏主对话框内容
-        // 防御样式（#ai-ui-hardening-styles）对 width/maxWidth 以及 .asd-grid/.asd-footer 的 display
-        // 都用了 !important，普通内联 display:none 会被碾压（表现为最小化后仍显示全尺寸内容），
-        // 必须同样带 important 覆盖（#271）
-        overlay.style.setProperty('display', 'none', 'important');
-        dialog.querySelector('.asd-header').style.setProperty('display', 'none', 'important');
-        if (grid) grid.style.setProperty('display', 'none', 'important');
-        if (footer) footer.style.setProperty('display', 'none', 'important');
-        dialog.style.setProperty('width', 'auto', 'important');
-        dialog.style.setProperty('max-width', 'none', 'important');
-        dialog.style.setProperty('overflow', 'visible', 'important');
-        dialog.style.borderRadius = '16px';
-        dialog.style.top = 'auto';
-        dialog.style.left = '50%';
-        dialog.style.transform = 'translateX(-50%)';
-        dialog.style.bottom = '20px';
-        dialog.style.animation = 'none';
-        dialog.style.boxShadow = '0 8px 24px rgba(0,0,0,0.12)';
-        // 显示最小化浮动条
-        if (minimizedBar) {
-            minimizedBar.style.display = 'flex';
-        }
-    });
-
-    if (minimizedBar) {
-        minimizedBar.querySelector('#restore-btn').addEventListener('click', () => {
-            // 恢复主对话框（removeProperty 清除最小化写入的 important 内联，回落防御/基础样式）
-            overlay.style.removeProperty('display');
-            dialog.querySelector('.asd-header').style.removeProperty('display');
-            if (grid) grid.style.removeProperty('display');
-            if (footer) footer.style.removeProperty('display');
-            dialog.style.removeProperty('width');
-            dialog.style.removeProperty('max-width');
-            dialog.style.removeProperty('overflow');
-            dialog.style.borderRadius = '';
-            dialog.style.top = '';
-            dialog.style.left = '';
-            dialog.style.transform = '';
-            dialog.style.bottom = '';
-            dialog.style.animation = '';
-            dialog.style.boxShadow = '';
-            minimizedBar.style.display = 'none';
-        });
-
-        minimizedBar.querySelector('#minimized-cancel-btn').addEventListener('click', () => {
-            if (dialog.gradingDisposed || !isGradingContextCurrent(runContext)) return;
-            if (dialog.countdownTimer) clearInterval(dialog.countdownTimer);
-            destroySubmitDialog(dialog);
-            invalidateGradingRun();
-            window.aiGradingState.isRunning = false;
-            window.aiGradingState.countdownPaused = false;
-            const btn = document.querySelector('.ai-grade-btn');
-            if (btn) {
-                btn.textContent = 'AI 批改';
-                btn.classList.remove('running', 'paused', 'unattended', 'trial');
-            }
-            showToast('已取消本次批改');
-        });
-    }
-
-    // 拖动功能
-    const dragHandle = dialog.querySelector('#asd-drag-handle');
-    if (dragHandle) {
-        let isDragging = false;
-        let dragOffsetX = 0;
-        let dragOffsetY = 0;
-
-        dragHandle.addEventListener('mousedown', (e) => {
-            if (e.target.id === 'minimize-btn' || e.target.closest('#minimize-btn')) return;
-            isDragging = true;
-            const rect = dialog.getBoundingClientRect();
-            dragOffsetX = e.clientX - rect.left;
-            dragOffsetY = e.clientY - rect.top;
-            // 移除居中定位，使用绝对定位
-            dialog.style.transform = 'none';
-            dialog.style.left = rect.left + 'px';
-            dialog.style.top = rect.top + 'px';
-            getUIRoot().style.userSelect = 'none';
-        });
-
-        const onDialogMouseMove = (e) => {
-            if (!isDragging) return;
-            let newLeft = e.clientX - dragOffsetX;
-            let newTop = e.clientY - dragOffsetY;
-            // 边界限制
-            const maxLeft = window.innerWidth - dialog.offsetWidth;
-            const maxTop = window.innerHeight - dialog.offsetHeight;
-            newLeft = Math.max(0, Math.min(newLeft, maxLeft));
-            newTop = Math.max(0, Math.min(newTop, maxTop));
-            dialog.style.left = newLeft + 'px';
-            dialog.style.top = newTop + 'px';
-        };
-        const onDialogMouseUp = () => { isDragging = false; getUIRoot().style.userSelect = ''; };
-        document.addEventListener('mousemove', onDialogMouseMove);
-        document.addEventListener('mouseup', onDialogMouseUp);
-        dialog.cleanupListeners = () => {
-            document.removeEventListener('mousemove', onDialogMouseMove);
-            document.removeEventListener('mouseup', onDialogMouseUp);
-            getUIRoot().style.userSelect = '';
-        };
     }
 
     // 确认提交主体（原 confirmSubmitFn；重入闩见下方包装）
@@ -965,6 +1073,7 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
                 runContext.paperWaitKeys = adapter.getPaperWaitKeys?.(runContext.imageUrls);
                 let definitelyUnsent = false;
                 let accepted;
+                const attemptStarted = Date.now();
                 try {
                     accepted = await adapter.submitGrade({
                         confirmedByUser,
@@ -977,7 +1086,10 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
                             try { requireGradingContextTarget(runContext, false, false); return true; } catch (_) { return false; }
                         },
                         verify: () => verifyGradingContext(runContext),
-                        onNotDispatched: () => { definitelyUnsent = true; }
+                        onNotDispatched: () => { definitelyUnsent = true; },
+                        onObservation: (stage, details) => diagnostic?.grading('platform-submit-observation', runContext, {
+                            stage, elapsedMs: Date.now() - attemptStarted, ...details,
+                        }),
                     });
                 } catch (error) {
                     if (definitelyUnsent) throw gradingStepRetry(error.message);
@@ -988,11 +1100,14 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
                 return accepted;
             });
         } catch (error) {
-            if (!isUnattendedRun(runContext) || error.code === 'GRADING_STEP_RETRY' || !isGradingContextCurrent(runContext)) throw error;
+            const wuyueUnsent = adapter?.id === 'wuyue' && adapter.lastSubmissionOutcome === 'not-dispatched';
+            if (!isGradingContextCurrent(runContext) || (!wuyueUnsent
+                && (!isUnattendedRun(runContext) || error.code === 'GRADING_STEP_RETRY'))) throw error;
             submitError = error;
         }
         diagnostic?.grading('platform-submit-returned', runContext, { adapterAccepted: !!submitted });
         if (submitted) {
+            if (typeof GradingTelemetry !== 'undefined' && !runContext.manual) GradingTelemetry.single()?.add({ submitted: 1 });
             rememberPendingGradingPaper(runContext, true);
             // 更新批阅份数进度（在历史记录之前，避免存储异常导致计数丢失）
             if (typeof updateBatchProgress === 'function' && (!runContext.taskId || runContext.taskId === (PresetManager.getTaskIdentifier?.() || ''))) {
@@ -1000,11 +1115,14 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
                 updateBatchProgress();
             }
 
+            if (runContext.nextGradingMode) {
+                applyNextGradingMode(runContext.nextGradingMode, runContext.presetName, adapter, runContext.taskId);
+            }
             let historySaved = false;
             try {
                 // 批改节奏：记录本卷用时（开始处理 → 提交，含随机延迟）与延迟时长
                 const hpState = window.aiGradingState.humanPacing || {};
-                const humanPacingRecordCfg = humanPacingCfg || {};
+                const humanPacingRecordCfg = pacing;
                 const durationMs = window.aiGradingState.cycleStartTime
                     ? (Date.now() - window.aiGradingState.cycleStartTime) : null;
                 const historyEntry = {
@@ -1019,7 +1137,8 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
                     finalScore: score, isCorrected: !!rawExtraInfo?.correction?.isCorrected, correctionReason: rawExtraInfo?.correction?.correctionReason || '',
                     imageBase64s: runContext.base64DataArray,
                     subScores: rawSubScores,
-                    dualEval: (rawExtraInfo && rawExtraInfo.dualEval) || null,
+                    dualEval: rawExtraInfo?.dualEval || null,
+                    gradingModel: rawExtraInfo?.dualEval ? null : rawExtraInfo?.gradingModel,
                     diligenceLevel: (rawExtraInfo && rawExtraInfo.diligence?.level) || 0,
                     diligenceBonus: (rawExtraInfo && rawExtraInfo.diligence?.bonus) || 0,
                     diligenceReason: (rawExtraInfo && rawExtraInfo.diligence?.reason) || '',
@@ -1139,7 +1258,10 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
                 }
                 if (!isGradingContextCurrent(runContext)) return;
             }
-            if (maxRetries && await findPaperAfterUnconfirmedSubmission(runContext) && !adapter?.recoverSubmission) {
+            const wuyueUnknown = adapter?.id === 'wuyue' && adapter.lastSubmissionOutcome === 'unknown';
+            const ordinaryChecks = wuyueUnknown && mode === 'normal' && !runContext.manual ? 2 : 0;
+            if ((maxRetries || ordinaryChecks) && await findPaperAfterUnconfirmedSubmission(runContext, ordinaryChecks)
+                && !adapter?.recoverSubmission) {
                 showToast('已看到下一份答卷，继续批改');
                 window.aiGradingState.cycleStartTime = Date.now();
                 setTimeout(() => { if (isGradingContextCurrent(runContext)) startAutoGrading(); }, 500);
@@ -1168,7 +1290,8 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
     // finally 释放覆盖全部早退/异常路径（#299 填分失败中止分支同样被闩住）。
     let confirmSubmitting = false;
     const confirmSubmitFn = async (event) => {
-        if (needsConfirmation && event?.type !== 'click') return;
+        if ((typeof isGradingSettingsOpen === 'function' && isGradingSettingsOpen()) ||
+            (needsConfirmation && event?.type !== 'click')) return;
         if (confirmSubmitting || runContext.submissionStarted || dialog.gradingDisposed || !isGradingContextCurrent(runContext)) return;
         runContext.submissionStarted = true;
         confirmSubmitting = true;
@@ -1199,27 +1322,51 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
     };
     diagnostic?.grading('submit-confirmation-shown', runContext, {
         mode, score: Number.isFinite(score) ? score : null, dual: !!dualEval,
-        autoSubmitAfterMs: showCountdown ? countdownSeconds * 1000 : null, fillFailed: !!extraInfo?.fillFailed,
+        autoSubmitAfterMs: showCountdown ? initialDelay.seconds * 1000 : null, fillFailed: !!extraInfo?.fillFailed,
     });
 
-    // 倒计时（环形进度）。拟人节奏抽到 0 秒时无等待直接提交
-    if (showCountdown) {
-        if (countdownSeconds <= 0) {
-            confirmSubmitFn();
-        } else {
-            let countdown = countdownSeconds;
-            const ringFill = dialog.querySelector('#countdown-ring-fill');
-            const totalDash = 100.53; // 2 * PI * 16
-            dialog.countdownTimer = setInterval(() => {
-                if (dialog.gradingDisposed || !isGradingContextCurrent(runContext)) { destroySubmitDialog(dialog); return; }
-                if (window.aiGradingState.countdownPaused) return;
-                countdown--;
-                const span = dialog.querySelector('#countdown-number');
-                if (span) span.textContent = countdown;
-                if (ringFill) ringFill.style.strokeDashoffset = totalDash * (1 - countdown / countdownSeconds);
-                if (countdown <= 0) confirmSubmitFn();
-            }, 1000);
+    function startCountdown(delay) {
+        clearInterval(dialog.countdownTimer);
+        const state = window.aiGradingState;
+        state.humanPacing ??= {};
+        state.humanPacing.lastDelayMs = delay.paced ? delay.seconds * 1000 : 0;
+        dialog.querySelector('.asd-pacing').textContent = delay.paced && mode !== 'trial' ? `[拟人节奏 · 延迟 ${delay.seconds}s]` : '';
+        const block = dialog.querySelector('.asd-countdown');
+        if (!canCountDown || mode === 'trial' || state.countdownPaused) {
+            block.removeAttribute('id');
+            block.textContent = state.countdownPaused ? '已暂停' : '等待教师确认';
+            block.style.width = 'auto';
+            return;
         }
+        block.outerHTML = submitCountdownMarkup(delay.seconds);
+        let remaining = delay.seconds;
+        const update = () => {
+            if (dialog.gradingDisposed || !isGradingContextCurrent(runContext)) { destroySubmitDialog(dialog); return; }
+            if (state.countdownPaused || (typeof isGradingSettingsOpen === 'function' && isGradingSettingsOpen())) return;
+            remaining = Math.max(0, remaining - 1);
+            dialog.querySelector('#countdown-number').textContent = remaining;
+            dialog.querySelector('#countdown-ring-fill').style.strokeDashoffset =
+                100.53 * (1 - remaining / Math.max(1, delay.seconds));
+            if (remaining === 0) confirmSubmitFn();
+        };
+        if (!remaining && !(typeof isGradingSettingsOpen === 'function' && isGradingSettingsOpen())) confirmSubmitFn();
+        else dialog.countdownTimer = setInterval(update, 1000);
     }
+    dialog.refreshGradingSettings = next => {
+        if (needsConfirmation || dialog.gradingDisposed || confirmSubmitting) return;
+        if (mode !== next) runContext.nextGradingMode = null;
+        mode = next;
+        pacing = PresetManager.getCurrentConfig()?.humanPacing || {};
+        runContext.gradingMode = next;
+        nextModeControl?.setGradingMode(next);
+        const heading = mode === 'trial' ? '试改确认' : '批改完成';
+        dialog.querySelector('.asd-heading-text').textContent = heading;
+        dialog.querySelector('#confirm-submit-btn').textContent = mode === 'trial' ? '确认提交' : '立即提交';
+        pauseBtn.hidden = mode === 'trial';
+        dialog.querySelector('#correction-btn').hidden = mode === 'unattended';
+        dialog.querySelector('#mark-blank-btn, #not-blank-btn').hidden = mode === 'unattended';
+        startCountdown(sampleDelay(mode));
+    };
+    startCountdown(initialDelay);
     return dialog;
 }

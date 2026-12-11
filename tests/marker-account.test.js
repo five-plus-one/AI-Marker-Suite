@@ -63,7 +63,7 @@ test('工具站成功授权后可重领，脚本只保存一份专用连接', as
     assert.notEqual(requests[0].body.claim, requests[0].body.approval);
     assert.equal(requests[1].body.proof, requests[2].body.proof);
     assert.equal(requests.at(-1).route, '/v1/account/script-flows/complete');
-    assert.equal(evaluate('disconnectMarkerAccount()'), true);
+    assert.equal(await evaluate('disconnectMarkerAccount()'), true);
     assert.equal(evaluate('markerManagedAccount()'), null);
     assert.equal(stored.get('ai-grading-providers-v2'), 'existing-manual-settings');
 });
@@ -92,6 +92,19 @@ test('授权服务未响应时取消立即中止请求，并可重新发起', as
     env.GM_xmlhttpRequest = normalRequest;
     await evaluate('connectMarkerAccount()');
     assert.equal(evaluate('markerManagedAccount().accountId'), account.accountId);
+});
+
+test('重新连接期间账号已被替换时，不覆盖现有连接', async () => {
+    const previous = { accountId: 15, apiKey, uploadToken: 'fixture-previous', expiresAt };
+    const claimed = { ...previous, uploadToken: 'fixture-claimed' };
+    const current = { ...previous, accountId: 16, uploadToken: 'fixture-current' };
+    const { env, evaluate, stored, requests } = scenario([claimed]);
+    const name = evaluate('MARKER_ACCOUNT_KEY');
+    stored.set(name, previous);
+    env.changeAccount = () => stored.set(name, current);
+    await assert.rejects(evaluate('connectMarkerAccount({ expectedAccountId: 15, onWaiting: changeAccount })'), /account_changed/);
+    assert.deepEqual(stored.get(name), current);
+    assert.equal(requests.at(-1).route, '/v1/account/script-flows/cancel');
 });
 
 test('工具站回调只在对应的本地授权存在时提交，URL 不包含证明', async () => {

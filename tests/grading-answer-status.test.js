@@ -14,14 +14,14 @@ async function runResponse(text, outputMode = 'detailed') {
 
 test('叙述式整卷空白正分在真实主流程填分前暂停', async () => {
     const { e, calls } = await runResponse('【答案复述】该学生未作答，图中只有印刷题干和预印电路图。\n【得分】10');
-    assert.equal(e.calls.fill.length, 0); assert.equal(e.state.isPaused, true); assert.equal(calls, 1);
+    assert.equal(e.calls.fill.length, 0); assert.equal(e.state.isPaused, true); assert.equal(calls, 6);
 });
 
 test('明确无法辨认的零分与正分均交教师核对，详细和精简模式一致', async () => {
     for (const mode of ['detailed', 'score-only']) for (const score of [0, 10]) {
         const { e, calls } = await runResponse(`【作答状态】无法辨认\n【得分】${score}`, mode);
         assert.equal(e.calls.fill.length, 0); assert.equal(e.calls.submit.length, 0);
-        assert.equal(e.state.isPaused, true); assert.equal(calls, 1);
+        assert.equal(e.state.isPaused, true); assert.equal(calls, 6);
     }
     const { e } = await runResponse('【答案复述】未能识别\n【得分】10');
     assert.equal(e.calls.fill.length, 0);
@@ -83,9 +83,9 @@ test('普通、精简和多小题评分要求状态，详细模式逐字转录�
     }
 });
 
-test('按方案控制无人模式的复查，试改和普通模式保持人工核对', async () => {
+test('按方案控制无人模式的复查，试改直接核对，普通模式重评用尽后核对', async () => {
     for (const [policy, mode, expected] of [
-        [undefined, 'unattended', false],
+        [undefined, 'unattended', true],
         ['recover', 'unattended', true],
         ['pause', 'unattended', false],
         ['recover', 'trial', false],
@@ -118,4 +118,40 @@ test('原有方案没有开启作答状态核对时，有效分数可以进入�
     await e.sb.startAutoGrading();
     assert.deepEqual(e.calls.fill.map(call => call.scores), [[3]]);
     assert.equal(e.state.isPaused, false);
+});
+
+test('自动化保存的无人复查策略不会开启已关闭的作答状态核对', async () => {
+    for (const policy of ['recover', 'retry', 'pause']) {
+        const e = env();
+        load(e, 'src/core/prompt.js');
+        load(e, 'src/core/main.js');
+        e.cfg.answerStatusCheck = false;
+        e.cfg.answerReview = { enabled: true };
+        e.cfg.retryPolicy = { unattendedAnswerFailure: policy };
+        e.sb.callAIGrading = async () => ({ score: 3, answerStatus: '无法辨认' });
+        e.sb.confirmStudentAnswerStatus = async () => assert.fail('作答状态核对已关闭');
+        e.sb.showAutoSubmitDialog = () => {};
+        await e.sb.startAutoGrading();
+        assert.deepEqual(e.calls.fill.map(call => call.scores), [[3]]);
+        assert.equal(e.state.isPaused, false);
+    }
+});
+
+test('新方案独立启用三条核对规则并优先于旧的总开关', () => {
+    const e = env();
+    const examples = {
+        blankPositive: { answerStatus: 'blank', score: 1, studentAnswer: '未作答' },
+        unreadable: { answerStatus: 'unreadable', score: 1 },
+        conflict: { answerStatus: 'readable', score: 1, studentAnswer: '未作答' }
+    };
+    for (const rule of Object.keys(examples)) {
+        const config = { answerStatusCheck: true, answerChecks: { [rule]: true } };
+        for (const [other, result] of Object.entries(examples)) {
+            const check = () => e.sb.requireGradingEvidence(result, [result.score], config);
+            if (other === rule) assert.throws(check, { code: 'GRADING_EVIDENCE_REVIEW' });
+            else assert.doesNotThrow(check);
+            assert.throws(() => e.sb.requireGradingEvidence(result, [result.score], { answerStatusCheck: true }));
+            assert.doesNotThrow(() => e.sb.requireGradingEvidence(result, [result.score], { answerStatusCheck: false }));
+        }
+    }
 });
