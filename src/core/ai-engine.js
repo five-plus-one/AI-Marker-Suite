@@ -318,6 +318,9 @@ function getOfficialApiFallback(line, routes) {
     return routes.endpoints.find(entry => entry.id === fallbackId && entry.id !== line.id);
 }
 
+const OFFICIAL_ROUTE_TEST_TIMEOUT_MS = 30_000;
+const OFFICIAL_ROUTE_TEST_RETRY_DELAY_MS = 1_000;
+
 function checkOfficialApiConnection(endpoint, apiKey, signal) {
     return new Promise(resolve => {
         if (signal?.aborted) { resolve('cancelled'); return; }
@@ -334,11 +337,11 @@ function checkOfficialApiConnection(endpoint, apiKey, signal) {
             request?.abort();
         };
         const cancel = () => stop('cancelled');
-        const timer = setTimeout(() => stop('network'), 15000);
+        const timer = setTimeout(() => stop('timeout'), OFFICIAL_ROUTE_TEST_TIMEOUT_MS);
         signal?.addEventListener('abort', cancel, { once: true });
         try {
             request = GM_xmlhttpRequest({
-                method: 'POST', url: endpoint, anonymous: true, redirect: 'error',
+                method: 'POST', url: endpoint, anonymous: true, redirect: 'error', timeout: OFFICIAL_ROUTE_TEST_TIMEOUT_MS,
                 headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}` },
                 data: JSON.stringify({ model: SCRIPT_CONFIG.DEFAULT_MODEL, messages: [{ role: 'user', content: '回复：收到' }], max_tokens: 5 }),
                 onload(response) {
@@ -350,11 +353,13 @@ function checkOfficialApiConnection(endpoint, apiKey, signal) {
                     if (status >= 200 && status < 300) finish(data?.choices?.[0]?.message && !data.error ? 'connected' : 'network');
                     else if (isBillingLimitError(status, errorCode)) finish('balance');
                     else if (status === 401 || (status === 403 && data?.error)) finish('invalid');
-                    else if (!status || status === 403 || status === 408 || status >= 500) finish('network');
+                    else if (status === 408 || status === 504) finish('timeout');
+                    else if (status === 429 || (status >= 500 && status < 600)) finish('busy');
+                    else if (!status || status === 403) finish('network');
                     else finish('service');
                 },
                 onerror: () => finish('network'),
-                ontimeout: () => finish('network'),
+                ontimeout: () => finish('timeout'),
                 onabort: () => finish(signal?.aborted ? 'cancelled' : 'network'),
             });
         } catch (_) { finish('network'); }
@@ -372,15 +377,28 @@ async function verifyOfficialApiKey(apiKey, { endpoint, line, signal, onRetry, o
             selection: routes.endpoints.some(entry => entry.id === selection) ? selection : 'default',
             preferred: preferred.id, revision: routes.revision } : { success: false, reason };
     };
-    let first = await verify(preferred);
-    if (first.reason === 'network' && onRetry && !signal?.aborted) {
-        onRetry();
-        first = await verify(preferred);
+    const transientReasons = ['busy', 'timeout', 'network'];
+    let result = await verify(preferred);
+    if (!transientReasons.includes(result.reason)) return result;
+    const failures = new Set([result.reason]);
+    onRetry?.();
+    try {
+        await abortableGradingDelay(OFFICIAL_ROUTE_TEST_RETRY_DELAY_MS, signal);
+    } catch (_) {
+        return { success: false, reason: 'cancelled' };
     }
+    result = await verify(preferred);
+    if (!transientReasons.includes(result.reason)) return result;
+    failures.add(result.reason);
+
     const fallback = getOfficialApiFallback(preferred, routes);
-    if (first.reason !== 'network' || !fallback || signal?.aborted) return first;
-    onFallback?.();
-    return verify(fallback);
+    if (fallback) {
+        onFallback?.();
+        result = await verify(fallback);
+        if (!transientReasons.includes(result.reason)) return result;
+        failures.add(result.reason);
+    }
+    return { success: false, reason: transientReasons.find(reason => failures.has(reason)) };
 }
 
 function rememberVerifiedOfficialRoute(result) {
