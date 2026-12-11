@@ -3,7 +3,7 @@
 
 const SCRIPT_CONFIG = {
     /** 当前脚本版本号，修改此处即可同步更新所有引用 */
-    VERSION: '1.21.47.1',
+    VERSION: '1.21.48.0',
 
     /** 轻量级更新检查 UL（优先使用，~1KB）—— stable 渠道默认值 */
     MANIFEST_URL: 'https://auto-update.aimarking.five-plus-one.com/ota/manifest.json',
@@ -47,7 +47,7 @@ const SCRIPT_CONFIG = {
      * 运行时从远端 manifest.json 加载，此处作为构建时的数据源
      */
     CHANGELOG: {
-        '1.21.47.1': [
+        '1.21.48': [
             '【修复】博乐学云阅卷初评确认保存后继续批阅，回评确认后正确显示保存结果。',
         ],
         '1.21.47': [
