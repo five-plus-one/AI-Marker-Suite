@@ -5,6 +5,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const source = fs.readFileSync('src/core/ai-engine.js', 'utf8');
+const officialEndpointCheck = source.slice(0, source.indexOf('const builtInOfficialEndpoints'));
 // 切片从废图闸开始（callAIOnce 依赖 filterUsableImagesForAI，工单①）——
 // 切片加载器对源码结构的耦合点：新增被调函数时必须同步扩展起点
 const transport = source.slice(source.indexOf('function probeImageDimensions('), source.indexOf('// ========== 双评引擎 =========='));
@@ -61,7 +62,7 @@ function setup(responses, cfg) {
     vm.createContext(context);
     vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'src/core/runtime.js'), 'utf8'), context);
     vm.runInContext(fs.readFileSync('src/core/diagnostic-log.js', 'utf8'), context);
-    vm.runInContext(transport, context);
+    vm.runInContext(officialEndpointCheck + transport, context);
     return {
         call: () => context.callAI('题目', ['image'], cfg || config, (text) => updates.push(text)),
         requests,
@@ -135,6 +136,35 @@ test('接口默认额度截断时不使用部分评分或重复请求', async ()
     const { call, requests } = setup([{ body }], { ...config, outputLimitEnabled: false });
     await assert.rejects(call(), /结果不完整/);
     assert.equal(requests.length, 1);
+});
+
+test('官方快速批改超时重试后遇到 4096 截断，明确提高总输出额度', async () => {
+    const truncated = event({ delta: { content: '得分：1' }, finish_reason: 'length' }, { completion_tokens: 4096 });
+    const full = event({ delta: { content: '得分：8' }, finish_reason: 'stop' }, { completion_tokens: 4600 });
+    const { call, requests, diagnostics } = setup([{ kind: 'timeout' }, { body: truncated }, { body: full }], {
+        ...config, endpoint: 'https://api.ai.five-plus-one.com/v1/chat/completions', model: 'aimarker-fast', outputLimitEnabled: false,
+    });
+    assert.equal(await call(), '得分：8');
+    assert.equal(requests.length, 3);
+    assert.deepEqual(requests[1], requests[0]);
+    assert.equal(Object.hasOwn(requests[0], 'max_tokens'), false);
+    assert.equal(Object.hasOwn(requests[0], 'max_completion_tokens'), false);
+    assert.equal(Object.hasOwn(requests[2], 'max_tokens'), false);
+    assert.equal(requests[2].max_completion_tokens, 8192);
+    const attempts = diagnostics().filter(entry => entry.message === '发出模型请求');
+    assert.deepEqual(attempts.map(entry => entry.details.maxOutputTokens), [null, null, 8192]);
+});
+
+test('官方快速批改仅提高一次总输出额度，仍截断时停止', async () => {
+    const truncated = event({ delta: { content: '得分：1' }, finish_reason: 'length' }, { completion_tokens: 9000 });
+    const { call, requests } = setup([{ body: truncated }, { body: truncated }], {
+        ...config, endpoint: 'https://api.ai.five-plus-one.com/v1/chat/completions', model: 'aimarker-fast', maxOutputTokens: 8192,
+    });
+    await assert.rejects(call(), error => error.code === 'OUTPUT_TRUNCATED');
+    assert.equal(requests.length, 2);
+    assert.equal(requests[0].max_tokens, 8192);
+    assert.equal(Object.hasOwn(requests[1], 'max_tokens'), false);
+    assert.equal(requests[1].max_completion_tokens, 16384);
 });
 
 test('关闭超时重试时保持旧行为：状态不明不重复发送请求', async () => {
