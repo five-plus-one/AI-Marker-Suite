@@ -411,7 +411,7 @@ const DiagnosticLog = (() => {
             };
             record('core/ai-engine.js', '发出模型请求', {
                 ...request, gradingId: config.diagnosticGradingId,
-                url: config.endpoint, maxOutputTokens: body.max_tokens ?? null, body,
+                url: config.endpoint, maxOutputTokens: body.max_completion_tokens ?? body.max_tokens ?? null, body,
                 reasoningEffort: ['', 'disabled', 'minimal', 'low', 'medium', 'high', 'xhigh'].includes(config.reasoningEffort)
                     ? config.reasoningEffort : undefined,
             });
