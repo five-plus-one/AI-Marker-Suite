@@ -1241,7 +1241,7 @@ async function callAI(prompt, base64DataArray, config, onStreamUpdate, extraImag
         ? null : (Number.isSafeInteger(configuredLimit) && configuredLimit > 0 ? configuredLimit : 2048);
     const supportsCompletionBudget = config.model === 'aimarker-fast' && isTrustedOfficialEndpoint(config.endpoint);
     let maxCompletionTokens = null;
-    let upgraded = false;
+    let retriedWithProviderDefault = false;
     let serverRetried = 0;
     let transientRetried = 0;
     for (let attempt = 0; ; attempt++) {
@@ -1252,7 +1252,7 @@ async function callAI(prompt, base64DataArray, config, onStreamUpdate, extraImag
             if (switched && !config.signal?.aborted && routes.revision === officialApiRoutes.revision) {
                 officialApiFallback = line === preferred ? null : { preferred: preferred.id, line: line.id, expires: Date.now() + 300000 };
             }
-            if (upgraded && maxCompletionTokens === null && config.outputObservation) config.outputObservation.upgraded = true;
+            if (retriedWithProviderDefault && config.outputObservation) config.outputObservation.upgraded = true;
             return result;
         } catch (error) {
             const canRetry = unattendedBudget ? unattendedBudget.remaining > 0
@@ -1270,16 +1270,16 @@ async function callAI(prompt, base64DataArray, config, onStreamUpdate, extraImag
                 onStreamUpdate?.('当前端点连接失败，正在尝试另一条线路…');
                 continue;
             }
-            if (error.code === 'OUTPUT_TRUNCATED' && !upgraded && (supportsCompletionBudget || maxTokens !== null)) {
+            if (error.code === 'OUTPUT_TRUNCATED' && (supportsCompletionBudget || maxTokens !== null)) {
                 if (supportsCompletionBudget) {
                     // 豆包的总输出上限同时覆盖推理和评分正文。
-                    const previousBudget = Math.max(4096, maxTokens ?? 0, error.completionTokens ?? 0);
+                    const previousBudget = Math.max(4096, maxTokens ?? 0, maxCompletionTokens ?? 0, error.completionTokens ?? 0);
                     const retryBudgetCeiling = 16384;
                     if (previousBudget >= retryBudgetCeiling) throw error;
                     maxCompletionTokens = Math.min(previousBudget * 2, retryBudgetCeiling);
                 }
                 if (unattendedBudget && !await unattendedBudget.retry(undefined, 'output-limit')) throw error;
-                upgraded = true;
+                retriedWithProviderDefault = !supportsCompletionBudget;
                 maxTokens = null;
                 if (typeof DiagnosticLog !== 'undefined') DiagnosticLog.record('core/ai-engine.js', '重试模型请求', {
                     callId: config.diagnosticCallId, reason: '输出达到上限', maxOutputTokens: maxCompletionTokens,
