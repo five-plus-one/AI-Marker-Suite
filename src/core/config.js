@@ -3,7 +3,7 @@
 
 const SCRIPT_CONFIG = {
     /** 当前脚本版本号，修改此处即可同步更新所有引用 */
-    VERSION: '1.21.49.0',
+    VERSION: '1.21.50.0',
 
     /** 轻量级更新检查 UL（优先使用，~1KB）—— stable 渠道默认值 */
     MANIFEST_URL: 'https://auto-update.aimarking.five-plus-one.com/ota/manifest.json',
@@ -47,6 +47,9 @@ const SCRIPT_CONFIG = {
      * 运行时从远端 manifest.json 加载，此处作为构建时的数据源
      */
     CHANGELOG: {
+        '1.21.50': [
+            '【修复】评分线路暂时不可用时，自动尝试其他可用线路，减少连续批改时的重复等待。',
+        ],
         '1.21.49': [
             '【优化】正式版开启批改运行统计与进度同步，用于改善服务稳定性（不含 API 密钥、学生信息或答卷内容）。',
         ],
