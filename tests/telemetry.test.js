@@ -133,9 +133,19 @@ test('认证状态切换后使用独立的会话计数，网络失败只进行�
     assert.equal(offline.intervals.size, 0);
 });
 
-test('稳定版没有上报或生成安装编号', () => {
+test('稳定版同样开启上报并生成安装编号，未知渠道不上报', async () => {
     const stable = setup({ channel: 'stable' });
-    assert.equal(stable.start(), undefined);
-    assert.equal(stable.calls.length, 0);
-    assert.equal(stable.values.size, 0);
+    const session = stable.start();
+    await settle();
+    assert.ok(session);
+    assert.equal(stable.calls.length, 1);
+    assert.equal(stable.calls[0].payload.channel, 'stable');
+    assert.equal(stable.values.size, 1);
+    session.stop();
+    await settle();
+
+    const unknown = setup({ channel: 'custom' });
+    assert.equal(unknown.start(), undefined);
+    assert.equal(unknown.calls.length, 0);
+    assert.equal(unknown.values.size, 0);
 });
