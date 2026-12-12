@@ -441,6 +441,24 @@ window.GM_xmlhttpRequest = request => {
         reset('ok');
         check(await callAI('评分练习', [], grading) === '收到' && tried(shanghai), '后续批改沿用已验证的端点');
         officialApiFallback = null;
+        const requestId = '20260101000000123456789abcdef12Abcde123';
+        const unavailable = {
+            status: 500, responseHeaders: 'x-oneapi-request-id: ' + requestId + '\r\n',
+            responseText: JSON.stringify({ error: { code: '', type: 'new_api_error',
+                message: '数据库出错，请联系管理员 (request id: ' + requestId + ')' } })
+        };
+        reset('network', unavailable, 'ok');
+        check(await callAI('评分练习', [], grading) === '收到' && tried(cloudMain, shanghai, cloudMain),
+            '备用线路鉴权中断时回到原线路完成评分');
+        reset('ok');
+        check(await callAI('评分练习', [], { ...grading, officialApiLine: 'backup' }) === '收到' && tried(cloudMain),
+            '下一份答卷避开暂时不可用的线路');
+        reset(unavailable);
+        await callAI('评分练习', [], grading).then(() => { throw Error('未识别线路不可用'); }, error => {
+            check(tried(cloudMain) && gradingFailureMessage(error) === '评分线路暂时不可用，请稍后重试',
+                '两条线路都不可用时停止发送并提示稍后重试');
+        });
+        resetOfficialRouteHealth();
         reset('stream');
         await callAI('评分练习', [], grading).then(() => { throw Error('未识别流中断'); }, () => {});
         check(tried(cloudMain), '已开始输出的评分请求不跨端点重放');
