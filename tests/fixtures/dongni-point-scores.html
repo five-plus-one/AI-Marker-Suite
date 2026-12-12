@@ -240,7 +240,7 @@ window.GM_xmlhttpRequest = request => {
                 await capture('dual-http-' + failure);
                 document.querySelectorAll('.toast-notification').forEach(element => element.remove());
             }
-            if (document.querySelector('.channel-badge-dev,.channel-badge-preview')) {
+            if (document.querySelector('.channel-badge-dev,.channel-badge-preview,.channel-badge-stable')) {
                 assert(heartbeats.some(x => x.body.modelId === 'fixture' && x.body.secondaryModelId === 'fixture-b' &&
                     x.body.failed > 0), '双评上报两条模型标识与失败计数');
             }
@@ -312,7 +312,7 @@ window.GM_xmlhttpRequest = request => {
         byId('mark-blank-btn').click();
         await until(() => writes.length === 2, '多给分点空白卡未提交');
         assert(writes[1].vector.every(score => score === 0), '多给分点空白卡填写全零');
-        if (document.querySelector('.channel-badge-dev,.channel-badge-preview')) {
+        if (document.querySelector('.channel-badge-dev,.channel-badge-preview,.channel-badge-stable')) {
             await until(() => heartbeats.some(x => x.body.submitted === 2), '没有上报两份确认提交的单卷');
             const last = heartbeats.find(x => x.body.submitted === 2);
             assert(!last.auth && last.body.graded >= 2 && last.body.modelId === 'fixture' && !last.body.secondaryModelId &&
