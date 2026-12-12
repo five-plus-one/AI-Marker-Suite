@@ -313,10 +313,10 @@ const DiagnosticLog = (() => {
             fields.errorType = error.name;
         }
         if (Number.isInteger(error?.status) && error.status >= 100 && error.status <= 599) fields.httpStatus = error.status;
-        if (['GRADING_CONTEXT_CHANGED', 'QUESTION_CONTEXT_CHANGED', 'OUTPUT_TRUNCATED', 'ECONNRESET', 'ETIMEDOUT'].includes(error?.code)) {
+        if (['GRADING_CONTEXT_CHANGED', 'QUESTION_CONTEXT_CHANGED', 'OUTPUT_TRUNCATED', 'AI_ROUTE_UNAVAILABLE', 'AI_NETWORK', 'ECONNRESET', 'ETIMEDOUT'].includes(error?.code)) {
             fields.errorCode = error.code;
         }
-        if (['请求超时', '网络请求被拦截，请检查跨域权限', '图片下载超时', '答卷已切换，请核对后重新批改',
+        if (['请求超时', '网络连接中断，请检查网络后重试', '评分线路暂时不可用，请稍后重试', '图片下载超时', '答卷已切换，请核对后重新批改',
             '当前题目已变化，请核对后重新批改', 'AI响应未完整结束，请检查网络后继续批改',
             'AI未返回可用内容，请检查模型输出设置', 'AI未返回可识别的分数，请检查模型回答后继续批改'].includes(error?.message)) {
             fields.errorMessage = error.message;

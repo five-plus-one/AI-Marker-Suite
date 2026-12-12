@@ -21,6 +21,17 @@ const officialApiRoutesStorageKey = 'ai-marker-official-api-routes-v3';
 let officialApiRoutingRequest = null;
 let officialApiRoutingChecked = 0;
 let officialApiFallback = null;
+let officialRouteCooldowns = new Map();
+
+function resetOfficialRouteHealth() {
+    officialApiFallback = null;
+    officialRouteCooldowns = new Map();
+}
+
+function markOfficialRouteUnavailable(cooldowns, line) {
+    cooldowns.set(line.endpoint, Date.now() + 60_000);
+    if (cooldowns === officialRouteCooldowns && officialApiFallback?.line === line.id) officialApiFallback = null;
+}
 
 function applyOfficialApiRoutes(value, fromLegacyCache = false) {
     const { revision, official } = value || {};
@@ -55,7 +66,7 @@ function applyOfficialApiRoutes(value, fromLegacyCache = false) {
     if (!ids.has(defaultEndpointId) || (fallbackEndpointId !== undefined && !ids.has(fallbackEndpointId))) return false;
     officialApiRoutes = { revision, defaultEndpointId, fallbackEndpointId, endpoints: validated };
     officialApiRoutesFromLegacyCache = fromLegacyCache && !Array.isArray(official.endpoints);
-    officialApiFallback = null;
+    resetOfficialRouteHealth();
     return true;
 }
 
@@ -354,6 +365,7 @@ function checkOfficialApiConnection(endpoint, apiKey, signal, timeoutMs) {
                     else if (isBillingLimitError(status, errorCode)) finish('balance');
                     else if (status === 401 || (status === 403 && data?.error)) finish('invalid');
                     else if (status === 408 || status === 504) finish('timeout');
+                    else if (isTrustedOfficialEndpoint(endpoint) && isOfficialAuthOutage(response, data)) finish('route-unavailable');
                     else if (status === 429 || (status >= 500 && status < 600)) finish('busy');
                     else if (!status || status === 403) finish('network');
                     else finish('service');
@@ -370,9 +382,14 @@ async function verifyOfficialApiKey(apiKey, { endpoint, line, signal, onRetry, o
     await refreshOfficialApiRoutes();
     const selection = line || getOfficialApiLine({ endpoint }) || 'default';
     const routes = officialApiRoutes;
+    const cooldowns = officialRouteCooldowns;
     const preferred = resolveOfficialApiLine(selection, routes);
     const verify = async (target, timeoutMs) => {
         const reason = await checkOfficialApiConnection(target.endpoint, apiKey, signal, timeoutMs);
+        if (reason === 'route-unavailable') {
+            markOfficialRouteUnavailable(cooldowns, target);
+            return { success: false, reason: 'busy', routeUnavailable: true };
+        }
         return reason === 'connected' ? { success: true, endpoint: target.endpoint, line: target.id,
             selection: routes.endpoints.some(entry => entry.id === selection) ? selection : 'default',
             preferred: preferred.id, revision: routes.revision } : { success: false, reason };
@@ -386,6 +403,7 @@ async function verifyOfficialApiKey(apiKey, { endpoint, line, signal, onRetry, o
         const result = await verify(target, timeoutMs);
         if (!transientReasons.includes(result.reason)) return result;
         failures.add(result.reason);
+        if (result.routeUnavailable) break;
         if (result.reason === 'network' && target === fallback) break;
         if (attempt === OFFICIAL_ROUTE_TEST_TIMEOUTS_MS.length - 1) break;
         consecutiveNetworkErrors = result.reason === 'network' ? consecutiveNetworkErrors + 1 : 0;
@@ -413,6 +431,7 @@ async function verifyOfficialApiKey(apiKey, { endpoint, line, signal, onRetry, o
 
 function rememberVerifiedOfficialRoute(result) {
     if (!result.success || result.revision !== officialApiRoutes.revision) return;
+    officialRouteCooldowns.delete(result.endpoint);
     officialApiFallback = result.line === result.preferred ? null
         : { preferred: result.preferred, line: result.line, expires: Date.now() + 300000 };
 }
@@ -631,7 +650,7 @@ const ProviderManager = {
         const connection = { endpoint: getOfficialApiEndpoint(endpointLine), endpointLine, apiKey: apiKey ?? previous.apiKey };
         Object.assign(provider, connection);
         try {
-            if (this.save() !== false) { officialApiFallback = null; return true; }
+            if (this.save() !== false) { resetOfficialRouteHealth(); return true; }
         } catch (_) { /* 保留已保存的连接。 */ }
         const current = this.getProvider('5plus1官方');
         const saved = current === provider ? previous : this._storageBaseline?.providers?.['5plus1官方'] || previous;
@@ -1095,6 +1114,26 @@ function isBillingLimitError(status, code) {
         'insufficient_quota', 'billing_hard_limit_reached'].includes(code);
 }
 
+function officialResponseId(response) {
+    const headers = response?.responseHeaders;
+    return typeof headers === 'string' ? /^x-oneapi-request-id:[ \t]*([0-9a-z_-]{1,96})[ \t]*\r?$/im.exec(headers)?.[1] : undefined;
+}
+
+// 官方鉴权在调用模型前终止。只接受与本次响应编号一致的完整错误，避免把上游模型错误当作线路故障。
+function isOfficialAuthOutage(response, body) {
+    const id = officialResponseId(response);
+    if (response.status !== 500 || !id || !/^\d{23}[a-z0-9]{16}$/i.test(id)
+        || response.responseHeaders.match(/^x-oneapi-request-id:/gim)?.length !== 1
+        || !body?.error || Object.keys(body).length !== 1
+        || Object.keys(body.error).length !== 3 || body.error.type !== 'new_api_error' || body.error.code !== '') return false;
+    return ['数据库出错，请联系管理员', 'Database error, please contact the administrator']
+        .some(message => body.error.message === message + ' (request id: ' + id + ')');
+}
+
+function officialRouteFailure() {
+    return Object.assign(new Error('评分线路暂时不可用，请稍后重试'), { code: 'AI_ROUTE_UNAVAILABLE' });
+}
+
 function aiHttpErrorMessage(status, billingLimit, modelError) {
     if (billingLimit) return '当前批改账户额度不足';
     if (modelError === 'AI_MODEL_ACCESS') return '当前令牌无权使用此模型，请切换模型';
@@ -1209,7 +1248,13 @@ function callAIOnce(prompt, base64DataArray, config, onStreamUpdate, extraImages
         let streamDone = false;
         let sawSSE = false;
         let receivedHeaders = false;
+        let receivedResponse = false;
         let parsedResponseLength = 0;
+
+        function hasResponse(res) {
+            return !!(receivedResponse || receivedHeaders || parsedResponseLength || res?.status || res?.responseHeaders
+                || res?.responseText || res?.response || res?.loaded > 0);
+        }
 
         function consumeResponse(responseText, final = false) {
             parseSSEBuffer(responseText.slice(parsedResponseLength));
@@ -1250,15 +1295,13 @@ function callAIOnce(prompt, base64DataArray, config, onStreamUpdate, extraImages
         const requestedAt = diagnostic ? Date.now() : 0;
         const reportTransport = (outcome, response) => {
             try {
-                const headers = config.officialApiLine && typeof response?.responseHeaders === 'string'
-                    ? response.responseHeaders : '';
-                const requestId = /^x-oneapi-request-id:[ \t]*([0-9a-z_-]{1,96})[ \t]*\r?$/im.exec(headers)?.[1];
+                const requestId = config.officialApiLine ? officialResponseId(response) : undefined;
                 diagnostic.grading('model-transport-finished', diagnosticRun, {
                     outcome, httpStatus: Number.isInteger(response?.status) ? response.status : undefined,
                     elapsedMs: Date.now() - requestedAt,
                     responseChars: typeof response?.responseText === 'string' ? response.responseText.length : undefined,
                     progressCallbacks: progressCallCount,
-                    requestId: requestId !== config.apiKey && !requestId?.startsWith('sk-') ? requestId : undefined,
+                    requestId: requestId !== apiKey && requestId !== config.apiKey && !requestId?.startsWith('sk-') ? requestId : undefined,
                 });
             } catch (_) { /* 诊断信息与模型请求结果独立。 */ }
         };
@@ -1275,9 +1318,12 @@ function callAIOnce(prompt, base64DataArray, config, onStreamUpdate, extraImages
             timeout: 120000,
             onreadystatechange(res) {
                 if (res.readyState === 2) diagnosticRequest?.response(res);
+                if (res.readyState >= 2 && (res.status || res.responseHeaders)) receivedResponse = true;
                 if (res.readyState >= 2 && res.status >= 200 && res.status < 300) receivedHeaders = true;
             },
             onprogress: function(res) {
+                if (hasResponse(res)) receivedResponse = true;
+                if (res.status >= 200 && res.status < 300) receivedHeaders = true;
                 if (res.responseText) {
                     progressCallCount++;
                     if (progressCallCount === 1) {
@@ -1303,20 +1349,25 @@ function callAIOnce(prompt, base64DataArray, config, onStreamUpdate, extraImages
                 if (res.status < 200 || res.status >= 300) {
                     let errorMsg = responseText || res.statusText;
                     let errorCode;
+                    let authOutage = false;
+                    const responseStarted = receivedHeaders || sawSSE || /^\s*data:/m.test(responseText) || /^\s*data:/.test(buffer);
                     try {
                         const errObj = JSON.parse(responseText);
                         if (errObj.error?.message) errorMsg = errObj.error.message;
                         errorCode = errObj.error?.code || errObj.error?.type;
+                        authOutage = config.officialApiLine && !responseStarted && isTrustedOfficialEndpoint(config.endpoint)
+                            && isOfficialAuthOutage(res, errObj);
                     } catch (e) {}
                     console.error('❌ [诊断] 模型请求返回 HTTP', res.status, formatGradingModel(config));
 
                     const billingLimit = isBillingLimitError(res.status, errorCode);
                     if (billingLimit) showInsufficientBalanceDialog(isOfficialModelProvider(config));
                     const modelError = aiHttpModelError(res.status, errorCode, errorMsg);
-                    const error = new Error(aiHttpErrorMessage(res.status, billingLimit, modelError));
+                    const error = authOutage ? officialRouteFailure() : new Error(aiHttpErrorMessage(res.status, billingLimit, modelError));
                     error.status = res.status;
-                    error.code = billingLimit ? 'BILLING_LIMIT' : modelError;
-                    error.routeUnavailable = !billingLimit && !sawSSE && ([502, 503].includes(res.status)
+                    if (!authOutage) error.code = billingLimit ? 'BILLING_LIMIT' : modelError;
+                    error.responseStarted = responseStarted;
+                    error.routeUnavailable = !billingLimit && !responseStarted && (authOutage || [502, 503].includes(res.status)
                         || ([403, 451].includes(res.status) && /<html|<!doctype/i.test(responseText)));
                     return reject(error);
                 }
@@ -1366,21 +1417,29 @@ function callAIOnce(prompt, base64DataArray, config, onStreamUpdate, extraImages
                 diagnosticOutcome = 'success';
                 resolve(fullText);
             },
-            onerror: function() {
+            onerror: function(res) {
                 if (settled) return;
                 settled = true;
                 diagnosticOutcome = 'network-error';
-                if (diagnostic) reportTransport('network-error');
-                const error = Object.assign(new Error('网络请求被拦截，请检查跨域权限'), { code: 'AI_NETWORK' });
-                error.routeUnavailable = !receivedHeaders && !parsedResponseLength;
+                if (diagnostic) reportTransport('network-error', res);
+                const error = Object.assign(new Error('网络连接中断，请检查网络后重试'), { code: 'AI_NETWORK' });
+                error.routeUnavailable = !hasResponse(res);
                 reject(error);
             },
-            ontimeout: function() {
+            onabort() {
+                if (settled) return;
+                settled = true;
+                diagnosticOutcome = 'cancelled';
+                if (diagnostic) reportTransport('aborted');
+                reject(signal?.aborted ? new Error('用户主动暂停')
+                    : Object.assign(new Error('网络连接中断，请检查网络后重试'), { code: 'AI_NETWORK' }));
+            },
+            ontimeout: function(res) {
                 if (settled) return;
                 settled = true;
                 diagnosticOutcome = 'timeout';
-                if (diagnostic) reportTransport('timeout');
-                reject(Object.assign(new Error('请求超时'), { code: 'AI_TIMEOUT' }));
+                if (diagnostic) reportTransport('timeout', res);
+                reject(Object.assign(new Error('请求超时'), { code: 'AI_TIMEOUT', responseStarted: hasResponse(res) }));
             }
         });
 
@@ -1390,7 +1449,7 @@ function callAIOnce(prompt, base64DataArray, config, onStreamUpdate, extraImages
             settled = true;
             diagnosticOutcome = 'timeout';
             if (diagnostic) reportTransport('timeout');
-            reject(Object.assign(new Error('请求超时'), { code: 'AI_TIMEOUT' }));
+            reject(Object.assign(new Error('请求超时'), { code: 'AI_TIMEOUT', responseStarted: hasResponse() }));
             request.abort();
         }, 120000);
 
@@ -1439,7 +1498,7 @@ function recordOutputLimitOutcome(config) {
 function classifyTransientError(error, policy) {
     const msg = (error && error.message) || '';
     if (msg.indexOf('用户主动暂停') !== -1) return null;              // 用户操作，不重试
-    if (msg.indexOf('被拦截') !== -1) return null;                    // 跨域配置问题，重试无意义
+    if (error?.code === 'AI_NETWORK') return null;
     if (msg.indexOf('请求超时') !== -1) {
         // 超时时服务端可能仍在生成，重试会重复计费 —— 由 retryOnTimeout 控制
         return policy.retryOnTimeout ? '请求超时' : null;
@@ -1459,13 +1518,19 @@ async function callAI(prompt, base64DataArray, config, onStreamUpdate, extraImag
     if (selection) await refreshOfficialApiRoutes();
     const routes = selection ? officialApiRoutes : null;
     const preferred = routes ? resolveOfficialApiLine(selection, routes) : null;
+    const alternate = preferred && getOfficialApiFallback(preferred, routes);
+    const cooldowns = preferred && officialRouteCooldowns;
+    const failed = new Set();
+    const available = target => target && !failed.has(target) && !(cooldowns.get(target.endpoint) > Date.now());
+    const other = target => target === preferred ? alternate : preferred;
+    let routeFailure;
     let line = preferred, switched = false;
     if (preferred) {
         config.officialApiLine = preferred.id;
-        if (officialApiFallback?.preferred === preferred.id && officialApiFallback.expires > Date.now()) {
-            line = resolveOfficialApiLine(officialApiFallback.line, routes);
-        }
-        config.endpoint = line.endpoint;
+        if (alternate && officialApiFallback?.preferred === preferred.id && officialApiFallback.line === alternate.id
+            && officialApiFallback.expires > Date.now()) line = alternate;
+        if (!available(line)) line = other(line);
+        config.endpoint = (line || preferred).endpoint;
     }
     const unattendedBudget = config.unattendedRetryBudget;
     const retryPolicy = getRetryPolicy(config);
@@ -1483,31 +1548,41 @@ async function callAI(prompt, base64DataArray, config, onStreamUpdate, extraImag
     for (let attempt = 0; ; attempt++) {
         if (config.signal?.aborted) throw new Error('用户主动暂停');
         requireGradingRequestSettings(config);
+        if (preferred && !available(line)) throw withGradingModel(routeFailure || officialRouteFailure(), config);
         if (budget && budget.remaining-- <= 0) throw withGradingModel(new Error('AI请求次数已达到上限'), config);
         try {
             const result = await callAIOnce(prompt, base64DataArray, config, onStreamUpdate, extraImages, maxTokens, maxCompletionTokens);
-            if (switched && !config.signal?.aborted && routes.revision === officialApiRoutes.revision) {
+            if (switched && !routeFailure && !config.signal?.aborted && cooldowns === officialRouteCooldowns && available(line)) {
                 officialApiFallback = line === preferred ? null : { preferred: preferred.id, line: line.id, expires: Date.now() + 300000 };
             }
             if (retriedWithProviderDefault && config.outputObservation) config.outputObservation.upgraded = true;
             return result;
         } catch (error) {
             withGradingModel(error, config);
+            if (config.signal?.aborted || (line && (error.responseStarted || error.code === 'AI_RESPONSE_INCOMPLETE'))) throw error;
+            const authOutage = line && error.code === 'AI_ROUTE_UNAVAILABLE';
+            if (authOutage) {
+                routeFailure = error;
+                failed.add(line);
+                markOfficialRouteUnavailable(cooldowns, line);
+            }
+            const failure = routeFailure && error.routeUnavailable && !error.status ? routeFailure : error;
             const canRetry = unattendedBudget ? unattendedBudget.remaining > 0
                 : attempt < retryPolicy.maxRetries && (!budget || budget.remaining > 0);
-            if (!canRetry || config.signal?.aborted) throw error;
-            const fallback = line && getOfficialApiFallback(line, routes);
-            if (fallback && error.routeUnavailable && !switched) {
-                if (unattendedBudget && !await unattendedBudget.retry(undefined, 'alternate-route')) throw error;
+            if (!canRetry) throw failure;
+            const fallback = line && other(line);
+            if (error.routeUnavailable && (!switched || authOutage) && available(fallback)) {
+                if (unattendedBudget && !await unattendedBudget.retry(undefined, 'alternate-route')) throw failure;
                 line = fallback;
                 config.endpoint = line.endpoint;
                 switched = true;
                 if (typeof DiagnosticLog !== 'undefined') DiagnosticLog.record('core/ai-engine.js', '重试模型请求', {
                     callId: config.diagnosticCallId, reason: '切换端点', httpStatus: error.status,
                 });
-                onStreamUpdate?.('当前端点连接失败，正在尝试另一条线路…');
+                onStreamUpdate?.('正在尝试另一条评分线路…');
                 continue;
             }
+            if (authOutage) throw error;
             if (error.code === 'OUTPUT_TRUNCATED' && (supportsCompletionBudget || maxTokens !== null)) {
                 if (supportsCompletionBudget) {
                     // 豆包的总输出上限同时覆盖推理和评分正文。
@@ -1532,7 +1607,7 @@ async function callAI(prompt, base64DataArray, config, onStreamUpdate, extraImag
             if (unattendedBudget) {
                 if ((isServerError || reason || (error.routeUnavailable && !error.status))
                     && await unattendedBudget.retry(undefined, error.status || reason || 'network')) continue;
-                throw error;
+                throw failure;
             }
             if (isServerError && serverRetried < 2) {
                 serverRetried++;
@@ -1553,7 +1628,7 @@ async function callAI(prompt, base64DataArray, config, onStreamUpdate, extraImag
                 await abortableGradingDelay(delay, config.signal);
                 continue;
             }
-            throw error;
+            throw failure;
         }
     }
     throw new Error('AI请求次数已达到上限');
