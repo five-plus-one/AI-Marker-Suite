@@ -53,7 +53,7 @@ function telemetryMetadata(adapter, config, workflow, mode, batchTotal) {
 }
 
 function createGradingTelemetry({ version, channel, getValue, setValue, uuid, getInstallId, getCredential, send, onPageHide }) {
-    const enabled = channel === 'dev' || channel === 'preview';
+    const enabled = channel === 'dev' || channel === 'preview' || channel === 'stable';
     let installId, single;
     let rejectedCredential = '';
     function readCredential() {
