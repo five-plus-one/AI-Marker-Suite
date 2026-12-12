@@ -546,13 +546,13 @@ if (spa) {
                     '同屏部分提交后，其余答卷仍按试改等待教师确认');
                 clickAction('asd-batch-select-all');
             }
-            if (telemetryTrial && document.querySelector('.channel-badge-dev,.channel-badge-preview')) {
+            if (telemetryTrial && document.querySelector('.channel-badge-dev,.channel-badge-preview,.channel-badge-stable')) {
                 await until(() => heartbeats.some(x => x.body.graded === 15 && x.body.submitted === 0), '缺少试改整屏出分进度');
             }
             clickAction('confirm-submit-btn');
             if (telemetryTrial) {
                 await until(() => parent.readProgressInfo.myselfReadCount >= 15, '心跳不可达时同屏提交未完成');
-                const eligible = document.querySelector('.channel-badge-dev,.channel-badge-preview');
+                const eligible = document.querySelector('.channel-badge-dev,.channel-badge-preview,.channel-badge-stable');
                 if (eligible) {
                     await until(() => heartbeats.some(x => x.body.submitted === 15), '没有上报同屏确认提交的 15 份答卷', 14000);
                     const last = heartbeats.find(x => x.body.submitted === 15);
