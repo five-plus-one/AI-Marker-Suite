@@ -40,6 +40,20 @@ const ZhixueHomeworkAdapter = {
         return 'zhixue-homework:' + JSON.stringify([view.hwId, view.curClassId, topicId, view.curBlankId || '']);
     },
 
+    getHomeworkContext(includeStudent) {
+        const view = this._view();
+        if (!view || !this.getTaskIdentifier() || view.curBlankId) return null;
+        const group = view.curClassId;
+        const current = view.classList?.find?.(item => String(item.classId) === String(group));
+        const student = view.curStudentItem;
+        return {
+            assignment: view.hwId, group, title: view.hwName || view.homeworkName,
+            questionId: view.curTopicItem.childQuestionId, question: this.getScoreInputs()[0]?.label,
+            className: current?.className || view.curClassItem?.className || student?.className,
+            ...(includeStudent && { studentName: student?.studentName || student?.name, studentId: student?.studentId })
+        };
+    },
+
     getGradingTaskIdentifier() {
         return this.getTaskIdentifier();
     },

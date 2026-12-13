@@ -143,7 +143,7 @@ async function exportDiagnosticPackage(start, end) {
         } catch (_) { /* 图片可能存放在另一平台域名。 */ }
         recordImages.push(imageFiles);
     }
-    const recordDetails = records.map(({ imageBase64s, ...record }, index) => {
+    const recordDetails = records.map(({ imageBase64s, homework, ...record }, index) => {
         return diagnosticSnapshot({ ...record, imageFiles: recordImages[index] }, { secrets, omitImageData: true });
     });
     const configuration = diagnosticConfiguration(PresetManager.data, ProviderManager.data, WorkflowManager.data,
