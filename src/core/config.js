@@ -3,7 +3,7 @@
 
 const SCRIPT_CONFIG = {
     /** 当前脚本版本号，修改此处即可同步更新所有引用 */
-    VERSION: '1.21.50.1',
+    VERSION: '1.21.51.0',
 
     /** 轻量级更新检查 UL（优先使用，~1KB）—— stable 渠道默认值 */
     MANIFEST_URL: 'https://auto-update.aimarking.five-plus-one.com/ota/manifest.json',
@@ -47,7 +47,7 @@ const SCRIPT_CONFIG = {
      * 运行时从远端 manifest.json 加载，此处作为构建时的数据源
      */
     CHANGELOG: {
-        '1.21.50.1': [
+        '1.21.51': [
             '【新平台】数字校本平台支持按题批改作文和主观题，可读取作答图片、满分与分值间隔。',
             '【新功能】作业批改可选择保存学生姓名和班级，一键导出本次作业的班级、题目和学生得分分析。',
         ],
