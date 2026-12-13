@@ -1,0 +1,207 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>数字校本按题批改验收</title>
+<div class="bgf">
+    <a id="details" href="#/homework/center/detail?taskId=101">作业详情</a>
+    <div class="fw-700 fz-16 c222 lh-22">英语练习</div>
+    <div class="w-180"><span class="ant-select-selection-item">第66题 英语作文</span></div>
+</div>
+<div class="ta-r bg-eaf"><div id="student"></div>
+    <label><input type="checkbox" id="display-name" checked>显示学生姓名</label>
+    <label><input type="checkbox" id="automatic" checked>自动提交</label>
+    得分：0 分值：15
+</div>
+<div class="img-wrapper">
+    <div class="capping" hidden></div>
+    <img id="answer" alt="作答" style="max-width: 90%">
+    <div class="check-page"><img alt="查看原卷"></div>
+</div>
+<div class="scoringBoard essay-board">
+    <div class="scoringBoardHead">分值间隔 <span class="ant-select-selection-item" id="interval">0.5</span></div>
+    请输入 <input aria-valuemax="15" aria-valuemin="0" class="ant-input-number-input" id="score"> 分
+    <div class="submit-13th"><button id="submit" hidden>提交</button></div>
+</div>
+<pre id="result" hidden></pre>
+<script>
+const get = id => document.getElementById(id);
+const storage = {
+    'ai-grading-show-onboarding': false,
+    'ai-grading-hide-question-onboarding': true,
+    'ai-grading-save-images': false,
+    'ai-grading-presets': JSON.stringify({
+        active: 'Fixture', bindings: { schcur_101_66: 'Fixture' },
+        list: { Fixture: { question: '英语作文', answer: '参考答案', rubric: '按标准评分', workflowId: 'fixture',
+            gradingMode: 'normal', scoring: { maxScore: 15, roundStep: 0.5, roundMethod: 'round' },
+            blankDetection: { enabled: false } } }
+    }),
+    'ai-grading-providers-v2': JSON.stringify({ providers: {
+        '5plus1官方': { apiKey: 'fixture' },
+        Fixture: { endpoint: 'https://ai.fixture.invalid/v1/chat/completions', apiKey: 'fixture', models: { fixture: {} } }
+    }, activeProvider: 'Fixture', activeModel: 'fixture' }),
+    'ai-grading-workflows': JSON.stringify({ workflows: {
+        Fixture: { id: 'fixture', model: { provider: 'Fixture', model: 'fixture' }, dualEval: null }
+    }, activeWorkflow: 'fixture' })
+};
+const effects = { requests: [], submits: [], downloads: [], next: null };
+window.unsafeWindow = window;
+window.GM_getValue = (key, fallback) => storage[key] ?? fallback;
+window.GM_setValue = (key, value) => storage[key] = value;
+window.GM_deleteValue = key => delete storage[key];
+window.GM_registerMenuCommand = () => {};
+window.GM_xmlhttpRequest = options => {
+    const controller = new AbortController();
+    if (options.url === 'https://ai.fixture.invalid/v1/chat/completions') {
+        effects.requests.push(options.data);
+        queueMicrotask(() => options.onload({ status: 200, responseText: JSON.stringify({
+            choices: [{ message: { content: '【答案复述】\n示例作答\n【得分】\n12.5\n【评语】\n叙述清楚' }, finish_reason: 'stop' }]
+        }) }));
+    } else if (options.method === 'GET' && options.url.startsWith(location.origin + '/fixture/answer.svg?')) {
+        fetch(options.url, { signal: controller.signal }).then(async response => {
+            options.onload({ status: response.status, response: await response.arrayBuffer() });
+        }).catch(() => options.onerror?.());
+    } else queueMicrotask(() => options.onerror?.());
+    return { abort() { controller.abort(); } };
+};
+const blobUrl = URL.createObjectURL;
+URL.createObjectURL = function(blob) {
+    if (blob.type.includes('spreadsheetml')) effects.downloads.push(blob);
+    return blobUrl.call(this, blob);
+};
+HTMLAnchorElement.prototype.click = function() { if (this.download) effects.filename = this.download; };
+window.XMLHttpRequest = class extends EventTarget {
+    open(method, url) { this.url = url; }
+    send(body) { this.sent = JSON.parse(body); }
+    respond(data, code = 200) {
+        this.status = 200;
+        this.responseText = JSON.stringify({ code, data });
+        this.dispatchEvent(new Event('load'));
+        this.dispatchEvent(new Event('loadend'));
+    }
+};
+const req = { taskId: '101', topicId: '202', classId: '303', pageNum: 1, pageSize: 1 };
+function post(method, body) {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', '//tchr-cs.schcur.com/teacher/taskJudgment/' + method);
+    xhr.send(JSON.stringify(body));
+    return xhr;
+}
+let current;
+const image = get('answer'), score = get('score'), cap = document.querySelector('.capping');
+function render(id, graded = false) {
+    const url = new URL('/fixture/answer.svg?paper=' + id, location.href).href;
+    const xhr = post('judgment-info-page', req);
+    current = { studentName: '样例学生' + id, studentId: 'personal-' + id, topicJudgmentScore: 15,
+        judgmentStatus: graded ? 1 : 0, studentAnswerDetailBOList: [{ studentAnswer: url, topicScore: 15 }] };
+    get('student').textContent = get('display-name').checked ? current.studentName : '';
+    score.value = '';
+    cap.hidden = true;
+    image.src = url;
+    xhr.respond({ topic: { topicId: '202', basicType: 11, topicNumberString: '66' }, studentTopicAnswerBOList: [current] });
+}
+score.addEventListener('input', () => {
+    const typed = score.value;
+    setTimeout(() => { cap.hidden = false; cap.textContent = typed; }, 20);
+});
+function submit() {
+    const row = { studentId: current.studentId, score: Number(score.value), smallScoreList: [Number(score.value)] };
+    effects.submits.push(row);
+    const xhr = post('batch-judgment', { ...req, judgmentTopicBOList: [row] });
+    if (effects.next) render(effects.next);
+    setTimeout(() => xhr.respond({ isAllJudgment: !effects.next, nextTopicId: '202' }, effects.reject ? 409 : 200), 30);
+}
+score.addEventListener('keydown', e => { if (e.key === 'Enter') submit(); });
+get('submit').addEventListener('click', submit);
+</script>
+<script src="/dist/ai_marker.user.js"></script>
+<script>
+(async () => {
+    const runId = new URLSearchParams(location.search).get('run');
+    const checks = [];
+    const check = (ok, text) => { if (!ok) throw Error(text); checks.push(text); };
+    const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+    const until = async (test, label) => {
+        for (let i = 0; i < 180 && !test(); ++i) await sleep(40);
+        check(test(), label);
+    };
+    const report = info => {
+        get('result').textContent = btoa(unescape(encodeURIComponent(JSON.stringify({ runId, width: innerWidth, checks, ...info }))));
+    };
+    try {
+        const adapter = window.__AI_MARKER_ADAPTER__;
+        check(adapter?.id === 'schcur' && adapter.isMarkingPage(), '识别作业批改入口');
+        post('judgment-details', { taskId: '101' }).respond([{ classId: '303', className: '高二示例班' }]);
+        render('A');
+        await until(() => image.complete && adapter.getPaperIdentity(), '读取当前学生的作答');
+        const settings = () => document.querySelector('.ai-settings-btn');
+        const data = () => document.querySelector('.settings-nav-item[data-page="data"]').click();
+        await until(() => settings() && get('btn-detect-inputs'), '加载脚本设置');
+        check(adapter.getScoreInputs()[0].maxScore === 15 && adapter.getScoreInputs()[0].roundStep === 0.5, '识别满分和半分步长');
+        const open = async () => {
+            if (!get('ai-grading-settings').classList.contains('open')) settings().click();
+            await until(() => get('ai-grading-settings').classList.contains('open'), '打开设置');
+            data();
+        };
+        await open();
+        check(!get('homework-save-student').checked && get('homework-class-field').hidden, '默认匿名');
+        get('homework-save-student').click();
+        check(get('homework-class').readOnly && get('homework-class').value === '高二示例班'
+            && get('homework-class-field').textContent.includes('样例学生A'), '按作业和班级匹配学生');
+        get('display-name').checked = false;
+        check(!adapter.getHomeworkContext(true).studentName, '尊重原站隐藏姓名设置');
+        get('display-name').checked = true;
+        const exportAction = document.querySelector('#homework-analysis-settings button.footer-btn');
+        await until(() => exportAction?.getBoundingClientRect().width > 0
+            && exportAction.getBoundingClientRect().right <= innerWidth, '作业分析操作位于可见区域');
+        if (window.__captureBrowserFixture) await window.__captureBrowserFixture('homework-settings');
+        settings().click();
+        const task = adapter.getTaskIdentifier();
+        const first = adapter.getPaperIdentity();
+        check((await adapter.gatherAnswerImages()).length === 1, '只取作答图片');
+        check(!await adapter.fillScores([10.25]) && !await adapter.fillScores([16]) && !await adapter.fillScores([-1]), '拦截错误步长和越界分数');
+        check(await adapter.fillScores([0]) && cap.textContent === '0', '零分正确回显');
+        render('B');
+        await until(() => image.complete && adapter.getPaperIdentity() !== first && adapter.getPaperIdentity(), '切换到另一份作答');
+        check(!await adapter.submitGrade() && !effects.submits.length, '换卷后拒绝提交上份分数');
+        get('automatic').checked = false;
+        get('submit').hidden = false;
+        await adapter.gatherAnswerImages();
+        check(await adapter.fillScores([8.5]) && cap.textContent === '8.5', '核对半分回显');
+        effects.reject = true;
+        check(!await adapter.submitGrade() && effects.submits.length === 1 && !storage['ai-grading-history'], '手动提交失败时不记分');
+        check(!await adapter.submitGrade() && effects.submits.length === 1, '禁止重复提交');
+        effects.reject = false;
+        get('automatic').checked = true;
+        get('submit').hidden = true;
+        render('C');
+        await until(() => image.complete && adapter.getPaperIdentity() && adapter.getTaskIdentifier() === task, '同题新卷就绪');
+        effects.next = 'D';
+        document.querySelector('.ai-grade-btn').click();
+        await until(() => get('confirm-submit-btn'), '评分后显示确认操作');
+        check(effects.requests.length === 1 && !/样例学生|高二示例班|personal-/.test(effects.requests[0]), '评分请求只含批改资料');
+        check(score.value === '12.5' && effects.submits.length === 1, '脚本填分等待教师确认');
+        get('confirm-submit-btn').click();
+        await until(() => JSON.parse(storage['ai-grading-history'] || '[]').length === 1, '收到原站回执后保存记录');
+        const record = JSON.parse(storage['ai-grading-history'])[0];
+        check(record.homework?.studentName === '样例学生C' && record.homework.className === '高二示例班'
+            && record.finalScore === 12.5 && !JSON.stringify(record.homework).includes('personal-')
+            && get('student').textContent === '样例学生D', '原站提前换卷仍保存提交时的姓名与分数');
+        if (window.aiGradingState.isRunning) document.querySelector('.ai-grade-btn').click();
+        await open();
+        get('btn-history-page').click();
+        await until(() => get('hist-homework-analysis'), '评阅历史显示作业导出');
+        check(get('ai-history-panel').textContent.includes('样例学生C'), '历史显示对应姓名');
+        if (window.__captureBrowserFixture) await window.__captureBrowserFixture('homework-history');
+        get('hist-homework-analysis').click();
+        check(effects.downloads.length === 1 && effects.filename.endsWith('.xlsx'), '一键生成 Excel');
+        const xml = await effects.downloads[0].text();
+        check(xml.includes('班级概览') && xml.includes('题目分析') && xml.includes('学生得分') && xml.includes('批改明细')
+            && xml.includes('样例学生C') && !xml.includes('样例学生D'), '导出本作业已确认的成绩和四张分析表');
+        location.hash = '#/homework-correction?isNeatScore=1';
+        check(!adapter.isMarkingPage() && !adapter.getHomeworkContext(true), '卷面总评不启用按题作业功能');
+        location.hash = '#/home';
+        check(!adapter.isMarkingPage() && !adapter.getScoreInputs().length, '离开作业页后停止读卷');
+        await until(() => !get('homework-analysis-settings') && !get('hist-homework-analysis'), '切换页面后收起作业信息');
+        report({ passed: true });
+    } catch (error) { report({ passed: false, error: error.stack, effects: { submits: effects.submits.length, requests: effects.requests.length } }); }
+})();
+</script>

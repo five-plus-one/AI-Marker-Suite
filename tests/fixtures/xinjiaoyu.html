@@ -52,6 +52,18 @@ window.GM_xmlhttpRequest = options => { queueMicrotask(() => options.onerror?.()
         const detect = () => document.getElementById('btn-detect-inputs');
         for (let count = 0; count < 80 && !detect(); count++) await sleep(40);
         check(!!detect(), '评分设置已加载');
+        const homework = adapter.getHomeworkContext(true);
+        check(homework?.studentName === '示例甲' && homework.group === '3' && homework.assignment === '2'
+            && !adapter.getHomeworkContext().studentName, '新教育组合题按选中学生读取姓名');
+        document.querySelector('.settings-nav-item[data-page="data"]').click();
+        const toggle = document.getElementById('homework-save-student');
+        check(toggle && !toggle.checked, '新教育作业默认匿名');
+        toggle.click();
+        const className = document.getElementById('homework-class');
+        className.value = '示例二班';
+        className.dispatchEvent(new Event('input', { bubbles: true }));
+        document.querySelector('.settings-nav-item[data-page="data"]').click();
+        check(document.getElementById('homework-class').value === '示例二班', '新教育作业可手动补填班级');
         detect().click();
         const labels = ['二、17(1)', '二、17(2)', '二、17(3)'];
         const units = adapter.getScoreInputs();
@@ -86,6 +98,9 @@ window.GM_xmlhttpRequest = options => { queueMicrotask(() => options.onerror?.()
         const [newImage] = await adapter.gatherAnswerImages();
         check(!!newImage && newImage !== oldImage && JSON.stringify(question) === JSON.stringify(adapter.getQuestionContext()),
             '续批读取新图并沿用同题评分项');
+        history.replaceState(null, '', '/teacher/grading_center/examination/grading_new?examId=2');
+        document.querySelector('.settings-nav-item[data-page="data"]').click();
+        check(adapter.isMarkingPage() && !adapter.getHomeworkContext(true) && !document.getElementById('homework-analysis-settings'), '新教育考试关闭作业分析入口');
         report({ passed: true, checks });
     } catch (error) {
         report({ passed: false, error: String(error), stack: error.stack });

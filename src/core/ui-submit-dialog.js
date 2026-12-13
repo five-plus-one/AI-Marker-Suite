@@ -1063,6 +1063,7 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
         diagnostic?.grading('platform-submit-started', runContext, {
             mode, continueSameQuestion: adapter?.id === 'zhixue' ? !!runContext.continueZhixueQuota : undefined,
         });
+        const homework = typeof HomeworkAnalysis !== 'undefined' ? HomeworkAnalysis.beforeSubmit(runContext) : null;
         let submitAttempts = 0;
         let submitted;
         let submitError;
@@ -1126,6 +1127,7 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
                 const durationMs = window.aiGradingState.cycleStartTime
                     ? (Date.now() - window.aiGradingState.cycleStartTime) : null;
                 const historyEntry = {
+                    ...(homework && { homework }),
                     presetName: runContext.presetName,
                     taskIdentifier: runContext.taskId, pageUrl: runContext.pageUrl,
                     gradingMode: mode,

@@ -677,7 +677,7 @@ const HistoryManager = {
 
     exportJSON(records) {
         records = records || this.records;
-        const exported = records.map(record => {
+        const exported = records.map(({ homework, ...record }) => {
             const dual = record.dualEval;
             const targets = dual ? { modelA: formatGradingModel(dual.modelA), modelB: formatGradingModel(dual.modelB),
                 arbitration: formatGradingModel(dual.arbitrationModel) } : { grading: formatGradingModel(record.gradingModel) };
@@ -740,7 +740,7 @@ const HistoryManager = {
 
         // records.json：完整记录（不含 base64 图，图片单独归档）
         const cleanRecords = records.map(r => {
-            const { imageBase64s, ...rest } = r;
+            const { imageBase64s, homework, ...rest } = r;
             return rest;
         });
         entries.push({
@@ -995,7 +995,7 @@ HistoryManager.init().catch(e => console.error('[历史] 初始化失败:', e));
     }
     // 导出到剪贴板（不含图片数据）
     const exportData = records.map(r => {
-        const { imageBase64s, ...rest } = r;
+        const { imageBase64s, homework, ...rest } = r;
         return { ...rest, hasImages: !!(imageBase64s && imageBase64s.length > 0), imageSize: imageBase64s ? imageBase64s.length : 0 };
     });
     copy(JSON.stringify(exportData, null, 2));
@@ -1284,6 +1284,8 @@ function showHistoryPanel() {
         </div>
     `;
     getUIRoot().appendChild(panel);
+    const homeworkScope = typeof HomeworkAnalysis !== 'undefined' ? HomeworkAnalysis.current()?.scope : null;
+    if (homeworkScope) HomeworkAnalysis.mountHistory(panel);
 
     let filterState = { startDate: '', endDate: '', presetName: '' };
     let paginationState = { page: 1, pageSize: 20 };
@@ -1723,6 +1725,8 @@ function showHistoryPanel() {
                             <span class="hist-item-time">${time}</span>
                             <span class="hist-item-meta">${presetName} · ${modeLabel}模式</span>
                         </div>
+                        ${homeworkScope && r.homework?.scope === escHistDeep(homeworkScope) && r.homework.studentName
+                            ? `<p class="hist-item-text">${r.homework.className} · ${r.homework.studentName} · ${r.homework.question}</p>` : ''}
                         ${modelSummary ? `<div class="hist-model-list">${modelSummary}</div>` : ''}
                         <p class="hist-item-text">答案：${answerPreview}</p>
                         <div class="hist-item-tags">${dualTag}${diligenceTag}${imageTag}${markedTag}${correctedTag}</div>
@@ -1901,6 +1905,8 @@ function showHistoryDetail(record) {
                 <div><div style="font-size:11px;color:#86868b;text-transform:uppercase;font-weight:600;letter-spacing:0.5px;margin-bottom:4px;">时间</div><div style="font-size:13px;">${time}</div></div>
                 <div><div style="font-size:11px;color:#86868b;text-transform:uppercase;font-weight:600;letter-spacing:0.5px;margin-bottom:4px;">方案 / 模式</div><div style="font-size:13px;">${record.presetName} &middot; ${modeLabel}</div></div>
                 ${durationCell}
+                ${record.homework?.studentName && typeof HomeworkAnalysis !== 'undefined' && record.homework.scope === escHistDeep(HomeworkAnalysis.current()?.scope)
+                    ? `<div>${record.homework.className} · ${record.homework.studentName} · ${record.homework.question}</div>` : ''}
                 <div><div style="font-size:11px;color:#86868b;text-transform:uppercase;font-weight:600;letter-spacing:0.5px;margin-bottom:4px;">${record.reviewKey ? '模型参考分（待核对）' : 'AI评分'}</div><div style="font-size:28px;font-weight:700;letter-spacing:-1px;">${record.aiScore}</div></div>
                 <div><div style="font-size:11px;color:#86868b;text-transform:uppercase;font-weight:600;letter-spacing:0.5px;margin-bottom:4px;">${record.reviewStatus === 'pending' ? '待复核 · 提交分数' : '最终分数'}</div><div style="font-size:28px;font-weight:700;letter-spacing:-1px;color:${record.isCorrected ? '#0052FF' : '#1d1d1f'};">${historyScoreText(record)}${record.isCorrected ? ' &#10003;' : ''}</div></div>
             </div>

@@ -29,7 +29,8 @@ const root = document.querySelector('.smart-hw-container'), image = root.querySe
 const effects = { submissions: [] };
 const view = root.__vue__ = {
   $options: { name: 'ShuzhiCorrect' }, $el: root, hwId: 'homework-fixture', curClassId: 'fixture-class',
-  curStudentItem: { studentId: 'first' }, curTopicItem: { childQuestionId: 'topic-11', standardScore: 10 },
+  classList: [{ classId: 'fixture-class', className: '示例一班' }],
+  curStudentItem: { studentId: 'first', studentName: '示例甲' }, curTopicItem: { childQuestionId: 'topic-11', standardScore: 10 },
   curBlankId: '', cutImageList: [image.src], markingType: 1,
 };
 function nativeSave(score) {
@@ -72,6 +73,10 @@ for (const button of root.querySelectorAll('.score-btn')) button.onclick = () =>
     const settingsPanel = get('ai-grading-settings');
     if (!settingsPanel.classList.contains('open')) settingsButton.click();
     await until(() => settingsPanel.classList.contains('open'), '作业设置页已打开');
+    document.querySelector('.settings-nav-item[data-page="data"]').click();
+    check(!get('homework-save-student')?.checked && get('homework-class')?.value === '示例一班'
+      && adapter.getHomeworkContext(true).studentName === '示例甲'
+      && !('studentName' in adapter.getHomeworkContext(false)), '智学网作业提供班级与可选姓名');
     document.querySelector('.settings-nav-item[data-page="automation"]').click();
     const quotaSetting = get('zhixue-quota-setting');
     check(quotaSetting.hidden && getComputedStyle(quotaSetting).display === 'none', '作业阅卷隐藏智学网续批折叠区');

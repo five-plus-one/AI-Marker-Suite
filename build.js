@@ -73,6 +73,8 @@ const CORE_MODULES = [
     'blank-detector.js',  // 空白答题卡检测（需在 main.js 和 ui-settings.js 之前）
     'correction.js',
     'zip.js',              // 极简 ZIP 打包（导出材料包用，需在 history.js 之前）
+    'homework-workbook.js',
+    'homework-analysis.js',
     'history.js',
     'diagnostic-export.js',
     'ui-tools.js',  // 工具页面UI（/tools）
@@ -190,6 +192,7 @@ const BUILD_CONFIGS = [
             'adapters/yuejuan/adapter.js',
             'adapters/jiukexing-homework/selectors.js',
             'adapters/jiukexing-homework/adapter.js',
+            'adapters/schcur/adapter.js',
             'adapters/jingdouyun/selectors.js',
             'adapters/jingdouyun/adapter.js',
             'adapters/xfkj/selectors.js',
@@ -211,7 +214,7 @@ const BUILD_CONFIGS = [
         header: {
             name: 'AI-Marker-Suite',
             namespace: 'https://aimarking.five-plus-one.com/',
-            description: 'AI自动批改助手，支持智学网、七天网络、好分数、五岳阅卷、阅小二、华翰云、光大阅卷、云阅卷、新教育、鑫考、鑫考(内网)、鑫考校园、鑫考云、启望阅卷、润建、54学霸、九科星、慧阅卷、乐华阅卷、慧学星、粤教翔云、云阅卷(好分数)、科耘、威科姆、C30、AMEQP、海云智评、九五优评、上进教育、南昊、酷鱼、A佳教育、云阅卷(开州)、正确阅卷、精斗云、小帆智能阅卷、睿芽、恒佳、悦卷通、云阅卷(华翰云)、懂你系统、学科网 e卷通、学科网云阅卷、启光优测、诊学网、焦作精准教学、文通云、园丁邦云阅卷、小闲 AI 网上阅卷、丽升阅卷、天喻慧学（含惠州）、优分优学、小乐优阅、享尚学、韬普教育云阅卷、百师联盟、爱多分、百分智考试服务、辽宁名校联盟阅卷服务平台、教学质量监测管理系统、云痕大数据、会课阅卷、小步智堂、云教智学等65个平台。识别手写答案、按标准评分，支持双评仲裁、分小题评分与评阅历史导出。',
+            description: 'AI自动批改助手，支持智学网、数字校本平台、七天网络、好分数、五岳阅卷、阅小二、华翰云、光大阅卷、云阅卷、新教育、鑫考、鑫考(内网)、鑫考校园、鑫考云、启望阅卷、润建、54学霸、九科星、慧阅卷、乐华阅卷、慧学星、粤教翔云、云阅卷(好分数)、科耘、威科姆、C30、AMEQP、海云智评、九五优评、上进教育、南昊、酷鱼、A佳教育、云阅卷(开州)、正确阅卷、精斗云、小帆智能阅卷、睿芽、恒佳、悦卷通、云阅卷(华翰云)、懂你系统、学科网 e卷通、学科网云阅卷、启光优测、诊学网、焦作精准教学、文通云、园丁邦云阅卷、小闲 AI 网上阅卷、丽升阅卷、天喻慧学（含惠州）、优分优学、小乐优阅、享尚学、韬普教育云阅卷、百师联盟、爱多分、百分智考试服务、辽宁名校联盟阅卷服务平台、教学质量监测管理系统、云痕大数据、会课阅卷、小步智堂、云教智学、Fuulea 阅卷、从一教育等平台。识别手写答案、按标准评分，支持双评仲裁、分小题评分与评阅历史导出。',
             author: '5plus1',
             match: [
                 '*://tools.aimarking.five-plus-one.com/',
@@ -290,6 +293,7 @@ const BUILD_CONFIGS = [
                 '*://www.yuejuan.com/*',
                 '*://yuejuan.com/*',
                 '*://jxp.jkxjxw.com/*',
+                '*://xbzy.schcur.com/*',
                 '*://exam.wxy100.com/*',
                 '*://*.xfkj.cc/*',
                 '*://xfkj.cc/*',
@@ -342,6 +346,7 @@ const BUILD_CONFIGS = [
                 'www.xinjiaoyu.com',
                 'exam.xinjiaoyu.com',
                 'resource.xinjiaoyu.com',
+                'fxb-resource.obs.cn-north-4.myhuaweicloud.com',
                 'guangxi-1308783540.cos.ap-guangzhou.myqcloud.com',
                 'rjedu.runjian.com',
                 'jty-scancard.obs.cn-north-4.myhuaweicloud.com',
