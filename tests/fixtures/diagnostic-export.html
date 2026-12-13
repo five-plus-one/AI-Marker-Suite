@@ -4,7 +4,9 @@
 const storage = new Map(), menus = new Map(), now = Date.now();
 const recent = now - 3600000, earlier = now - 10800000;
 storage.set('ai-grading-history', JSON.stringify([
-    { id: 'diagnostic-fixture', timestamp: recent, finalScore: 2, aiScore: 1.5, studentAnswer: 'private-student-answer',
+    { id: 'diagnostic-fixture', timestamp: recent,
+        homework: { studentName: 'homework-identity-name', className: 'homework-identity-class', studentKey: 'homework-identity-key' },
+        finalScore: 2, aiScore: 1.5, studentAnswer: 'private-student-answer',
         aiComment: 'private-comment', imageUrls: ['private-image-url'], subScores: [{ label: 'private-label', score: 2 }] },
     { timestamp: earlier, finalScore: 3, studentAnswer: 'older-student-answer' },
 ]));
@@ -100,6 +102,8 @@ window.GM_xmlhttpRequest = () => ({ abort() {} });
         let files = await zipFiles();
         check(!storage.has(bulkyLegacyKey) && [...storage.keys()].some(key => key.startsWith('ai-marker-diagnostic-v2-slot-')),
             '旧日志按容量淘汰，近期诊断正常保存');
+        check(!JSON.stringify(files).includes('homework-identity-') && !('homework' in files['阅卷记录.json'][0]),
+            '诊断包保留评分结果并排除作业姓名和班级');
         check(files['阅卷记录.json'].length === 1 && files['阅卷记录.json'][0].finalScore === 2, '筛选两小时内阅卷记录');
         check(files['运行日志.json'].some(row => row.at === recent) && !files['运行日志.json'].some(row => row.at === earlier),
             '按同一时间筛选日志');

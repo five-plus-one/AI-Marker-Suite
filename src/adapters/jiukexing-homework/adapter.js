@@ -65,6 +65,8 @@
                     entries.push({
                         studentName: (item.studentName || '').trim(),
                         studentNumber: item.studentNumber || '',
+                        className: item.className || item.studentClassName || '',
+                        classId: item.classId || '',
                         scanPaperId: item.scanPaperId || '',
                         homeworkQuestionId: item.homeworkQuestionId || '',
                         score: typeof item.score === 'number' ? item.score : (parseFloat(item.score) || 0),
@@ -206,6 +208,28 @@ const JiukexingHomeworkAdapter = {
         return nativeQuestionContext([{ label, maxScore }], this.getTaskIdentifier());
     },
 
+    _studentEntry(name, questionId) {
+        const classId = this._getUrlParam('classId');
+        const matches = (window.__JXH_HW_STATE__?.markingCache || []).filter(item =>
+            item.studentName === name && (!classId || !item.classId || String(item.classId) === classId)
+            && (!questionId || !item.homeworkQuestionId || String(item.homeworkQuestionId) === questionId));
+        return matches.length === 1 ? matches[0] : null;
+    },
+
+    getHomeworkContext(includeStudent) {
+        if (!this.isMarkingPage() || this.isUnsupportedMarkingMode()) return null;
+        const assignment = window.location.pathname.match(/\/mark\/(\d+)/)?.[1];
+        const questionId = this._getUrlParam('questionId') || this._getUrlParam('homeworkQuestionId');
+        if (!assignment || !questionId) return null;
+        const name = this._getCurrentStudentName();
+        const entry = name && this._studentEntry(name, questionId);
+        return {
+            assignment, group: this._getUrlParam('classId') || entry?.classId,
+            questionId, question: this.getQuestionContext()?.units[0]?.label, className: entry?.className,
+            ...(includeStudent && { studentName: name, studentId: entry?.studentNumber })
+        };
+    },
+
     getTaskIdentifier() {
         const m = window.location.pathname.match(/\/mark\/(\d+)/);
         const homeworkId = m ? m[1] : '';
@@ -229,11 +253,7 @@ const JiukexingHomeworkAdapter = {
 
         // 1. 接口缓存 × 当前学生姓名 精确匹配（最可靠）
         if (studentName && state.markingCache.length) {
-            const byQ = qid
-                ? state.markingCache.filter(e => !e.homeworkQuestionId || e.homeworkQuestionId === qid)
-                : state.markingCache;
-            const matched = byQ.find(e => e.studentName === studentName)
-                || state.markingCache.find(e => e.studentName === studentName);
+            const matched = this._studentEntry(studentName, qid);
             if (matched && matched.urls.length) {
                 console.log(`[九科星作业] 接口匹配「${studentName}」→ ${matched.urls.length} 张题块图`);
                 return matched.urls.slice();
@@ -280,7 +300,7 @@ const JiukexingHomeworkAdapter = {
         const state = window.__JXH_HW_STATE__ || { markingCache: [] };
         const studentName = this._getCurrentStudentName();
         if (studentName && state.markingCache.length) {
-            const matched = state.markingCache.find(e => e.studentName === studentName);
+            const matched = this._studentEntry(studentName, this._getUrlParam('questionId') || this._getUrlParam('homeworkQuestionId'));
             if (matched && matched.score > 0) maxScore = Math.round(matched.score);
         }
         if (!maxScore) {
