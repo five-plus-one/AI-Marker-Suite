@@ -1924,6 +1924,7 @@ function setupSettingsMenuLayout(panel) {
             pagesRoot.querySelectorAll('.settings-page').forEach(page => page.classList.remove('active'));
             btn.classList.add('active');
             pagesRoot.querySelector(`.settings-page[data-page="${btn.dataset.page}"]`)?.classList.add('active');
+            if (btn.dataset.page === 'data' && typeof HomeworkAnalysis !== 'undefined') HomeworkAnalysis.mountSettings(panel);
             panel.dispatchEvent(new Event('marker-wallet-refresh'));
             panel.dispatchEvent(new Event('marker-quick-model-refresh'));
         };
@@ -2031,6 +2032,7 @@ function openSettingsPanel() {
         document.documentElement.setAttribute('data-marker-settings-open', '');
         document.querySelectorAll('#auto-submit-dialog, #asd-minimized-bar, #correction-panel').forEach(coverGradingDialog);
         syncZhixueQuotaSetting();
+        if (typeof HomeworkAnalysis !== 'undefined') HomeworkAnalysis.mountSettings(panel);
         panel.style.setProperty('display', 'flex', 'important');
         settingsViewportCleanup ??= FivePlusOneEmbeddedUI.fitVisualViewport(panel, dockFloatingButtons);
         settingsActionToolbar ??= FivePlusOneEmbeddedUI.enhanceToolbar(panel.querySelector('.settings-secondary-actions'), {
@@ -2073,6 +2075,7 @@ function closeSettingsPanel({ immediate = false } = {}) {
     const hide = () => {
         if (!panel || overlay?.style.pointerEvents === 'auto') return;
         panel.style.setProperty('display', 'none', 'important');
+        panel.querySelector('#homework-analysis-settings')?.remove();
         document.documentElement.removeAttribute('data-marker-settings-open');
     };
     if (immediate) hide();

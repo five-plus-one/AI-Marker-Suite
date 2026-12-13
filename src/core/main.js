@@ -523,6 +523,7 @@ async function startAutoGrading() {
         runContext.imageUrls = imageUrls.slice();
         runContext.inputSnapshot = window.aiGradingState.paperGuardInputSnapshot || [];
         runContext.base64DataArray = base64DataArray.slice();
+        if (typeof HomeworkAnalysis !== 'undefined') HomeworkAnalysis.capture(runContext);
 
         // ===== 空白答题卡检测 =====
         const blankConfig = presetConfig.blankDetection;
@@ -1179,6 +1180,9 @@ setInterval(async () => {
     recoverMarkingUIIfReady();
     stopIfGradingTaskChanged();
     monitorGradingQuestionChange();
+    if (window.__AI_MARKER_ADAPTER__?.getHomeworkContext && typeof HomeworkAnalysis !== 'undefined') {
+        HomeworkAnalysis.syncOpenViews();
+    }
     const currentUrlId = PresetManager.getTaskIdentifier();
     if (currentUrlId !== lastUrlId) {
         lastUrlId = currentUrlId;

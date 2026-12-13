@@ -158,6 +158,9 @@ document.getElementById('bnt_save').onclick=()=>effects.submits++;
     await until(() => settingsPanel.classList.contains('open') && quotaSetting.getBoundingClientRect().width > 0);
   };
   await openAutomation();
+  document.querySelector('.settings-nav-item[data-page="data"]').click();
+  assert(!document.getElementById('homework-analysis-settings') && !a.getHomeworkContext?.(true), '智学网考试沿用考试数据设置');
+  document.querySelector('.settings-nav-item[data-page="automation"]').click();
   const quotaHeader = quotaSetting.querySelector('button.section-header');
   const quotaOptions = document.getElementById(quotaHeader.getAttribute('aria-controls'));
   assert(quotaSetting.closest('.settings-page[data-page="automation"]')

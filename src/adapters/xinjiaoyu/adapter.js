@@ -62,7 +62,10 @@ XMLHttpRequest.prototype.send = function(...args) {
                     const name = sheet.student?.studentName?.trim();
                     if (!name) continue;
                     const answer = sheet.questionAnswers?.find(qa => String(qa.questionId) === questionId);
-                    answers.set(name, answers.has(name) ? null : answer);
+                    answers.set(name, answers.has(name) || !answer ? null : {
+                        ...answer, className: sheet.student?.className || sheet.className || response.data.className,
+                        studentId: sheet.student?.studentId || sheet.student?.id
+                    });
                 }
                 _xinjiaoyuHomeworkAnswers = { route, answers };
             } catch (e) {
@@ -149,6 +152,20 @@ const XinjiaoyuAdapter = {
         return nativeQuestionContext(units, question ?? undefined);
     },
 
+    getHomeworkContext(includeStudent) {
+        const route = /\/grading_center\/homework\/(\d+)\/class\/(\d+)\/grading_by_question\/(\d+)\/?$/.exec(window.location.pathname);
+        if (!route || !this.isMarkingPage()) return null;
+        const student = this._getHomeworkStudent();
+        const answer = this._getHomeworkApiAnswer(student);
+        const units = this.getScoreInputs();
+        return {
+            assignment: route[1], group: route[2], questionId: route[3],
+            question: answer?.questionNumber || (units.length > 1 && units.map(unit => unit.label).filter(Boolean).join('、')) || '本题',
+            className: answer?.className,
+            ...(includeStudent && { studentName: student?.name || student?.apiName, studentId: answer?.studentId })
+        };
+    },
+
     _isHomework() {
         return window.location.pathname.includes(XINJIAOYU_SELECTORS.HOMEWORK_URL);
     },
@@ -220,7 +237,7 @@ const XinjiaoyuAdapter = {
         const name = row.querySelector(XINJIAOYU_SELECTORS.HOMEWORK_STUDENT_NAME)?.textContent?.trim();
         if (!name) return null;
         return {
-            key: 'list:' + students.indexOf(row) + ':' + name,
+            key: 'list:' + students.indexOf(row) + ':' + name, name,
             apiName: inputs.length === 1 ? name : null
         };
     },
