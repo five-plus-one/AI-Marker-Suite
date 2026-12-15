@@ -102,8 +102,9 @@ function render(data) {
     pageKey = data.key;
     const grid = one('.review_body > ul');
     if (batch) {
-        const buttons = [0,1,2,3,4,5,6].map(score =>
-            '<li bin-event="item_score" data-value="' + score + '">' + score + '</li>').join('');
+        const buttons = '<li bin-event="item_score" data-value="6">满分</li>' +
+            [0,1,2,3,4,5,6].map(score => '<li bin-event="item_score" data-value="' + score + '">' + score + '</li>').join('') +
+            '<li bin-event="item_score" data-value="-1">疑</li>';
         grid.innerHTML = data.papers.map(row => '<li class="paperitem" data-key="' + row.key +
             '"><div class="piclist"><img src="' + row.imgs[0].path + '"></div><ul class="keyboard">' + buttons + '</ul></li>').join('');
         all('.keyboard > li').forEach(button => button.onclick = () => {
@@ -156,6 +157,7 @@ render(next('first'));
         if (batch) {
             const snapshot = a.readMultiPaperSnapshot(), confirm = () => one('#confirm-submit-btn');
             check(snapshot.submitTogether && snapshot.papers.length === 2, '识别整批待阅答卷');
+            check(snapshot.allowedScores.join(',') === '0,1,2,3,4,5,6', '按实际分值合并满分键并排除疑难标记');
             check(!snapshot.submissionReady && !a.prepareMultiPaper() && a.readMultiPaperSnapshot().submissionReady, '准备批量阅卷');
             const group = {taskKey:snapshot.taskKey, isCurrent:() => true,
                 papers:snapshot.papers.map(row => ({key:row.key,revision:row.revision,scores:[1]}))};

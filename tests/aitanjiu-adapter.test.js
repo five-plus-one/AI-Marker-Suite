@@ -117,6 +117,7 @@ test('爱探究只识别指定站点的待阅任务，隔离相似入口和历�
     ]) assert.equal(scene({ route }).a, undefined);
     const s = scene();
     assert.equal(s.a.id, 'aitanjiu');
+    assert.equal(s.a.requiresSubmissionReceipt, true);
     assert.equal(s.a.getQuestionContext().question, '二.18');
     assert.equal(s.a.getScoreInputs()[0].maxScore, 6);
     assert.equal(s.a.getScoreInputs()[0].roundStep, 1);

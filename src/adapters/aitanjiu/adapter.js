@@ -6,6 +6,7 @@ const AitanjiuAdapter = {
         'https://hn.2tt.net/pages/exam/review/review_batch.aspx*',
     ],
     useDetectedScoreStep: true,
+    requiresSubmissionReceipt: true,
     _page() { return typeof unsafeWindow === 'undefined' ? window : unsafeWindow; },
     _route() {
         if (window.location?.hostname !== 'hn.2tt.net') return null;
@@ -353,7 +354,9 @@ const AitanjiuAdapter = {
             seen.add(key);
             if (!MarkingPaper.visible(card) || row.data('score') != null || card.querySelector('.keyboard > .current')) manual = true;
             const buttons = [...card.querySelectorAll('.keyboard > li[bin-event="item_score"]')];
-            const values = [...new Set(buttons.map(el => this._number(el.getAttribute('data-value'))).filter(n => n !== null))];
+            // 原站首位“满分”会重复最后一个分值，“疑”保留给人工处理。
+            const values = [...new Set(buttons.map(el => this._number(el.getAttribute('data-value')))
+                .filter(n => n !== null))].sort((a, b) => a - b);
             if (!values.length || !values.includes(unit.max) || values.some(n => n > unit.max)
                 || (allowed && String(values) !== String(allowed))) return null;
             allowed = values;
