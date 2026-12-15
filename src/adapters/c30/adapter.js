@@ -1,520 +1,302 @@
-// ========== C30教育云适配器 ==========
-// zy.iclass30.com — Vue + Element UI + Canvas 渲染答题卡
-// 图片来源：getCorrectStuList API 获取 URL + GM_xmlhttpRequest 下载
-// 评分方式：el-input 输入框 + .tab-score-btn 快捷按钮
-// 无显式提交按钮，平台打分后自动提交并推进到下一人
-
-// ===== 模块级拦截器 =====
-// 只拦截 getCorrectStuList API 获取图片 URL
-// scanpaper 图片通过 <img> 加载，无法用 fetch/XHR 拦截
-(function() {
-    if (window.__C30_INTERCEPTOR_INSTALLED__) return;
-    window.__C30_INTERCEPTOR_INSTALLED__ = true;
-
-    const state = {
-        latestImageUrl: null,
-        studentListData: null,
-        latestApiTimestamp: 0,
-        onStudentListReady: null,
-    };
-    window.__C30_STATE__ = state;
-
-    function tryHandleStudentList(data) {
-        if (!data || typeof data !== 'object') {
-            console.warn('⚠️ [C30] 数据不是对象:', typeof data);
-            return;
-        }
-        if (data.code !== 1) {
-            console.warn(`⚠️ [C30] API code=${data.code}, msg=${data.msg}`);
-            return;
-        }
-        if (!Array.isArray(data.data)) {
-            console.warn(`⚠️ [C30] data 不是数组:`, typeof data.data);
-            return;
-        }
-        console.log(`📋 [C30] 学生列表: ${data.data.length} 名`);
-        window.__C30_ADAPTER__?._handleStudentList(data);
-    }
-
-    // ---- Fetch 拦截 ----
-    const origFetch = window.fetch;
-    window.fetch = async function(...args) {
-        const url = (typeof args[0] === 'string') ? args[0] : args[0]?.url || '';
-        const resp = await origFetch.apply(this, args);
-        if (url.includes('getCorrectStuList')) {
-            console.log('🎯 [C30-Fetch] 命中 getCorrectStuList');
-            try {
-                resp.clone().json().then(tryHandleStudentList).catch(e => {
-                    console.warn('⚠️ [C30-Fetch] JSON 解析失败:', e.message);
-                });
-            } catch (e) {
-                console.warn('⚠️ [C30-Fetch] clone 失败:', e.message);
-            }
-        }
-        return resp;
-    };
-
-    // ---- XHR 拦截 ----
-    // 关键：不修改 responseType，避免破坏平台的 HTTP 库
-    // 平台用 axios/vue-resource，会在 load 后自行解析 response
-    const origOpen = XMLHttpRequest.prototype.open;
-    const origSend = XMLHttpRequest.prototype.send;
-
-    XMLHttpRequest.prototype.open = function(method, url, ...rest) {
-        this.__c30Url = url;
-        return origOpen.call(this, method, url, ...rest);
-    };
-
-    XMLHttpRequest.prototype.send = function(...args) {
-        const xhr = this;
-        const url = xhr.__c30Url || '';
-
-        if (url.includes('getCorrectStuList')) {
-            console.log('🎯 [C30-XHR] 命中 getCorrectStuList');
-
-            // 用 readystatechange 捕获，在平台处理之前先读
-            xhr.addEventListener('readystatechange', function() {
-                if (xhr.readyState !== 4) return;
-                try {
-                    // 平台 responseType='json'，xhr.response 已是解析后的对象
-                    if (xhr.response && typeof xhr.response === 'object') {
-                        tryHandleStudentList(xhr.response);
-                    } else if (xhr.responseText) {
-                        tryHandleStudentList(JSON.parse(xhr.responseText));
-                    }
-                } catch (e) {
-                    console.warn('⚠️ [C30-XHR] 解析失败:', e.message,
-                        'responseType:', xhr.responseType,
-                        'response:', typeof xhr.response);
-                }
-            });
-        }
-
-        return origSend.apply(this, args);
-    };
-
-    console.log('🔧 [C30] 模块级拦截器已安装（fetch + XHR）');
-})();
-
-
-// ===== 适配器主体 =====
+// C30 单题阅卷。名单包含已评和预取的学生，当前卷以阅卷组件为准。
 const C30Adapter = {
     name: 'C30教育云',
     id: 'c30',
     urlPatterns: ['*://zy.iclass30.com/*'],
     iconUrl: '',
+    requiresSubmissionReceipt: true,
+    questionContextOptional: true,
 
-    get _state() { return window.__C30_STATE__ || {}; },
-
-    _handleStudentList(data) {
-        const state = this._state;
-        state.latestApiTimestamp = Date.now();
-        state.studentListData = data.data;
-
-        const current = data.data.find(s => s.correctState === 0) || data.data[0];
-        if (current) {
-            const resList = current.stuNewResList || current.stuResList || [];
-            const imgUrl = resList[0]?.source || null;
-            if (imgUrl) {
-                state.latestImageUrl = imgUrl;
-                console.log(`🖼️ [C30] 图片 URL: ${imgUrl.substring(0, 120)}...`);
-            }
-            console.log(`👤 [C30] 当前: ${current.stuName} (ID:${current.stuId?.slice(-6)})`);
-        }
-
-        if (state.onStudentListReady) {
-            state.onStudentListReady();
-            state.onStudentListReady = null;
-        }
-    },
-
-    shouldInitialize() {
-        return window.location.hostname.includes('zy.iclass30.com');
-    },
-
-    isMarkingPage() {
-        return window.location.hash.includes('/webCorrect');
-    },
+    shouldInitialize() { return window.location.hostname === 'zy.iclass30.com'; },
+    isMarkingPage() { return window.location.hash.includes('/webCorrect'); },
 
     async detectMarkingPage() {
         if (!this.isMarkingPage()) return false;
-        console.log('🔎 [C30] 检测批改页面...');
         try {
-            const result = await Promise.race([
-                waitForElement(C30_SELECTORS.PAGE_DETECT_CANVAS, 8000).then(() => 'canvas'),
-                waitForElement(C30_SELECTORS.PAGE_DETECT_SCORE, 8000).then(() => 'score-input'),
-                waitForElement(C30_SELECTORS.PAGE_DETECT_MAIN, 8000).then(() => 'main-container'),
-            ]).catch(() => null);
-            if (result) {
-                console.log(`✅ [C30] 检测到: ${result}`);
-                this._logPageState();
-                return true;
-            }
-            await new Promise(r => setTimeout(r, 2000));
-            const ok = !!(document.querySelector(C30_SELECTORS.ANSWER_CANVAS) ||
-                (document.querySelector(C30_SELECTORS.SCORE_INPUT) && document.querySelector(C30_SELECTORS.MAIN_CONTAINER)));
-            if (ok) this._logPageState();
-            return ok;
-        } catch (e) {
-            console.error('❌ [C30] detectMarkingPage:', e);
-            return false;
-        }
+            return !!await waitForElement(C30_SELECTORS.PAGE, 8000);
+        } catch (_) { return false; }
     },
 
-    _logPageState() {
-        console.log('📊 [C30] ===== 页面快照 =====');
-
-        const canvas = document.querySelector(C30_SELECTORS.ANSWER_CANVAS);
-        if (canvas) {
-            console.log(`  🖼️ Canvas: ${canvas.width}x${canvas.height}, display ${canvas.clientWidth}x${canvas.clientHeight}`);
-            try {
-                const d = canvas.toDataURL('image/png');
-                console.log(`     toDataURL: OK (${Math.round(d.length * 0.75 / 1024)} KB)`);
-            } catch (e) {
-                console.log(`     toDataURL: FAIL — ${e.message}`);
-            }
+    _grader() {
+        // 输入组件和打分栏都持有 curStu，只有阅卷组件管理画布和保存。
+        const root = typeof unsafeWindow !== 'undefined' && unsafeWindow ? unsafeWindow : window;
+        const app = (root.document || document).querySelector('#app')?.__vue__;
+        if (!app) return null;
+        const todo = [app];
+        while (todo.length) {
+            const vm = todo.pop();
+            if (vm._isDestroyed) continue;
+            if (vm.curStu && vm.curQues && typeof vm.switchStu === 'function'
+                && typeof vm.saveCorrectResult === 'function') return vm;
+            todo.push(...(vm.$children || []));
         }
-
-        const inputs = document.querySelectorAll('input.el-input__inner');
-        console.log(`  📝 el-input: ${inputs.length} 个`);
-        inputs.forEach((inp, i) => {
-            const r = inp.getBoundingClientRect();
-            console.log(`     [${i}] ph="${inp.placeholder}" val="${inp.value}" ro=${inp.readOnly} vis=${r.width > 0}`);
-        });
-
-        // 分数按钮 — 深度诊断
-        const btns = document.querySelectorAll(C30_SELECTORS.SCORE_BTN);
-        console.log(`  🔢 .tab-score-btn: ${btns.length} 个`);
-        btns.forEach((b, i) => {
-            const texts = [];
-            // 收集所有可能的文本来源
-            const directText = b.textContent.trim();
-            const innerHTML = b.innerHTML.substring(0, 200);
-            const dataAttrs = {};
-            for (const attr of b.attributes) {
-                if (attr.name.startsWith('data-')) dataAttrs[attr.name] = attr.value;
-            }
-            // 检查子元素
-            const children = Array.from(b.children).map(c => ({
-                tag: c.tagName, text: c.textContent.trim(), class: c.className
-            }));
-            // 检查 Vue 实例
-            const vue = b.__vue__;
-            const vueValue = vue?.value ?? vue?.score ?? vue?.label ?? vue?.text ?? vue?.$props?.value ?? vue?.$props?.score ?? null;
-
-            console.log(`     [${i}] text="${directText}" vueValue=${vueValue}`, {
-                dataAttrs: Object.keys(dataAttrs).length ? dataAttrs : undefined,
-                children: children.length ? children : undefined,
-                innerHTML: innerHTML.substring(0, 100)
-            });
-        });
-
-        // 题号
-        this._logQuestionSelector();
-
-        // 下一人按钮
-        const nextBtns = Array.from(document.querySelectorAll('button')).filter(b => b.textContent.includes('下一人'));
-        nextBtns.forEach((b, i) => console.log(`  ➡️ 下一人[${i}]: disabled=${b.disabled}`));
-
-        // 缓存
-        const state = this._state;
-        console.log(`  💾 latestUrl: ${state.latestImageUrl ? '有' : '无'}, apiTs: ${state.latestApiTimestamp}`);
-
-        console.log('📊 [C30] ===== 快照结束 =====');
+        return null;
     },
 
-    _logQuestionSelector() {
-        const sel = document.querySelector('.ques-select');
-        if (!sel) { console.log('  📑 .ques-select: 未找到'); return; }
-        const input = sel.querySelector('input.el-input__inner');
-        console.log(`  📑 题目: input.value="${input?.value}" ro=${input?.readOnly}`);
-
-        // Vue ElSelect
-        const app = document.querySelector('#app')?.__vue__;
-        if (app) {
-            const findSelects = (vm, r = []) => {
-                if (vm.$options?.componentName === 'ElSelect') r.push(vm);
-                for (const c of (vm.$children || [])) findSelects(c, r);
-                return r;
-            };
-            const selects = findSelects(app);
-            for (const s of selects) {
-                if (s.$el?.closest?.('.correct-header-left') || s.$el?.closest?.('.ques-select')) {
-                    console.log(`     ElSelect: value=${JSON.stringify(s.value)?.substring(0,50)}, selectedLabel="${s.selectedLabel}"`);
-                    return;
-                }
-            }
-        }
+    _questionLabel() {
+        const value = document.querySelector(C30_SELECTORS.QUESTION_SELECT)?.value?.trim();
+        return value && value !== '请选择题目' ? value : this._grader()?.curQues.quesName || '';
     },
-
-    questionContextOptional: true,
 
     getQuestionContext() {
-        const input = document.querySelector(C30_SELECTORS.QUESTION_SELECT);
-        const question = input?.value?.trim() && input.value.trim() !== '请选择题目'
-            ? input.value.trim() : this._getSelectedQuestion();
-        if (!question || question === '请选择题目') return null;
-        const [unit] = this.getScoreInputs(true);
-        const maxScore = unit?.element.placeholder?.match(/满分\s*(\d+(?:\.\d+)?)/)?.[1];
-        return nativeQuestionContext([{ label: question, maxScore }], this.getTaskIdentifier());
+        const label = this._questionLabel();
+        if (!label) return null;
+        const maxScore = this.getScoreInputs()[0]?.maxScore;
+        return nativeQuestionContext([{ label, maxScore }], this.getTaskIdentifier());
     },
 
     getTaskIdentifier() {
-        const urlData = this._getUrlParams();
-        const workId = urlData.workId || '';
-
-        // 方式1: input.value（readonly 但 JS 可读）
-        const quesInput = document.querySelector(C30_SELECTORS.QUESTION_SELECT);
-        let quesNum = quesInput?.value || '';
-
-        // 方式2: Vue ElSelect.selectedLabel
-        if (!quesNum || quesNum === '请选择题目') {
-            quesNum = this._getSelectedQuestion() || '';
-        }
-
-        return [workId, quesNum].filter(Boolean).join('_') || window.location.href;
+        const work = this._getUrlParams().workId || this._grader()?.workId;
+        return [work, this._questionLabel()].filter(Boolean).join('_') || window.location.href;
     },
 
-    _getSelectedQuestion() {
-        try {
-            const app = document.querySelector('#app')?.__vue__;
-            if (!app) return null;
-            const findSelects = (vm, r = []) => {
-                if (vm.$options?.componentName === 'ElSelect') r.push(vm);
-                for (const c of (vm.$children || [])) findSelects(c, r);
-                return r;
-            };
-            for (const s of findSelects(app)) {
-                if (s.$el?.closest?.('.correct-header-left') || s.$el?.closest?.('.ques-select')) {
-                    return s.selectedLabel || null;
-                }
-            }
-        } catch (e) {}
-        return null;
+    getGradingTaskIdentifier() {
+        const vm = this._grader();
+        return vm?.workId && vm.curQues.quesId && this._questionLabel() ? this.getTaskIdentifier() : '';
     },
 
-    // ===== 图片获取 =====
-    async gatherAnswerImages() {
-        console.log('🖼️ [C30] 获取答题卡图片...');
+    getScoreInputs() {
+        const element = document.querySelector(C30_SELECTORS.SCORE_INPUT);
+        if (!element) return [];
+        const maxScore = Number(element.placeholder?.match(/满分\s*(\d+(?:\.\d+)?)/)?.[1] || 0);
+        return [{ element, label: element.placeholder, index: 0, maxScore }];
+    },
 
-        // 等待 Canvas 渲染
-        await new Promise(r => setTimeout(r, 500));
+    _selected(vm) {
+        if (!vm?.workId || !vm.curQues.quesId || !vm.curStu.shwId) return null;
+        const key = JSON.stringify([vm.workId, vm.curQues.quesId, vm.curStu.shwId]);
+        // 核心日志仅使用页内序号，原生卷号保留在适配器内。
+        this._ids ||= new Map();
+        if (!this._ids.has(key)) this._ids.set(key, 'c30-' + (this._ids.size + 1));
+        return this._ids.get(key);
+    },
 
+    getSelectedPaperIdentity() { return this._selected(this._grader()); },
+
+    _snapshot() {
+        if (!this.isMarkingPage()) return null;
+        const vm = this._grader();
+        const id = this._selected(vm);
+        if (!id || vm.isBatchCorrect || vm.isAudio || vm.isLoading || vm.isShowLoadErr || vm.noData
+            || vm.isShowNoStu || vm.isShowEnd || vm.isSubmitIng || vm.scoreMask?.isShow
+            || vm.curQues.isCorrect === 0 && vm.curQues.quesList?.length) return null;
         const canvas = document.querySelector(C30_SELECTORS.ANSWER_CANVAS);
-        if (canvas) {
-            try {
-                const d = canvas.toDataURL('image/png');
-                if (d && d.length > 1000) {
-                    console.log(`🖼️ [C30] Canvas 导出 (${Math.round(d.length * 0.75 / 1024)} KB)`);
-                    return [d];
-                }
-            } catch (e) {
-                console.warn('⚠️ [C30] Canvas 导出失败:', e.message);
-            }
-        }
+        const [unit] = this.getScoreInputs();
+        if (!canvas?.width || !canvas.height || !MarkingPaper.visible(canvas)
+            || !unit || !MarkingPaper.visible(unit.element) || unit.element.disabled) return null;
+        const student = vm.curStu;
+        const resource = vm.stuResList?.[vm.stuResIndex || 0];
+        if (!resource || !resource.source) return null;
+        const task = this.getGradingTaskIdentifier();
+        if (!task) return null;
+        return { id, vm, task, canvas, unit, student, resource, work: vm.workId, question: vm.curQues.quesId,
+            paper: student.shwId, review: Number(vm.isReview) === 2 };
+    },
 
-        console.error('❌ [C30] 无法获取图片');
-        return [];
+    _same(a, b) {
+        return !!a && !!b && a.id === b.id && a.task === b.task && a.canvas === b.canvas
+            && a.resource === b.resource && a.student === b.student && a.unit.element === b.unit.element;
+    },
+
+    getPaperIdentity() { return this._snapshot()?.id || null; },
+
+    getPaperWaitKeys() {
+        const id = this.getPaperIdentity();
+        return id ? [id] : [];
+    },
+
+    async gatherAnswerImages() {
+        const paper = this._snapshot();
+        if (!paper || this._blocked === paper.id || (!paper.review && paper.student.correctState === 1)) return [];
+        await new Promise(resolve => setTimeout(resolve, 150));
+        if (!this._same(paper, this._snapshot())) return [];
+        const data = paper.canvas.toDataURL('image/png');
+        if (!data.startsWith('data:image/png;base64,') || data.length <= 1000
+            || !this._same(paper, this._snapshot())) return [];
+        this._captured = paper;
+        return [data];
     },
 
     async fetchImageAsBase64(url) {
-        if (url.startsWith('data:')) return url.split(',')[1];
-        return fetchImageAsBase64(url);
-    },
-
-    // ===== 分数 =====
-    getScoreInputs(quiet = false) {
-        const scoreInput = document.querySelector(C30_SELECTORS.SCORE_INPUT);
-        if (!scoreInput) return [];
-
-        const ph = scoreInput.placeholder || '';
-        const m = ph.match(/满分(\d+)/);
-        const max = m ? parseInt(m[1]) : 0;
-        if (!quiet) console.log(`📝 [C30] getScoreInputs: max=${max}, ph="${ph}"`);
-        return [{ element: scoreInput, label: `满分${max}分`, index: 0, maxScore: max }];
+        return url.startsWith('data:') ? url.split(',')[1] : fetchImageAsBase64(url);
     },
 
     fillScores(scores) {
-        // 数据安全：两遍式全或无（#296）——暂存前全量校验（单题模式），缺失/错位显式拒绝；
-        // 真实写入在 submitGrade，写入失败由其显式传播
-        if (!scores || scores.length === 0) return false;
-        if (scores.length > 1) {
-            console.warn(`⚠️ [C30] 分数个数(${scores.length})>1（单题模式配置错位）→ 拒绝`);
-            return false;
-        }
-        if (scores[0] === null || scores[0] === undefined) {
-            console.warn('⚠️ [C30] 无 AI 分数（分数缺失）→ 拒绝');
-            return false;
-        }
-        this._pendingScore = scores[0];
-        console.log(`📝 [C30] fillScores: ${scores[0]}`);
+        this._pending = null;
+        const paper = this._snapshot();
+        this.lastFillError = '请核对当前答卷和分数后继续';
+        if (!paper || !this._same(this._captured, paper) || this._blocked === paper.id
+            || !paper.review && paper.student.correctState === 1 || !Array.isArray(scores)
+            || scores.length !== 1 || !['number', 'string'].includes(typeof scores[0])
+            || String(scores[0]).trim() === '') return false;
+        const score = Number(scores[0]);
+        if (!Number.isFinite(score) || score < 0 || !(paper.unit.maxScore > 0)
+            || Number(paper.vm.curQues.quesScore) !== paper.unit.maxScore || score > paper.unit.maxScore) return false;
+        this._pending = { paper, score };
+        this.lastFillError = '';
         return true;
     },
 
-    _setScoreValue(score) {
-        console.log(`📝 [C30] _setScoreValue(${score})`);
+    // 观察原站自己的请求，填分前就绑定本次保存。只读响应，不接管发送与重试。
+    _observeSaves() {
+        const page = typeof unsafeWindow !== 'undefined' && unsafeWindow ? unsafeWindow : window;
+        const proto = (page.XMLHttpRequest || XMLHttpRequest).prototype;
+        const open = proto.open, send = proto.send, adapter = this;
+        const saves = new WeakSet();
+        proto.open = function(method, url, ...rest) {
+            saves.delete(this);
+            try {
+                const path = new URL(url, window.location.href).pathname;
+                if (String(method).toUpperCase() === 'POST' && path.endsWith('/cloudexam/saveCorrectData')) saves.add(this);
+            } catch (_) {}
+            return open.call(this, method, url, ...rest);
+        };
+        proto.send = function(...args) {
+            const attempt = adapter._saving;
+            if (attempt && saves.has(this)) {
+                try { adapter._bindReceipt(attempt, this, args[0]); }
+                catch (_) { attempt.finish(false); }
+            }
+            return send.apply(this, args);
+        };
+    },
 
-        // 策略1: 快捷按钮（深度匹配：子元素文本、data 属性、Vue 实例）
-        const btns = document.querySelectorAll(C30_SELECTORS.SCORE_BTN);
-        if (btns.length > 0) {
-            for (const btn of btns) {
-                const scoreVal = this._extractBtnScore(btn);
-                if (scoreVal !== null && String(scoreVal) === String(score)) {
-                    btn.click();
-                    console.log(`✅ [C30] 点击按钮: ${score} (匹配值: ${scoreVal})`);
-                    return true;
+    _bindReceipt(attempt, xhr, body) {
+        const fields = new URLSearchParams(body);
+        const { paper, score } = attempt;
+        const answers = JSON.parse(fields.get('correctJson'));
+        if (attempt.sent || fields.get('workId') !== String(paper.work)
+            || fields.get('shwId') !== String(paper.paper) || !Array.isArray(answers) || answers.length !== 1
+            || String(answers[0].quesId) !== String(paper.question)
+            || !['string', 'number'].includes(typeof answers[0].score)
+            || String(answers[0].score).trim() === '' || Number(answers[0].score) !== score) {
+            attempt.finish(false);
+            return;
+        }
+        attempt.sent = true;
+        xhr.addEventListener('loadend', () => {
+            if (this._saving !== attempt) return;
+            let result;
+            try { result = typeof xhr.response === 'object' ? xhr.response : JSON.parse(xhr.responseText); }
+            catch (_) {}
+            attempt.finish(xhr.status >= 200 && xhr.status < 300 && result?.code === 1);
+        }, { once: true });
+    },
+
+    _enterScore(paper, score) {
+        const field = paper.unit.element;
+        const shortcut = Array.from(field.closest('.score-tab')?.querySelectorAll(C30_SELECTORS.SCORE_BTN) || [])
+            .find(button => MarkingPaper.visible(button) && button.textContent.trim() === String(score));
+        if (shortcut) shortcut.click();
+        else {
+            const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+            setter.call(field, String(score));
+            field.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+    },
+
+    async submitGrade(guard = {}) {
+        const pending = this._pending;
+        if (!pending || this._saving || guard.signal?.aborted || guard.isCurrent?.() === false) return false;
+        this._pending = null;
+        const { paper, score } = pending;
+        const field = paper.unit.element;
+        this.lastSubmitError = '请核对当前答卷和打分栏后继续';
+        if (!this._same(paper, this._snapshot()) || this._blocked === paper.id
+            || !paper.review && (paper.student.correctState === 1 || field.value.trim())
+            || field.readOnly || typeof paper.vm.getAutoCorrect !== 'function') return false;
+        const auto = paper.vm.getAutoCorrect();
+        const button = auto ? null : document.querySelector(C30_SELECTORS.SUBMIT);
+        if (!auto && (!button || button.disabled || !MarkingPaper.visible(button))) return false;
+
+        return new Promise(resolve => {
+            const cancel = () => attempt.finish(false);
+            const attempt = this._saving = { paper, score, sent: false, finish: ok => {
+                if (this._saving !== attempt) return;
+                this._saving = null;
+                clearTimeout(timer);
+                guard.signal?.removeEventListener('abort', cancel);
+                this.lastSubmitError = ok ? '' : '未确认成绩已保存，请在阅卷平台核对后继续';
+                if (ok) this._submitted = paper;
+                if (ok || attempt.sent) this._blocked = paper.id;
+                resolve(ok);
+                guard.onObservation?.('c30-save', { sent: attempt.sent, accepted: ok });
+            }};
+            const timer = setTimeout(cancel, 16000);
+            guard.signal?.addEventListener('abort', cancel, { once: true });
+            try {
+                this._enterScore(paper, score);
+                if (!auto) {
+                    // 手动提交模式只点击本打分栏的提交按钮。输入事件已触发保存时不再点击。
+                    Promise.resolve().then(() => {
+                        if (this._saving !== attempt || attempt.sent || paper.vm.isSubmitIng) return;
+                        const value = paper.student.stuScores;
+                        if (guard.isCurrent?.() === false || !this._same(paper, this._snapshot())
+                            || paper.vm.getAutoCorrect() || !String(value ?? '').trim() || Number(value) !== score
+                            || button !== document.querySelector(C30_SELECTORS.SUBMIT)
+                            || !MarkingPaper.visible(button) || button.disabled) return cancel();
+                        button.click();
+                    }).catch(cancel);
                 }
-            }
-            // 记录所有按钮值用于调试
-            const vals = Array.from(btns).map(b => this._extractBtnScore(b));
-            console.log(`  按钮值: [${vals.join(',')}], 无匹配 ${score}`);
-        }
-
-        // 策略2: 输入框
-        const scoreInput = document.querySelector(C30_SELECTORS.SCORE_INPUT);
-        if (!scoreInput) {
-            console.warn('⚠️ [C30] 无分数输入框');
-            return false;
-        }
-
-        const vueComp = this._findVueComponent(scoreInput);
-        if (vueComp) {
-            console.log(`  Vue: ${vueComp.$options?.componentName || '?'}`);
-            if ('value' in vueComp) vueComp.value = String(score);
-            vueComp.$emit?.('input', String(score));
-            vueComp.$emit?.('change', String(score));
-        }
-
-        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
-        setter.call(scoreInput, String(score));
-        scoreInput.dispatchEvent(new InputEvent('input', { bubbles: true, data: String(score) }));
-        scoreInput.dispatchEvent(new Event('change', { bubbles: true }));
-        scoreInput.dispatchEvent(new Event('blur', { bubbles: true }));
-
-        console.log(`✅ [C30] 输入框 value="${scoreInput.value}"`);
-        return true;
+            } catch (_) { cancel(); }
+        });
     },
 
-    // 从按钮元素提取分数值（多策略）
-    _extractBtnScore(btn) {
-        // 1. textContent
-        const text = btn.textContent.trim();
-        if (text && !isNaN(text)) return text;
-
-        // 2. 子元素文本
-        for (const child of btn.children) {
-            const ct = child.textContent.trim();
-            if (ct && !isNaN(ct)) return ct;
-        }
-
-        // 3. data 属性
-        for (const attr of btn.attributes) {
-            if (attr.name.startsWith('data-') && attr.value && !isNaN(attr.value)) {
-                return attr.value;
-            }
-        }
-
-        // 4. Vue 实例
-        const vue = btn.__vue__;
-        if (vue) {
-            const candidates = [vue.value, vue.score, vue.label, vue.text,
-                                vue.$props?.value, vue.$props?.score, vue.$props?.label];
-            for (const c of candidates) {
-                if (c !== undefined && c !== null && !isNaN(c)) return String(c);
-            }
-        }
-
-        return null;
+    getPaperWaitProblem() {
+        const vm = this._grader();
+        if (vm?.isShowLoadErr && !vm.isLoading) return '上一份成绩已保存，请在阅卷平台重新加载当前答卷后继续';
+        return '';
     },
 
-    _findVueComponent(el) {
-        let node = el;
-        for (let i = 0; i < 10 && node; i++) {
-            if (node.__vue__) return node.__vue__;
-            node = node.parentElement;
-        }
-        return null;
+    isGradingTaskComplete() {
+        const vm = this._grader();
+        return !!(vm && !vm.isLoading && !vm.isSubmitIng && (vm.isShowEnd || vm.isShowNoStu));
     },
 
-    submitGrade(guard) {
-        if (guard && !guard.isCurrent()) return false;
-        console.log('📤 [C30] submitGrade...');
-        if (this._pendingScore === null || this._pendingScore === undefined) {
-            console.warn('⚠️ [C30] 没有待提交的分数 → 拒绝提交');
-            return false;
-        }
-        // 写入失败必须显式失败，不得静默续走（#296）
-        const ok = this._setScoreValue(this._pendingScore);
-        this._pendingScore = null;
-        if (!ok) {
-            console.warn('⚠️ [C30] 分数写入失败（快捷按钮与输入框均未命中）→ 拒绝提交');
-            return false;
-        }
-        this._handleConfirmDialog(guard);
-
-        setTimeout(() => {
-            const inp = document.querySelector(C30_SELECTORS.SCORE_INPUT);
-            console.log(`📤 [C30] 后续: input.value="${inp?.value}"`);
-        }, 1000);
-
-        return true;
-    },
-
-    _handleConfirmDialog(guard) {
-        let count = 0, checking = false;
-        const iv = setInterval(async () => {
-            if (guard && !guard.isCurrent()) { clearInterval(iv); return; }
-            if (checking) return;
-            count++;
-            for (const btn of document.querySelectorAll('.el-message-box__btns button, .el-dialog__footer button')) {
-                const t = btn.textContent.trim();
-                if (['确认', '确定', 'OK', '保存'].includes(t)) {
-                    checking = true;
-                    try { if (guard) await guard.verify(); }
-                    catch (_) { clearInterval(iv); return; }
-                    if (guard && !guard.isCurrent()) { clearInterval(iv); return; }
-                    console.log(`✅ [C30] 自动确认: "${t}"`);
-                    btn.click();
-                    clearInterval(iv);
+    waitForNextPaper(_oldUrl, context = {}) {
+        const old = context.paperId || context.paperWaitKeys?.[0] || this._submitted?.id || this.getPaperIdentity();
+        const { signal } = context;
+        if (!old || signal?.aborted) return Promise.resolve(false);
+        const before = [this._submitted, this._captured].find(paper => paper?.id === old);
+        const task = context.taskId || before?.task || this.getGradingTaskIdentifier();
+        const deadline = Date.now() + 30000;
+        return new Promise(resolve => {
+            let previous;
+            const finish = value => {
+                clearInterval(timer);
+                signal?.removeEventListener('abort', abort);
+                resolve(value);
+            };
+            const abort = () => finish(false);
+            const timer = setInterval(() => {
+                if (signal?.aborted || Date.now() >= deadline || this.isGradingTaskComplete() || this.getPaperWaitProblem()
+                    || !this.isMarkingPage()) return finish(false);
+                const current = this._snapshot();
+                if (current && (current.task !== task || before && current.question !== before.question)) return finish(false);
+                if (!current || current.id === old || current.canvas === before?.canvas
+                    || !current.review && (current.student.correctState === 1 || current.unit.element.value.trim())) {
+                    previous = null;
                     return;
                 }
-            }
-            if (count >= 15) clearInterval(iv);
-        }, 200);
+                if (this._same(current, previous)) return finish(true);
+                previous = current;
+            }, 200);
+            signal?.addEventListener('abort', abort, { once: true });
+        });
     },
 
-    getPaperWaitKeys() {
-        const key = MarkingPaper.imageKey(this._state.latestImageUrl);
-        return key ? [key] : [];
-    },
-
-    waitForNextPaper(_oldImageUrl, context = {}) {
-        const oldKeys = context.paperWaitKeys ?? this.getPaperWaitKeys();
-        return MarkingPaper.waitForChange(this, () => this.getPaperWaitKeys(), oldKeys, context);
-    },
-
-    isRegradeMode() {
-        const d = this._getUrlParams();
-        return d.isReview === 1 || d.isReview === '1';
-    },
-
-
-
-
+    isRegradeMode() { return Number(this._grader()?.isReview ?? this._getUrlParams().isReview) === 2; },
 
     _getUrlParams() {
         try {
-            const hash = window.location.hash || '';
-            const qs = hash.split('?')[1] || '';
-            const data = new URLSearchParams(qs).get('data');
-            if (data) return JSON.parse(decodeURIComponent(data));
-        } catch (e) {}
+            const data = new URLSearchParams(window.location.hash.split('?')[1] || '').get('data');
+            if (data) return JSON.parse(data);
+        } catch (_) {}
         return {};
     },
 };
 
 if (C30Adapter.shouldInitialize()) {
-    window.__C30_ADAPTER__ = C30Adapter;
+    C30Adapter._observeSaves();
     window.__AI_MARKER_ADAPTER__ = C30Adapter;
-    console.log('✅ [C30] 适配器已注册');
 }

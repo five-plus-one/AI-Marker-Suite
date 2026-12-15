@@ -29,7 +29,7 @@ for (const dir of platforms) {
 test('C30: 同卷列表重新获取不作为换卷证据', async () => {
     const e = waitingFixture('c30');
     e.input.value = '8';
-    e.sb.setTimeout(() => { e.adapter._state.latestApiTimestamp = e.sb.Date.now(); }, 1000);
+    e.sb.setTimeout(() => { e.grader.reStuList = [{ shwId: 'review' }]; }, 1000);
     assert.equal(await e.run(e.adapter.waitForNextPaper(e.oldUrl)), false);
 });
 
