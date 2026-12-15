@@ -421,6 +421,59 @@ test('切题终止请求，同题下一批可追加且不复用先前答卷', as
 });
 
 
+test('整批评分等全部到齐，同一份确认保留每张答卷的独立分数', async () => {
+    const snapshot = { taskKey: 'task', question: '18', maxScore: 6, step: 1,
+        papers: [paper('A'), paper('B')], submitTogether: true, submissionReady: true };
+    let release, writes = [];
+    const review = createMultiPaperReview({
+        readSnapshot: () => snapshot,
+        grade: async p => p.key === 'A' ? { score: 5 } : new Promise(resolve => { release = resolve; }),
+        submitGroup: async group => {
+            group.onDispatch();
+            writes.push(Array.from(group.papers, p => [p.key, ...p.scores]));
+            return 'saved';
+        }
+    });
+    assert.equal(review.addVisiblePapers(1), 0);
+    assert.equal(review.addVisiblePapers(2), 2);
+    await nextTick();
+    assert.equal(review.prepareConfirmation(['A']), null);
+    release({ score: 0 });
+    await nextTick();
+    assert.equal(review.prepareConfirmation(['A']), null);
+    const keys = ['B', 'A'];
+    const plan = review.prepareConfirmation(keys);
+    assert.equal(plan.length, 1);
+    assert.equal(Object.isFrozen(plan[0].papers[0].scores), true);
+    snapshot.papers.push(paper('C'));
+    assert.equal(await review.submit(plan), 'blocked');
+    assert.equal(writes.length, 0);
+    snapshot.papers.pop();
+    assert.equal(await review.submit(review.prepareConfirmation(keys)), 'saved');
+    assert.deepEqual(writes, [[['B', 0], ['A', 5]]]);
+    assert.equal(review.view().rows.every(row => row.status === 'saved'), true);
+    snapshot.papers = [paper('C'), paper('D')];
+    assert.equal(review.nextBatch(1), false);
+    assert.equal(review.view().rows[0].key, 'A');
+});
+
+test('整批发出后结果不明确时，每份都需核对，不能部分重试', async () => {
+    const snapshot = { taskKey: 'task', question: '18', maxScore: 6, step: 1,
+        papers: [paper('A'), paper('B')], submitTogether: true, submissionReady: true };
+    const review = createMultiPaperReview({
+        readSnapshot: () => snapshot, grade: async () => ({ score: 6 }),
+        submitGroup: async group => { group.onDispatch(); throw Error('超时'); }
+    });
+    review.addVisiblePapers();
+    await nextTick();
+    assert.equal(await review.submit(review.prepareConfirmation(['A', 'B'])), 'unknown');
+    assert.equal(review.view().rows.every(row => row.status === 'unknown'), true);
+    assert.equal(review.prepareConfirmation(['A','B']), null);
+    snapshot.submitTogether = false;
+    review.refresh();
+    assert.equal(review.view().stopped, true);
+});
+
 test('同样总分的不同给分向量分别提交', async () => {
     const { review, requests } = fixture({ snapshot: { units: [
         { label: '①', maxScore: 1, step: 1 }, { label: '②', maxScore: 1, step: 1 }
