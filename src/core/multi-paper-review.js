@@ -181,6 +181,7 @@ function createMultiPaperReview({ readSnapshot, grade, submitGroup, receipts, on
     const rulesKey = snapshot => JSON.stringify(multiPaperUnits(snapshot).map(unit =>
         [unit.label, unit.maxScore, unit.step, Boolean(unit.allowMaxScore), unit.allowedScores?.length ? unit.allowedScores : null, unit.key]));
     const initialRules = rulesKey(initial);
+    const submitTogether = initial.submitTogether === true;
     let stopped = false;
     let paused = startPaused;
     let pauses = 0;
@@ -191,7 +192,7 @@ function createMultiPaperReview({ readSnapshot, grade, submitGroup, receipts, on
 
     function view() {
         return {
-            question: initial.question, rules: { maxScore: initial.maxScore, units }, stopped, paused, submitting,
+            question: initial.question, rules: { maxScore: initial.maxScore, units }, stopped, paused, submitting, submitTogether,
             needsVerification: receipts?.legacy() || [...rows.values()].some(row => row.status === 'unknown'),
             rows: Array.from(rows.values(), row => ({ ...row })), offset
         };
@@ -225,7 +226,7 @@ function createMultiPaperReview({ readSnapshot, grade, submitGroup, receipts, on
         if (stopped) return null;
         const snapshot = readSnapshot();
         if (!snapshot || !Array.isArray(snapshot.papers)) return null;
-        if (snapshot.taskKey !== initial.taskKey || rulesKey(snapshot) !== initialRules) {
+        if (snapshot.taskKey !== initial.taskKey || rulesKey(snapshot) !== initialRules || (snapshot.submitTogether === true) !== submitTogether) {
             stop();
             return null;
         }
@@ -390,6 +391,7 @@ function createMultiPaperReview({ readSnapshot, grade, submitGroup, receipts, on
         const present = current();
         if (!present || submitting) return 0;
         const pending = new Map((receipts?.list() || []).map(row => [row.key, row]));
+        if (submitTogether && limit < present.papers.size && !pending.size) return 0;
         let added = 0;
         let index = 0;
         for (const paper of present.papers.values()) {
@@ -413,7 +415,7 @@ function createMultiPaperReview({ readSnapshot, grade, submitGroup, receipts, on
     function nextBatch(limit, prepare = () => {}) {
         const present = current();
         const papers = present ? [...present.papers.values()] : [];
-        if (paused || !papers.length || [...rows.values()].some(row => row.status !== 'saved') ||
+        if (paused || !papers.length || (submitTogether && papers.length > limit) || [...rows.values()].some(row => row.status !== 'saved') ||
             papers.some(paper => rows.has(paper.key) || seen.has(paper.key))) {
             pendingBatch = undefined;
             return false;
@@ -468,10 +470,16 @@ function createMultiPaperReview({ readSnapshot, grade, submitGroup, receipts, on
         confirmation = undefined;
         const present = current();
         if (!present?.snapshot.submissionReady || !keys.length || new Set(keys).size !== keys.length) return null;
+        if (submitTogether && (keys.length !== present.papers.size || [...rows.values()].some(row => row.status === 'unknown'))) return null;
         const groups = new Map();
         for (const key of keys) {
             const row = rows.get(key);
             if (row?.status !== 'ready' || present.papers.get(key)?.revision !== row.revision || multiPaperScoreError(row.scores, units)) return null;
+            if (submitTogether) {
+                if (!groups.size) groups.set('batch', { papers: [] });
+                groups.get('batch').papers.push(Object.freeze({ key, revision: row.revision, scores: Object.freeze([...row.scores]) }));
+                continue;
+            }
             const vector = submitIndividually ? key : JSON.stringify(row.scores);
             if (!groups.has(vector)) groups.set(vector, { score: row.score, scores: Object.freeze([...row.scores]), papers: [] });
             groups.get(vector).papers.push(Object.freeze({ key, revision: row.revision }));
@@ -513,13 +521,18 @@ function createMultiPaperReview({ readSnapshot, grade, submitGroup, receipts, on
         submitting = true;
         const previousPauses = pauses;
         changed();
-        const matches = (group, row) => row?.status === 'ready' && group.scores.every((score, index) => row.scores?.[index] === score);
+        const matches = (group, paper) => {
+            const row = rows.get(paper.key);
+            const scores = submitTogether ? paper.scores : group.scores;
+            return row?.status === 'ready' && scores.every((score, index) => row.scores?.[index] === score);
+        };
         try {
-            if (plan.some(group => group.papers.some(({ key }) => !matches(group, rows.get(key))))) return 'blocked';
+            if (plan.some(group => group.papers.some(paper => !matches(group, paper)))) return 'blocked';
             for (const group of plan) {
                 const present = current();
-                if (!present?.snapshot.submissionReady || group.papers.some(({ key, revision }) =>
-                    present.papers.get(key)?.revision !== revision || !matches(group, rows.get(key)))) return 'blocked';
+                if (!present?.snapshot.submissionReady || (submitTogether && group.papers.length !== present.papers.size)
+                    || group.papers.some(paper => present.papers.get(paper.key)?.revision !== paper.revision
+                        || !matches(group, paper))) return 'blocked';
 
                 const affected = group.papers.map(({ key }) => rows.get(key));
                 for (const row of affected) {
