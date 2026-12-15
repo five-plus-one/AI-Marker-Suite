@@ -3,7 +3,7 @@
 
 const SCRIPT_CONFIG = {
     /** 当前脚本版本号，修改此处即可同步更新所有引用 */
-    VERSION: '1.21.51.1',
+    VERSION: '1.21.52.0',
 
     /** 轻量级更新检查 UL（优先使用，~1KB）—— stable 渠道默认值 */
     MANIFEST_URL: 'https://auto-update.aimarking.five-plus-one.com/ota/manifest.json',
@@ -47,7 +47,7 @@ const SCRIPT_CONFIG = {
      * 运行时从远端 manifest.json 加载，此处作为构建时的数据源
      */
     CHANGELOG: {
-        '1.21.51.1': [
+        '1.21.52': [
             '【修复】C30 单题阅卷确认成绩保存后，自动读取下一份答卷。遇到保存异常时暂停并提示核对。',
         ],
         '1.21.51': [
