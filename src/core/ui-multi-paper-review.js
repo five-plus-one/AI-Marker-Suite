@@ -69,7 +69,8 @@ function mountMultiPaperOverview(grid, choose, toggle, selectAll) {
                         <span class="asd-batch-points"></span>
                     </button>`;
                 const input = node.querySelector('input');
-                input.onchange = () => toggle(row.key, input.checked);
+                if (state.submitTogether) input.parentElement.remove();
+                else input.onchange = () => toggle(row.key, input.checked);
                 const button = node.querySelector('button');
                 button.onclick = () => choose(row.key);
                 entry = { node, input, button, image: node.querySelector('img'), label: node.querySelector('strong'),
@@ -99,14 +100,15 @@ function mountMultiPaperOverview(grid, choose, toggle, selectAll) {
         const finished = state.rows.filter(row => !['queued', 'scoring'].includes(row.status)).length;
         const saved = state.rows.filter(row => row.status === 'saved').length;
         summary.textContent = `题块 ${state.question} · 满分 ${state.rules.maxScore} 分`;
-        numbers.textContent = `已评 ${finished}/${state.rows.length} · 已提交 ${saved} · 选中 ${selected.size}`;
+        numbers.textContent = `已评 ${finished}/${state.rows.length} · 已提交 ${saved}` +
+            (state.submitTogether ? ' · 整批提交' : ` · 选中 ${selected.size}`);
         progress.max = Math.max(state.rows.length, 1);
         progress.value = finished;
         if (status.textContent !== notice) status.textContent = notice;
         status.hidden = !notice;
         distribution.textContent = groups ? '本次提交 · ' + groups : '';
         const ready = state.rows.filter(row => row.status === 'ready').length;
-        if (ready && !selection.children.length) selection.append(all, none);
+        if (ready && !state.submitTogether && !selection.children.length) selection.append(all, none);
         if (!ready && selection.children.length) selection.replaceChildren();
         all.disabled = state.submitting || selected.size === ready;
         none.disabled = state.submitting || selected.size === 0;
@@ -830,12 +832,14 @@ async function openMultiPaperReview(adapter) {
             }
             node.querySelector('#asd-minimized-score').textContent = '已评 ' +
                 state.rows.filter(paper => !['queued', 'scoring'].includes(paper.status)).length + '/' + state.rows.length;
-            confirm.textContent = state.submitting ? '提交中…' : mode === 'trial'
+            const platform = read();
+            const completeBatch = !state.submitTogether || (selected.size === platform?.papers.length && !state.needsVerification);
+            confirm.textContent = state.submitting ? '提交中…' : state.submitTogether ? `整批提交 ${state.rows.length} 份` : mode === 'trial'
                 ? `提交已选 ${selected.size} 份`
                 : selected.size ? `立即提交 ${selected.size} 份` : '立即提交';
             if (groups) confirm.setAttribute('aria-label', confirm.textContent + '，' + groups);
             else confirm.removeAttribute('aria-label');
-            confirm.disabled = !!settingsProblem || state.submitting || submitting || !selected.size || receipts.legacy() || !read()?.submissionReady;
+            confirm.disabled = !!settingsProblem || state.submitting || submitting || !selected.size || !completeBatch || receipts.legacy() || !platform?.submissionReady;
             if (nextModeControl) {
                 nextModeControl.setGradingMode(mode);
                 for (const button of nextModeControl.children) button.disabled = state.submitting || submitting;
@@ -901,7 +905,8 @@ async function openMultiPaperReview(adapter) {
         const selected = new Set(readyRows.map(row => row.key));
         const active = updateMarker(state) || state.rows.find(row => ['unknown', 'review', 'failed'].includes(row.status))?.key;
         const anyUnsafe = state.rows.some(row => !['ready', 'saved'].includes(row.status));
-        const platformReady = !!read()?.submissionReady;
+        const platform = read();
+        const platformReady = !!platform?.submissionReady && (!state.submitTogether || readyRows.length === platform.papers.length);
         const auto = mode !== 'trial' && !isGradingSettingsOpen() && !settingsProblem && !anyUnsafe && !state.paused && !state.needsVerification &&
             !activeKey && !submitting && !state.submitting && !finished && platformReady &&
             readyRows.length > 0 && state.rows.every(row => row.status !== 'ready' || selected.has(row.key));
@@ -918,8 +923,8 @@ async function openMultiPaperReview(adapter) {
         const distribution = [...groups].map(([label, count]) => label + ' × ' + count).join('、');
         const stalled = state.rows.some(row => ['review', 'failed', 'stale'].includes(row.status));
         const message = settingsProblem || notice || (state.needsVerification ? '请先核对阅卷平台的提交记录' :
-            stalled ? '有答卷待核对，请查看对应答卷后继续' :
-            state.paused ? '已暂停' : '');
+            platform?.startError || (stalled ? '有答卷待核对，请查看对应答卷后继续' :
+            state.paused ? '已暂停' : ''));
         const rowKey = target && JSON.stringify([target.key, target.status, target.score, target.scores, target.result?.blank]);
         if (isGradingSettingsOpen() && dialog?.isConnected && rowKey !== mountedRow) return;
         if (!dialog?.isConnected || (!minimized && rowKey !== mountedRow)) {
@@ -971,6 +976,7 @@ async function openMultiPaperReview(adapter) {
                     finished = true;
                     notice = '本题已完成';
                 } else if (quota() === 0) notice = '已达到本次批改份数';
+                else if (state.submitTogether && read()?.papers.length > quota()) notice = quotaMessage;
                 else {
                     adapter.requestNextMultiPaperBatch?.();
                     nextBatchWait ??= Date.now();
@@ -985,6 +991,12 @@ async function openMultiPaperReview(adapter) {
     }
 
     initBatchProgress();
+    const quotaMessage = '本次剩余份数不足一整批，请减少平台每批份数或切换到单评模式';
+    if (ready.submitTogether && quota() > 0 && ready.papers.length > quota() && !receipts.list().length) {
+        dispose();
+        showToast(quotaMessage);
+        return;
+    }
     activeMultiPaperReview = {
         review, dispose,
         show(currentAdapter) {
