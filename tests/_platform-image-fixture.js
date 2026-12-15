@@ -84,12 +84,35 @@ function waitingFixture(dir) {
         a.getScoreInputs = () => [{ element: input }];
         a._lastFillSignature = 'filled';
     }
-    if (dir === 'c30') a._state.latestImageUrl = URL_A;
+    if (dir === 'c30') {
+        const grader = {
+            workId: 'work', isReview: 1, curQues: { quesId: 'q', quesName: '2', quesScore: 12 },
+            curStu: { shwId: paperId, correctState: 0 }, stuResList: [{ source: 'A' }],
+            switchStu() {}, saveCorrectResult() {}, getAutoCorrect: () => true,
+        };
+        const surface = () => ({ width: 1155, height: 483, getClientRects: () => [{}], toDataURL: () => DATA_A });
+        Object.assign(input, { placeholder: '满分12分', getClientRects: () => [{}] });
+        e.sb.location.hash = '#/webCorrect';
+        e.grader = grader;
+        e.canvas = surface();
+        e.sb.document.querySelector = key => {
+            if (key === '#app') return { __vue__: grader };
+            if (key === e.selectors.SCORE_INPUT) return input;
+            if (key === e.selectors.ANSWER_CANVAS) return e.canvas;
+            if (key === e.selectors.QUESTION_SELECT) return { value: '2' };
+            return null;
+        };
+        e.switchPaper = () => {
+            grader.curStu = { shwId: paperId, correctState: 0 };
+            grader.stuResList = [{ source: 'B' }];
+            e.canvas = surface();
+        };
+    }
     if (dir === 'xinjiaoyu') vm.runInContext(`_xinjiaoyuCurrentImageUrl = ${JSON.stringify(URL_A)}`, e.sb);
     return { ...e, image, input, oldUrl: image.src,
         next() {
             paperId = '100002'; image.src = dir === 'xueba54' ? DATA_B : URL_B;
-            if (dir === 'c30') { a._state.latestImageUrl = URL_B; a._state.latestApiTimestamp = e.sb.Date.now(); }
+            if (dir === 'c30') e.switchPaper();
             if (dir === 'xinjiaoyu') vm.runInContext(`_xinjiaoyuCurrentImageUrl = ${JSON.stringify(URL_B)}`, e.sb);
         }
     };

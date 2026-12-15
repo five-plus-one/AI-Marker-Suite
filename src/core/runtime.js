@@ -473,7 +473,8 @@ async function fillGradingScoreValues(context, total, units, label) {
 
 
 function rememberPendingGradingPaper(context, submitted = false) {
-    const protectSubmittedPaper = submitted && !context.manual && context.adapter?.id === 'zhixue';
+    const protectSubmittedPaper = submitted && !context.manual
+        && (context.adapter?.id === 'zhixue' || context.adapter?.requiresSubmissionReceipt);
     if (!protectSubmittedPaper && !isUnattendedRun(context)) return;
     window.aiGradingState.pendingGradingPaper = {
         adapter: context.adapter, taskId: context.taskId, presetName: context.presetName,
@@ -485,7 +486,9 @@ async function verifyNextGradingPaper(context) {
     const state = window.aiGradingState;
     const previous = state.pendingGradingPaper;
     if (!previous) return;
-    if (previous.adapter !== context.adapter || (!previous.protectSubmittedPaper
+    if (previous.adapter !== context.adapter
+        || (context.adapter?.requiresSubmissionReceipt && context.taskId && previous.taskId !== context.taskId)
+        || (!previous.protectSubmittedPaper
         && (previous.taskId !== context.taskId || previous.presetName !== context.presetName))) {
         state.pendingGradingPaper = null;
         return;
@@ -500,7 +503,7 @@ async function verifyNextGradingPaper(context) {
             const taskId = readGradingTaskIdentifier();
             const stillWaiting = () => gradingStepRetry('仍在等待下一份答卷，请核对阅卷记录');
             if (!taskId || !current || current === previous.paperId) throw stillWaiting();
-            captureInitialZhixueTask(context, taskId);
+            if (context.adapter.id === 'zhixue') captureInitialZhixueTask(context, taskId);
             const ready = await context.adapter.waitForNextPaper(previous.imageUrls[0], {
                 paperId: previous.paperId, taskId, signal: context.controller.signal
             });
