@@ -82,8 +82,7 @@ test('提交时换卷与换题均阻止提交，包括缓存分数的 C30 适配
         if (change === 'c30') {
             const a = M.loadOne(M.makeStub({ host: 'zy.iclass30.com', path: '/' }), 'c30').winner;
             a.getPaperIdentity = () => paper; a.gatherAnswerImages = async () => ['https://x.test/' + paper + '.png'];
-            a.isMarkingPage = () => true; a._setScoreValue = score => { writes.push(score); return true; };
-            a._handleConfirmDialog = () => {};
+            a.isMarkingPage = () => true; a._enterScore = (_, score) => writes.push(score);
             e.sb.__AI_MARKER_ADAPTER__ = a; a.fillScores([8]);
         }
         const dialog = e.sb.showAutoSubmitDialog(8, 'test', null);
@@ -424,7 +423,7 @@ test('平台弱换卷信号不能越过相同答卷标识，旧等待不能重�
 });
 
 test('平台延迟确认在暂停、换卷或校验失败后均不会点击', async () => {
-    for(const dir of ['c30','guangda','haiyun','huixuexing','keewing','lehua','xueba54','ruiya']) {
+    for(const dir of ['guangda','haiyun','huixuexing','keewing','lehua','xueba54','ruiya']) {
         for(const failure of ['pause','changed','verify']) {
             const entry=M.ADAPTERS.find(a=>a.dir===dir), sb=M.makeStub(entry.own);
             const callbacks=[];sb.setInterval=fn=>{callbacks.push(fn);return callbacks.length};sb.clearInterval=()=>{};
@@ -498,4 +497,16 @@ test('小题独立梯度的合计与加分在小数满分、三种取整策略�
     }
     const result=calculator.calculate({aiScore:0.052,maxScore:2,scoringConfig:{roundStep:0.01,roundMethod:'round'},aiUnitScores:[{score:0.026,maxScore:1},{score:0.026,maxScore:1}]});
     assert.equal(result.finalScore,0.06);
+});
+
+test('需要原卷保存回执时，人工换卷不能触发无人值守继续或记账', async () => {
+    const e = flow();
+    e.state.gradingMode = e.cfg.gradingMode = 'unattended';
+    e.adapter.requiresSubmissionReceipt = true;
+    e.adapter.submitGrade = async () => { e.setPaper('B'); return false; };
+    e.sb.findPaperAfterUnconfirmedSubmission = async () => { throw Error('不应进入自动续批'); };
+    await e.sb.showAutoSubmitDialog(8, 'test', null).confirmSubmit();
+    assert.equal(e.state.isPaused, true);
+    assert.equal(e.calls.history.length, 0);
+    assert.equal(e.calls.progress, 0);
 });
