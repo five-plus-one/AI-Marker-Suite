@@ -82,7 +82,7 @@ async function waitForNextPaperWithRetry(adapter, oldImgUrl, maxRounds = 3, runC
             round, elapsedMs: Date.now() - startedAt, hasNext, cancelled: !!runContext?.controller.signal.aborted, ...observation,
         }, { error: waitError });
         if (hasNext) return true;
-        if (adapter.isGradingTaskComplete?.()) return false;
+        if (adapter.isGradingTaskComplete?.() || adapter.getPaperWaitProblem?.()) return false;
         if (runContext && !isGradingContextCurrent(runContext)) return true;
         // 长等待期间状态可能已变，再次检查
         if (!window.aiGradingState.isRunning || window.aiGradingState.isPaused) return true;
@@ -1219,10 +1219,11 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
                     } else {
                         // 不停止，改为暂停让用户决定
                         const quotaPrompt = waitResult === 'zhixue-quota-prompt';
+                        const problem = adapter.getPaperWaitProblem?.();
                         diagnostic?.grading('grading-paused', runContext, {
-                            reason: quotaPrompt ? waitResult : 'next-paper-timeout',
+                            reason: quotaPrompt ? waitResult : problem ? 'next-paper-load-failed' : 'next-paper-timeout',
                         }, { persist: true });
-                        if (!quotaPrompt) console.warn('⚠️ 加载下一份试卷超时，暂停批改');
+                        if (!quotaPrompt && !problem) console.warn('⚠️ 加载下一份试卷超时，暂停批改');
                         window.aiGradingState.isRunning = false;
                         window.aiGradingState.isPaused = true;
                         const btn = document.querySelector('.ai-grade-btn');
@@ -1233,7 +1234,7 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
                         }
                         showToast(quotaPrompt
                             ? '本题分配量已完成，批改已暂停。请先处理智学网弹窗，再继续批改。'
-                            : '⚠️ 下一份试卷加载超时，已暂停。点击"继续批改"可重试');
+                            : problem || '⚠️ 下一份试卷加载超时，已暂停。点击"继续批改"可重试');
                     }
                 } else {
                     setTimeout(() => { if (isGradingContextCurrent(runContext)) startAutoGrading(); }, 500);
@@ -1262,7 +1263,8 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
             }
             const wuyueUnknown = adapter?.id === 'wuyue' && adapter.lastSubmissionOutcome === 'unknown';
             const ordinaryChecks = wuyueUnknown && mode === 'normal' && !runContext.manual ? 2 : 0;
-            if ((maxRetries || ordinaryChecks) && await findPaperAfterUnconfirmedSubmission(runContext, ordinaryChecks)
+            if (!adapter?.requiresSubmissionReceipt && (maxRetries || ordinaryChecks)
+                && await findPaperAfterUnconfirmedSubmission(runContext, ordinaryChecks)
                 && !adapter?.recoverSubmission) {
                 showToast('已看到下一份答卷，继续批改');
                 window.aiGradingState.cycleStartTime = Date.now();
