@@ -1,0 +1,224 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>爱探究阅卷验收</title>
+<style>
+body{font:16px sans-serif;margin:20px;color-scheme:light dark;color:CanvasText;background:Canvas}
+ul{list-style:none;padding:0}.qlist li,.keyboard{display:flex;gap:8px;flex-wrap:wrap}
+.qlist li,.keyboard>li,a{padding:8px}img{max-width:100%}.current{background:#2166a5;color:white}
+</style>
+<main>
+<h1>爱探究 · 阅卷</h1><span class="review_total">0</span> 分
+<div class="review_body"><ul></ul></div>
+<select name="stepscore"><option>1</option><option>0.5</option></select>
+<div class="quickmenu">
+<input type="radio" name="scoremethod" value="0" checked>快捷打分
+<input type="radio" name="scoremethod" value="1"><button type="button" id="keyboard">打分键盘</button>
+<ul class="qlist"></ul>
+<label><input type="checkbox" name="autosubmit" checked>自动提交</label>
+<a data-action="14" role="button">提交</a>
+</div>
+<div id="batch">
+<select name="display_num"><option>4</option></select>
+<label><input type="checkbox" name="chk_auto_submit" checked>自动提交</label>
+<label><input type="checkbox" name="chk_hide_scored_paper" checked>隐藏已打分图片</label>
+<a bin-event="submit" role="button">提交</a>
+</div>
+</main><pre id="result" hidden></pre>
+<script>
+const params = new URLSearchParams(location.search), runId = params.get('run'), mode = params.get('mode');
+const batch = mode === 'batch', units = mode === 'units', checks = [];
+const one = selector => document.querySelector(selector), all = selector => [...document.querySelectorAll(selector)];
+const storage = {
+    'ai-grading-show-onboarding': false, 'ai-grading-hide-question-onboarding': true,
+    'ai-grading-presets': JSON.stringify({ active: 'Fixture', list: { Fixture: {
+        question: '填空', answer: '参考答案', rubric: '按档给分', scoring: { maxScore: 6, roundStep: 1 },
+        gradingMode: 'trial', workflowId: 'fixture', blankDetection: { enabled: false }, answerStatusCheck: false
+    } }, bindings: {} }),
+    'ai-grading-providers-v2': JSON.stringify({ providers: {
+        '5plus1官方': { apiKey: 'fixture' },
+        Fixture: { endpoint: 'https://ai.fixture.invalid/v1/chat/completions', apiKey: 'fixture', models: { fixture: {} } }
+    }, activeProvider: 'Fixture', activeModel: 'fixture' }),
+    'ai-grading-workflows': JSON.stringify({ workflows: { fixture: {
+        id: 'fixture', model: { provider: 'Fixture', model: 'fixture' }, dualEval: null
+    } }, activeWorkflow: 'fixture' })
+};
+window.GM_getValue = (k,v) => storage[k] ?? v;
+window.GM_setValue = (k,v) => storage[k] = v;
+window.GM_registerMenuCommand = () => {};
+window.GM_deleteValue = key => { delete storage[key]; };
+const samples = new Map(), responses = new Map();
+window.GM_xmlhttpRequest = req => {
+    const url = new URL(req.url);
+    if (req.method === 'GET' && url.hostname === 'hnaitantao.oss-cn-qingdao.aliyuncs.com') {
+        const canvas = document.createElement('canvas');
+        canvas.width = 320; canvas.height = 96;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = 'white'; ctx.fillRect(0,0,320,96); ctx.fillStyle = 'black';
+        ctx.fillText(url.pathname, 10, 40);
+        const data = canvas.toDataURL().split(',')[1];
+        samples.set(url.pathname, data);
+        queueMicrotask(() => req.onload({status:200,response:Uint8Array.from(atob(data), c => c.charCodeAt(0)).buffer}));
+    } else if (req.method === 'POST' && url.hostname === 'ai.fixture.invalid') {
+        const item = [...samples].find(([, data]) => req.data.includes(data));
+        responses.set(item?.[0], score => {
+            const content = '【答案复述】\n18\n【评分依据】\n按档给分\n【得分】\n' + score;
+            req.onload({status:200,responseText:JSON.stringify({choices:[{message:{content},finish_reason:'stop'}]})});
+        });
+    } else queueMicrotask(() => req.onerror?.({message:'fixture request'}));
+    return {abort(){}};
+};
+var pageQuestionList = [{id:18,title:'二.18',score:6,step:{type:0,score:''},koufen:false}];
+if (units) pageQuestionList.push({id:19,title:'二.19',score:3,step:{type:0,score:'0.5'},koufen:false});
+var pageIndex = {cur:8,max:8}, pageKey, pagePaperBasicSize, pageIsNew = true, pageLocking = false;
+const cache = new WeakMap(), prefilters = [], saves = [];
+var layui = {form:{render(){}}};
+function jQuery(el) {
+    if (!cache.has(el)) cache.set(el,{...el.dataset});
+    const row = cache.get(el);
+    return {data:(key, ...args) => args.length ? row[key] = args[0] : row[key], removeData:key => delete row[key]};
+}
+jQuery.ajaxPrefilter = fn => prefilters.push(fn);
+function request(code, details, result) {
+    const data = new URLSearchParams({subjectid:10, blockid:20, taskid:30, type:0, code, ...details}).toString();
+    const xhr = {done(fn){this.doneFn=fn;return this},fail(fn){this.failFn=fn;return this},abort(){this.aborted=true}};
+    prefilters.forEach(fn => fn({type:'POST',url:'/pages/ReviewAction.ashx',data},{data},xhr));
+    if (xhr.aborted) return false;
+    if (code === 11) saves.push(details);
+    setTimeout(() => {
+        xhr.doneFn?.(result);
+        if (result.data) render(result.data);
+        else if (code === 11 && result.state === 1) request(10, {}, {state:1,data:next('next')});
+    }, 20);
+    return true;
+}
+function next(key) {
+    const image = suffix => ({size:{width:320,height:96},path:'https://hnaitantao.oss-cn-qingdao.aliyuncs.com/fixture-' +
+        suffix + '.jpg?x-oss-process=image%2Fcrop%2Cw_320%2Ch_96%2Cx_0%2Cy_0'});
+    const rows = ['A','B'].map(k => ({key:key+k,imgs:[image(key+k)]}));
+    return {key,papers:batch ? rows : units ? [image(key),image(key+'b')] : [image(key)]};
+}
+function changeReviewTotal() {
+    one('.review_total').textContent = all('.score-input').reduce((s,el) => s + Number(el.value), 0);
+}
+function render(data) {
+    pageKey = data.key;
+    const grid = one('.review_body > ul');
+    if (batch) {
+        const buttons = '<li bin-event="item_score" data-value="6">满分</li>' +
+            [0,1,2,3,4,5,6].map(score => '<li bin-event="item_score" data-value="' + score + '">' + score + '</li>').join('') +
+            '<li bin-event="item_score" data-value="-1">疑</li>';
+        grid.innerHTML = data.papers.map(row => '<li class="paperitem" data-key="' + row.key +
+            '"><div class="piclist"><img src="' + row.imgs[0].path + '"></div><ul class="keyboard">' + buttons + '</ul></li>').join('');
+        all('.keyboard > li').forEach(button => button.onclick = () => {
+            const card = button.closest('.paperitem');
+            card.querySelector('.current')?.classList.remove('current');
+            button.classList.add('current');
+            jQuery(card).data('score', Number(button.dataset.value));
+        });
+    } else {
+        pagePaperBasicSize = data.papers.map(p => p.size);
+        grid.innerHTML = data.papers.map(p => '<li><img src="' + p.path + '"></li>').join('');
+        one('.qlist').innerHTML = pageQuestionList.map(q =>
+            '<li><div>' + q.title + '</div><input class="score-input" placeholder="满分' + q.score + '分"></li>').join('');
+        changeReviewTotal();
+    }
+}
+if (batch) {
+    one('.quickmenu').remove();
+    one('a[bin-event="submit"]').onclick = () => {
+        const papers = all('.paperitem').map(card => ({key:card.dataset.key,scores:[{id:18,score:jQuery(card).data('score')}]}));
+        request(11, {num:4,papers:JSON.stringify(papers)}, {state:1,data:next('next')});
+    };
+} else {
+    one('#batch').remove();
+    one('#keyboard').onclick = () => { one('input[name=scoremethod][value="1"]').checked = true; };
+    one('a[data-action="14"]').onclick = () => {
+        const scores = all('.score-input').map((el,i) => ({id:pageQuestionList[i].id,score:Number(el.value)}));
+        const result = saves.length ? {state:0} : units ? {state:1} : {state:1,data:next('next')};
+        request(11, {key:pageKey,scores:JSON.stringify(scores)}, result);
+    };
+}
+render(next('first'));
+</script>
+<script src="/__fixture/ai_marker.user.js"></script>
+<script>
+(async () => {
+    const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+    const check = (ok, message) => { if (!ok) throw Error(message); checks.push(message); };
+    async function until(condition, message) {
+        for (let i = 0; i < 180; i++) { if (condition()) return; await wait(50); }
+        throw Error(message);
+    }
+    const done = result => { one('#result').textContent = btoa(unescape(encodeURIComponent(
+        JSON.stringify({runId,width:innerWidth,checks,...result})))); };
+    try {
+        await until(() => one('.ai-grade-btn'), '等待阅卷入口');
+        const a = window.__AI_MARKER_ADAPTER__;
+        check(a?.id === 'aitanjiu' && all('.ai-grade-btn').length === 1, '唯一阅卷入口');
+        check(a.getScoreInputs()[0].label === '二.18' && a.getScoreInputs()[0].maxScore === 6, '读取题号和满分');
+        if (batch) {
+            const snapshot = a.readMultiPaperSnapshot(), confirm = () => one('#confirm-submit-btn');
+            check(snapshot.submitTogether && snapshot.papers.length === 2, '识别整批待阅答卷');
+            check(snapshot.allowedScores.join(',') === '0,1,2,3,4,5,6', '按实际分值合并满分键并排除疑难标记');
+            check(!snapshot.submissionReady && !a.prepareMultiPaper() && a.readMultiPaperSnapshot().submissionReady, '准备批量阅卷');
+            const group = {taskKey:snapshot.taskKey, isCurrent:() => true,
+                papers:snapshot.papers.map(row => ({key:row.key,revision:row.revision,scores:[1]}))};
+            check(await a.submitMultiPaperGroup({...group,papers:group.papers.slice(0,1)}) === 'blocked', '不足整批禁止提交');
+            check(await a.submitMultiPaperGroup({...group,onDispatch(){throw Error('模拟回执写入失败')}}) === 'blocked'
+                && !saves.length && !one('.keyboard .current') && a.readMultiPaperSnapshot().submissionReady, '无法记录回执时恢复分数');
+            await until(() => one('#ai-grading-settings.open'), '等待初始设置');
+            one('#ai-grading-settings .close-btn').click();
+            one('.ai-grade-btn').click();
+            await until(() => responses.size === 2, '等待两份独立评分 ' + [...samples.keys()]);
+            responses.get('/fixture-firstB.jpg')(0);
+            await wait(100);
+            check(!saves.length && (!confirm() || confirm().disabled), '一份尚未评分时等待');
+            responses.get('/fixture-firstA.jpg')(5);
+            await until(() => confirm()?.textContent === '整批提交 2 份' && !confirm().disabled, '等待整批确认');
+            check(!saves.length && !one('.keyboard .current'), '确认前不写入平台');
+            confirm().click();
+            await until(() => saves.length && a.readMultiPaperSnapshot()?.papers[0].key === 'nextA', '等待平台换批');
+            check(saves.length === 1 && JSON.stringify(JSON.parse(saves[0].papers)) === JSON.stringify([
+                {key:'firstA',scores:[{id:18,score:5}]},{key:'firstB',scores:[{id:18,score:0}]}
+            ]), '按答卷一一对应提交不同分数并核对下一批');
+        } else if (mode === 'trial') {
+            const id = a.getPaperIdentity(), start = one('.ai-grade-btn');
+            await until(() => one('#ai-grading-settings.open'), '等待初始设置');
+            one('#ai-grading-settings .close-btn').click();
+            if (window.aiGradingState.hasUnsavedChanges) {
+                start.click();
+                await until(() => one('#save-config-btn'), '等待保存设置');
+                one('#save-config-btn').click();
+                await until(() => !window.aiGradingState.hasUnsavedChanges && !start.disabled, '等待保存完成');
+            }
+            start.click();
+            await until(() => responses.has('/fixture-first.jpg'), '等待当前答卷评分');
+            responses.get('/fixture-first.jpg')(4);
+            await until(() => one('#confirm-submit-btn') && one('.score-input').value === '4', '等待试改结果');
+            check(!saves.length && one('.review_total').textContent === '4', '试改后保留待确认分数');
+            const confirm = one('#confirm-submit-btn');
+            await until(() => confirm.getBoundingClientRect().right <= innerWidth, '等待确认操作可见');
+            const rect = confirm.getBoundingClientRect();
+            check(rect.left >= 0 && rect.bottom <= innerHeight && rect.width > 0 && !confirm.disabled, '确认按钮可见可用');
+            confirm.focus();
+            check(document.activeElement === confirm, '确认操作可从键盘聚焦');
+            confirm.click();
+            await until(() => saves.length === 1 && a.getPaperIdentity() && a.getPaperIdentity() !== id, '等待换卷');
+            check(saves[0].key === 'first' && JSON.parse(saves[0].scores)[0].score === 4 &&
+                one('.score-input').value === '', '试改确认后保存一次并切换到未评分卷');
+        } else {
+            check(await a.prepareGrading() && !one('[name=autosubmit]').checked && one('[name=scoremethod][value="1"]').checked,
+                '切换打分键盘并关闭自动提交');
+            const urls = await a.gatherAnswerImages(), identity = a.getPaperIdentity(), fetchImage = a.fetchImageAsBase64;
+            check(identity && urls.length === (units ? 2 : 1) && (await fetchImage(urls[0])).length > 0, '按题块读取答卷');
+            const scores = units ? [5,2.5] : [5];
+            check(!a.fillScores(scores.map(() => 7)) && !a.fillScores([]), '拒绝越界或缺项');
+            check(a.fillScores(scores.map(() => 0)) && all('.score-input').every(n => n.value === '0') && !saves.length, '零分等待确认');
+            check(a.fillScores(scores) && Number(one('.review_total').textContent) === (units ? 7.5 : 5), '平台合计一致');
+            check(await a.submitGrade() && saves.length === 1, '确认平台保存结果');
+            check(await a.waitForNextPaper() && a.getPaperIdentity() !== identity && !a.fillScores(scores), '新答卷重新读取');
+            await a.gatherAnswerImages();
+            check(a.fillScores(scores) && !await a.submitGrade() && !await a.submitGrade() && saves.length === 2, '保存异常后停止重复提交');
+        }
+        done({passed:true});
+    } catch (error) { done({passed:false,error:String(error),stack:error.stack}); }
+})();
+</script></html>
