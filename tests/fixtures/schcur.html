@@ -149,9 +149,14 @@ get('submit').addEventListener('click', submit);
         get('display-name').checked = false;
         check(!adapter.getHomeworkContext(true).studentName, '尊重原站隐藏姓名设置');
         get('display-name').checked = true;
-        const exportAction = document.querySelector('#homework-analysis-settings button.footer-btn');
-        await until(() => exportAction?.getBoundingClientRect().width > 0
-            && exportAction.getBoundingClientRect().right <= innerWidth, '作业分析操作位于可见区域');
+        await until(() => {
+            // 面板首帧可能重新渲染数据页，每次检查当前的导出按钮。
+            const button = document.querySelector('.settings-page.active #homework-analysis-settings button.footer-btn');
+            const rect = button?.getBoundingClientRect();
+            return rect?.width > 0 && rect.height > 0 && rect.left >= 0 && rect.right <= innerWidth
+                && button.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2));
+        }, '作业分析操作位于可见区域');
+        check(get('homework-save-student').checked && get('homework-class').value === '高二示例班', '设置面板保留本班的记名选择');
         if (window.__captureBrowserFixture) await window.__captureBrowserFixture('homework-settings');
         settings().click();
         const task = adapter.getTaskIdentifier();
