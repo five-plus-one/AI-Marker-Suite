@@ -4,7 +4,7 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { spawn } = require('node:child_process');
 const { on } = require('node:events');
-const { isCancelledInterception } = require('./browser-interception.cjs');
+const { isCancelledInterception, isFixtureBackgroundRequest } = require('./browser-interception.cjs');
 const { verifySettingsViewport } = require('./verify-settings-viewport.cjs');
 const root = path.resolve(__dirname, '..');
 const candidates = [process.env.CHROME_BIN, process.platform === 'win32' ? 'C:/Program Files/Google/Chrome/Application/chrome.exe' : '/usr/bin/google-chrome', '/usr/bin/chromium'];
@@ -253,8 +253,8 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
             const requestNavigation = navigation;
             (async () => {
                 const url = new URL(event.params.request.url);
-                // Telemetry tests supply their own GM response. A final heartbeat from another fixture can race page teardown.
-                if (url.href === 'https://api.aimarking.five-plus-one.com/v1/telemetry/heartbeat') {
+                // Background checks can outlive their page. Dedicated update and telemetry tests supply GM responses.
+                if (isFixtureBackgroundRequest(url, event.params.request.method)) {
                     try {
                         await client.send('Fetch.failRequest', { requestId: event.params.requestId, errorReason: 'Aborted' });
                     } catch (error) {
