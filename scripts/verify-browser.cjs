@@ -166,7 +166,8 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
             'qiguang-late-deployment', 'qiguang-module-negative', 'qiguang-form-negative', 'ameqp-fast', 'ameqp-slow',
             'ameqp-multi', 'ameqp-fill-palette', 'ameqp-fill-keyboard', 'ameqp-fill-single', 'ameqp-unknown', 'ameqp-prefixed', 'ameqp-query', 'ameqp-unknown-multi', 'ameqp-mixed', 'qiguang-zhenxue-deployment',
             'qiguang-zhenxue-late', 'qiguang-zhenxue-module-negative',
-            'jzsmartedu-ready', 'jzsmartedu-scoreboard', 'jzsmartedu-late', 'jzsmartedu-spa', 'jzsmartedu-foreign-route',
+            'dongtai-scoreboard', 'dongtai-single-flow', 'dongtai-spa', 'dongtai-late', 'dongtai-foreign-route',
+            'z20esu', 'jzsmartedu-ready', 'jzsmartedu-scoreboard', 'jzsmartedu-late', 'jzsmartedu-spa', 'jzsmartedu-foreign-route',
             'dongni-scoreboard', 'dongni-keyboard', 'dongni-spa', 'dongni-foreign-route',
             'dongni-nice-scoreboard', 'dongni-nice-keyboard', 'dongni-nice-adjust', 'dongni-nice-single-flow',
             'dongni-multi-paper', 'dongni-multi-paper-keyboard', 'dongni-multi-paper-trial', 'dongni-multi-paper-unattended',
@@ -188,6 +189,8 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
         const cancelledRequests = new Set();
         const deploymentHtml = fs.readFileSync(path.join(root, 'tests/fixtures/qiguang-deployment.html'), 'utf8');
         const ameqpHtml = fs.readFileSync(path.join(root, 'tests/fixtures/ameqp.html'), 'utf8');
+        const z20esuHtml = fs.readFileSync(path.join(root, 'tests/fixtures/z20esu.html'), 'utf8');
+        const z20esuPaper = fs.readFileSync(path.join(root, 'tests/fixtures/z20esu-paper.html'), 'utf8');
         const jzsmarteduHtml = fs.readFileSync(path.join(root, 'tests/fixtures/jzsmartedu.html'), 'utf8');
         const fuuleaHtml = fs.readFileSync(path.join(root, 'tests/fixtures/fuulea.html'), 'utf8');
         const fuuleaAnswer = fs.readFileSync(path.join(root, 'tests/fixtures/fuulea-answer.png'));
@@ -475,7 +478,7 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
                         body = body.replace('<script src="/__fixture/ai_marker.user.js"></script>', '');
                     }
                     type = 'text/html; charset=utf-8'; status = 200;
-                } else if ((url.hostname === 'jzjx.jzsmartedu.cn' && url.pathname === '/dnpc/')
+                } else if ((['jzjx.jzsmartedu.cn', 'smartedu.mydongtai.cn'].includes(url.hostname) && url.pathname === '/dnpc/')
                     || (url.hostname === 'www.dongni100.com' && ['/home', '/v2/read-paper', '/v2/read-paper/question-block'].includes(url.pathname))) {
                     body = jzsmarteduHtml; type = 'text/html; charset=utf-8'; status = 200;
                 } else if (url.pathname === '/OraOnlineCheck/OraCheck/Review') {
@@ -493,6 +496,20 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
                     || /^\/answers\/生物地理_\d+\.svg$/.test(decodeURIComponent(url.pathname)) || url.pathname === '/answers/image.ashx') {
                     body = '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="100"><text x="10" y="40">answer ' + url.pathname + '</text></svg>';
                     type = 'image/svg+xml'; status = 200;
+                } else if (url.hostname === 'campus.region.z20esu.com' && url.pathname.startsWith('/exam/')) {
+                    type = 'text/html; charset=utf-8'; status = 200;
+                    if (url.pathname === '/exam/teacher/index.jsp') body = z20esuHtml;
+                    else if (url.pathname === '/exam/showimage') {
+                        body = '<svg xmlns="http://www.w3.org/2000/svg" width="1486" height="525"><text x="20" y="50">合成作答 ' + url.searchParams.get('path') + '</text></svg>';
+                        type = 'image/svg+xml';
+                    } else if (url.pathname === '/exam/teacher/score_OK.jsp') {
+                        const fields = new URLSearchParams(event.params.request.postData);
+                        const saved = event.params.request.method === 'POST' && fields.get('que_id') === '5' && fields.get('score') === '4';
+                        body = saved ? '<script>location.replace("test_paper.jsp?paper_id=7&next=1")</script>' : '校验失败';
+                    } else {
+                        const next = url.searchParams.has('next');
+                        body = z20esuPaper.replaceAll('SERIAL', next ? '101' : '100').replace('COUNT', next ? '1' : '0');
+                    }
                 } else if (url.pathname === '/__fixture/ai_marker.user.js') {
                     body = bundle; type = 'text/javascript; charset=utf-8'; status = 200;
                 } else if (url.pathname === '/Scripts/require.js' || url.pathname === '/Scripts/app/dev/examOnlineOrc.js') {
@@ -553,7 +570,8 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
             const ameqp = fixture.startsWith('ameqp-');
             const fuulea = fixture.startsWith('fuulea-');
             const congyi = fixture.startsWith('congyi-');
-            const jzsmartedu = fixture.startsWith('jzsmartedu-');
+            const dongtai = fixture.startsWith('dongtai-');
+            const jzsmartedu = dongtai || fixture.startsWith('jzsmartedu-');
             const dongni = fixture.startsWith('dongni-');
             const dameijia = fixture === 'dameijia';
             const kaow = fixture === 'kaow';
@@ -589,7 +607,7 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
             const aitanjiu = fixture.startsWith('aitanjiu-');
             const xiaoleyouyue = fixture.startsWith('xiaoleyouyue-');
             let url = pathToFileURL(path.join(root, `tests/fixtures/${startup ? 'startup' : fixture}.html`)).href + '?run=' + runId + '&mode=' + mode;
-            if (deployment || ameqp || fuulea || congyi || jzsmartedu || dongni || dameijia || kaow || txdat || bolexue || jiukexing || zhixue || zhixueHomework || haofenshu || wzedu || xiaoxianai || huixue || youfen || aitanjiu || xiaoleyouyue || xiangshangxue || yuandingbang || qitian || hanhan || xinjiaoyu || schcur || taowei || xinkao || markview || baishi || xkwCloud || wentongyun || eiduo || dcesa || markingOss || yunhen || willclass) {
+            if (fixture === 'z20esu' || deployment || ameqp || fuulea || congyi || jzsmartedu || dongni || dameijia || kaow || txdat || bolexue || jiukexing || zhixue || zhixueHomework || haofenshu || wzedu || xiaoxianai || huixue || youfen || aitanjiu || xiaoleyouyue || xiangshangxue || yuandingbang || qitian || hanhan || xinjiaoyu || schcur || taowei || xinkao || markview || baishi || xkwCloud || wentongyun || eiduo || dcesa || markingOss || yunhen || willclass) {
                 if (!interceptionEnabled) { await client.send('Fetch.enable', { patterns: [{ urlPattern: '*', requestStage: 'Request' }] }); interceptionEnabled = true; }
                 const origin = zhixue ? 'https://www.zhixue.com' : fixture.startsWith('qiguang-zhenxue-') ? 'https://crock.51zhenxue.com'
                     : fixture === 'qiguang-original-deployment' ? 'http://120.78.5.37:8091'
@@ -620,10 +638,12 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
                 if (bolexue) url = 'http://117.35.200.198:8090/OMS/Checking/NewMarking.aspx?run=' + runId
                     + '&multi=' + (fixture === 'bolexue-multi' ? '1' : '0') + '&trial=' + (fixture === 'bolexue-trial' ? '1' : '0')
                     + '&review=' + (fixture === 'bolexue-review' ? '1' : '0');
+                if (fixture === 'z20esu') url = 'https://campus.region.z20esu.com/exam/teacher/index.jsp?run=' + runId;
                 if (jzsmartedu) {
-                    const jzMode = fixture.slice(11);
+                    const jzMode = fixture.slice(fixture.indexOf('-') + 1);
                     const route = jzMode === 'spa' ? '/home' : jzMode === 'foreign-route' ? '/v2/read-paper/question-block' : '/v2/read-paper';
-                    url = 'https://jzjx.jzsmartedu.cn/dnpc/?run=' + runId + '&mode=' + jzMode
+                    const host = dongtai ? 'smartedu.mydongtai.cn' : 'jzjx.jzsmartedu.cn';
+                    url = 'https://' + host + '/dnpc/?run=' + runId + '&mode=' + jzMode
                         + '#' + route + '?examPaperId=exam&readBlockId=block&readPaperType=1';
                 }
                 if (dongni) {

@@ -368,3 +368,24 @@ for (const a of M.ADAPTERS) {
             a.dir + ' 必须实现 fillScores 或 fillScore');
     });
 }
+
+test('东台智慧测评只在单评阅卷台注册，题块标识与焦作独立', () => {
+    const own = M.ADAPTERS.find(a => a.id === 'jzsmartedu').own;
+    const host = 'smartedu.mydongtai.cn';
+    const result = run({ ...own, host });
+    assert.deepStrictEqual(result.errors, []);
+    assert.strictEqual(result.writes.length, 1);
+    assert.strictEqual(result.winner.id, 'dongtai');
+    assert.strictEqual(result.winner.name, '东台智慧测评');
+    assert.match(result.winner.getTaskIdentifier(), /^dongtai_https:\/\/smartedu\.mydongtai\.cn_/);
+    for (const change of [
+        { host: host + '.example.org' }, { protocol: 'http:' }, { path: '/' }, { dom: {} },
+        { hash: '#/login' }, { hash: '#/v2/exam/list' }, { hash: '#/v2/read-paper/question-block' },
+        { hash: own.hash.replace('readPaperType=1', 'readPaperType=2') },
+        { hash: own.hash.replace('readBlockId=block', 'readBlockId=') },
+    ]) {
+        const rejected = run({ ...own, host, ...change });
+        assert.deepStrictEqual(rejected.errors, []);
+        assert.strictEqual(rejected.writes.length, 0);
+    }
+});
