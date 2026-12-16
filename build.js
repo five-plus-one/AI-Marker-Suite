@@ -263,7 +263,7 @@ const BUILD_CONFIGS = [
                 '*://ftbz.fuulea.com/mark*',
                 '*://yue.cyeeedu.com/*',
                 '*://yuejuan.yuandingbang.cn/web/*',
-                '*://ls.xiaoxianai.cn/webPaper*',
+                '*://ls.xiaoxianai.cn/*',
                 '*://liankao.1000cb.com/Home/Mark*',
                 '*://120.55.199.134/*',
                 '*://hb.leascent.com/home/index*',
@@ -656,6 +656,19 @@ ${bootstrap}
         finally { frame.remove(); }
     })();
 ${modulesContent}
+    }
+    // 小闲从登录页、首页进入阅卷时复用同一文档。进入阅卷模块后再启动助手。
+    if (window.location.hostname === 'ls.xiaoxianai.cn') {
+        if (window !== window.top) return;
+        const inWebPaper = () => /^\\/webPaper(?:\\/|$)/.test(window.location.pathname);
+        if (!inWebPaper()) {
+            const timer = setInterval(() => {
+                if (!inWebPaper()) return;
+                clearInterval(timer);
+                start();
+            }, 500);
+            return;
+        }
     }
     if (document.readyState === 'loading' && (!document.body || !document.currentScript)) {
         document.addEventListener('DOMContentLoaded', start, { once: true });

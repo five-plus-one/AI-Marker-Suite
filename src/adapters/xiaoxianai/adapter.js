@@ -1,7 +1,7 @@
 // 小闲 AI：原生任务与答卷绑定，独立解码题块原图，保存历史确认后继续。
 const XiaoxianaiAdapter = {
     name: '小闲 AI 网上阅卷', id: 'xiaoxianai', iconUrl: '',
-    urlPatterns: ['*://ls.xiaoxianai.cn/webPaper*'],
+    urlPatterns: ['*://ls.xiaoxianai.cn/*'],
     shouldInitialize() {
         return window.location.hostname === 'ls.xiaoxianai.cn'
             && /^\/webPaper(?:\/|$)/.test(window.location.pathname);
@@ -73,13 +73,16 @@ const XiaoxianaiAdapter = {
             || st.currentUuid !== row.uuid || !Array.isArray(row.images) || row.images.length !== 1) return null;
         const inputs = Array.from(w.document.querySelectorAll(XIAOXIANAI_SELECTORS.INPUT));
         const input = inputs[0], title = w.document.querySelector(XIAOXIANAI_SELECTORS.TITLE)?.textContent;
-        // 小闲将多级题号的最后一级显示为括号，例如 2.41.1 显示为 2.41(1)。
+        // 联考给分栏可使用本题的卷面题号（如 18(1)），原图与任务仍按题块编号（如 2.4）核对。
+        const alias = typeof task.q.ques_name === 'string' ? task.q.ques_name.replace(/\s/g, '') : '';
         const displayedNumber = String(row.number).replace(/^(\d+(?:\.\d+)+)\.(\d+)$/, '$1($2)');
         const displayedTitle = title?.replace(/\s/g, '');
         const scoreLabel = `（${row.total_score}分）`;
+        const matchesTitle = number => number && displayedTitle?.startsWith(number + scoreLabel);
+        const label = matchesTitle(alias) ? alias : row.number;
         if (inputs.length !== 1 || !this._visible(input) || input.disabled || input.readOnly
             || this._owner(input, v => v === p) !== p
-            || ![row.number, displayedNumber].some(number => displayedTitle?.startsWith(number + scoreLabel))) return null;
+            || !(matchesTitle(label) || matchesTitle(displayedNumber))) return null;
         const images = [];
         for (const image of row.images) {
             if (image.number !== row.number || !Array.isArray(image.urls) || !image.urls.length
@@ -113,16 +116,16 @@ const XiaoxianaiAdapter = {
         })) return null;
         const paper = JSON.stringify([row.id, row.uuid, row.image_uuid, row.update_time]);
         const identity = JSON.stringify([task.key, paper, images.map(i => [i.key, i.effect, i.subject])]);
-        return { p, w, row, task: task.key, paper, identity, input, images, maxScore: Number(row.total_score), config: task.c };
+        return { p, w, row, label, task: task.key, paper, identity, input, images, maxScore: Number(row.total_score), config: task.c };
     },
     getPaperIdentity() { return this._state()?.identity || null; },
     getQuestionContext() {
         const s = this._state();
-        return s ? { question: s.row.number, units: [{ label: s.row.number, maxScore: s.maxScore }] } : null;
+        return s ? { question: s.label, units: [{ label: s.label, maxScore: s.maxScore }] } : null;
     },
     getScoreInputs() {
         const s = this._state();
-        return s ? [{ element: s.input, index: 0, label: s.row.number, maxScore: s.maxScore, roundStep: s.config.valid_step }] : [];
+        return s ? [{ element: s.input, index: 0, label: s.label, maxScore: s.maxScore, roundStep: s.config.valid_step }] : [];
     },
     detectSubQuestions() { return []; },
     async prepareGrading() {
