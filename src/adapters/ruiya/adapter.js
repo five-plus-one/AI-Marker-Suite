@@ -769,6 +769,11 @@ const OnlyEtsMarkviewAdapter = Object.assign(Object.create(RuiyaAdapter), {
             return false;
         }
     },
+    hasReopenedTask() {
+        try {
+            return window.location.hostname === JTYJY_HOST && !!sessionStorage.getItem(JTYJY_RESUME);
+        } catch (_) { return false; }
+    },
     async resumeReopenedTask() {
         if (window.location.hostname !== JTYJY_HOST) return;
         const nonce = sessionStorage.getItem(JTYJY_RESUME);
@@ -782,7 +787,8 @@ const OnlyEtsMarkviewAdapter = Object.assign(Object.create(RuiyaAdapter), {
         if (performance.getEntriesByType('navigation')[0]?.type !== 'reload') return;
         const state = window.aiGradingState;
         const idle = () => !state.isRunning && !state.isPaused && !state.isRegrading && !state.activeRun
-            && !state.hasUnsavedChanges && !sessionStorage.getItem('ai-grading-regrade')
+            && !state.hasUnsavedChanges && !isGradingSettingsOpen() && !(state.batchProgress?.reached && !state.batchProgress.limitExempt)
+            && !sessionStorage.getItem('ai-grading-regrade')
             && !sessionStorage.getItem('ai-grading-auto-resume') && this === window.__AI_MARKER_ADAPTER__;
         for (let n = 0; n < 40 && idle() && !this._paper(); n++) {
             await new Promise(resolve => setTimeout(resolve, RUIYA_TIMING.IMAGE_POLL_MS));

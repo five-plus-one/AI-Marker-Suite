@@ -929,6 +929,9 @@ async function runInitBody() {
         // 先创建设置面板但不打开（避免空表单与 OOBE 竞争）
         createSettingsPanel({ deferOpen: true });
         setTimeout(() => showOnboardingDialog(true, 'first-launch'), 500);
+    } else if (adapter?.hasReopenedTask?.()) {
+        // 等待原站载入答卷期间，保留教师主动打开设置的操作。
+        createSettingsPanel({ deferOpen: true });
     } else {
         createSettingsPanel();
     }
