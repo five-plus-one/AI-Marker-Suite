@@ -504,8 +504,10 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
                         type = 'image/svg+xml';
                     } else if (url.pathname === '/exam/teacher/score_OK.jsp') {
                         const fields = new URLSearchParams(event.params.request.postData);
-                        const saved = event.params.request.method === 'POST' && fields.get('que_id') === '5' && fields.get('score') === '4';
-                        body = saved ? '<script>location.replace("test_paper.jsp?paper_id=7&next=1")</script>' : '校验失败';
+                        const count = { '4': 1, '2': 2 }[fields.get('score')];
+                        const saved = event.params.request.method === 'POST' && fields.get('que_id') === '5' && count;
+                        body = saved ? z20esuPaper.replaceAll('SERIAL', String(100 + count)).replace('COUNT', String(count)) : '校验失败';
+                        if (saved && count === 1) body += '<script>const panel = document.querySelector("#b"); panel.id = "loading"; setTimeout(() => panel.id = "b", 1900)</script>';
                     } else {
                         const next = url.searchParams.has('next');
                         body = z20esuPaper.replaceAll('SERIAL', next ? '101' : '100').replace('COUNT', next ? '1' : '0');

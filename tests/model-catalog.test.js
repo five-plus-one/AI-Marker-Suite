@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { env, load, vm } = require('./_audit-harness');
+const { env, load, vm, read, settle } = require('./_audit-harness');
 
 function model(id, multiplier = 1, enabled = true) {
     return { id, name: id, family: 'Fixture', summary: '合成模型示例', vision: true, enabled, multiplier, multiplierLabel: multiplier + 'x' };
@@ -68,14 +68,92 @@ test('非法模型目录、旧版本和离线请求维持现有模型与倍率',
     assert.equal(sb.applyOfficialModelCatalog(bad),false);
     assert.equal(sb.applyOfficialModelCatalog(catalog(2)),false);
     assert.equal(models()[1].multiplierLabel,'1.5x');
+    const delays = [];
+    const timer = sb.setTimeout;
+    sb.setTimeout = (fn, ms) => {
+        if (ms === 15000) return timer(fn);
+        delays.push(ms);
+        queueMicrotask(fn);
+    };
     let checks = 0;
     sb.SCRIPT_CONFIG.API_MODELS_URL = 'https://api.aimarking.five-plus-one.com/v1/api-models.json';
     sb.GM_xmlhttpRequest = request => { checks++; queueMicrotask(request.ontimeout); return { abort() {} }; };
     await sb.refreshOfficialModelCatalog();
     assert.equal(sb.refreshOfficialModelCatalog(),null);
-    assert.equal(checks,1);
+    assert.equal(checks,3);
+    assert.deepEqual(delays, [1000, 3000]);
     assert.equal(models().length,3);
     assert.equal(store.has('ai-marker-official-model-catalog-v1'),false);
+});
+
+test('模型目录慢请求中止后重试，同步请求合并，后台定期刷新并在恢复时补查', async () => {
+    const { sb, store } = setup();
+    let now = 0, aborts = 0;
+    const callbacks = {}, timers = new Map(), requests = [], intervals = [];
+    sb.Date = { now: () => now };
+    sb.addEventListener = sb.document.addEventListener = (type, fn) => { callbacks[type] = fn; };
+    sb.setTimeout = (fn, ms) => { timers.set(ms, fn); return ms; };
+    sb.clearTimeout = id => timers.delete(id);
+    sb.setInterval = (fn, ms) => intervals.push({ fn, ms });
+    sb.renderChangelog = () => {};
+    sb.SCRIPT_CONFIG.API_MODELS_URL = 'https://api.aimarking.five-plus-one.com/v1/api-models.json';
+    sb.GM_xmlhttpRequest = req => { requests.push(req); return { abort() { aborts++; } }; };
+    const reply = (req, value) => req.onload({ status: 200, responseText: JSON.stringify(value) });
+    sb.startConfigurationRefresh();
+    sb.startConfigurationRefresh();
+    assert.equal(intervals.length, 1);
+    assert.equal(intervals[0].ms, 1800000);
+    const pending = sb.refreshOfficialModelCatalog();
+    assert.equal(sb.refreshOfficialModelCatalog(), pending);
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0].timeout, 15000);
+    timers.get(15000)();
+    await settle();
+    assert.equal(aborts, 1);
+    timers.get(1000)();
+    await settle();
+    reply(requests[1], { revision: 6 });
+    await settle();
+    timers.get(3000)();
+    await settle();
+    reply(requests[2], catalog(6));
+    await pending;
+    reply(requests[0], catalog(7));
+    assert.equal(store.get('ai-marker-official-model-catalog-v1').revision, 6);
+    now += intervals[0].ms;
+    intervals[0].fn();
+    callbacks.online();
+    assert.equal(requests.length, 4);
+    reply(requests[3], catalog(6));
+    await settle();
+    now += 3600000;
+    callbacks.visibilitychange();
+    assert.equal(requests.length, 5);
+    reply(requests[4], catalog(8));
+    await settle();
+    assert.equal(sb.readOfficialModelCache().revision, 8);
+});
+
+test('更新日志加载失败时保留本地内容，并在重试成功后刷新', async () => {
+    const { sb, ids } = setup();
+    const source = read('src/core/ui-settings.js');
+    vm.runInContext(source.slice(source.indexOf('function renderChangelogContent'), source.indexOf('// ========== 侧边栏开关')), sb);
+    const container = { isConnected: true, querySelectorAll: () => [] };
+    ids.set('changelog-list', container);
+    sb.SCRIPT_CONFIG.MANIFEST_URL = 'https://example.org/manifest.json';
+    sb.SCRIPT_CONFIG.CHANGELOG = { '1': ['本地记录'] };
+    const requests = [];
+    const timer = sb.setTimeout;
+    sb.setTimeout = (fn, ms) => ms === 15000 ? timer(fn) : queueMicrotask(fn);
+    sb.GM_xmlhttpRequest = req => { requests.push(req); return {}; };
+    const pending = sb.renderChangelog();
+    assert.match(container.innerHTML, /本地记录/);
+    requests[0].ontimeout();
+    await settle();
+    assert.equal(requests[1].timeout, 15000);
+    requests[1].onload({ status: 200, responseText: JSON.stringify({ changelog: { '2': ['远端记录'] } }) });
+    await pending;
+    assert.match(container.innerHTML, /远端记录/);
 });
 
 test('内置工作流从云端获得默认、角色推荐和模型下架回退，自定义工作流保留原规则', () => {
