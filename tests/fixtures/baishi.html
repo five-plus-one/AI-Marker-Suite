@@ -18,6 +18,10 @@ window.GM_getValue = (key, fallback) => settings.get(key) ?? fallback;
 window.GM_setValue = (key, value) => settings.set(key, value);
 window.GM_registerMenuCommand = () => {};
 window.GM_xmlhttpRequest = options => {
+    if (options.method !== 'GET' || !new URL(options.url).pathname.startsWith('/__fixture/')) {
+        queueMicrotask(() => options.onerror?.());
+        return { abort() {} };
+    }
     const controller = new AbortController();
     fetch(options.url, { signal: controller.signal }).then(async response => {
         options.onload({ status: response.status, response: await response.arrayBuffer() });

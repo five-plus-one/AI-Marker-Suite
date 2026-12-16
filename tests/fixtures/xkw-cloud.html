@@ -39,6 +39,10 @@ window.GM_xmlhttpRequest = options => {
         }) }));
         return { abort() {} };
     }
+    if (options.method !== 'GET' || !new URL(options.url).pathname.startsWith('/__fixture/')) {
+        queueMicrotask(() => options.onerror?.());
+        return { abort() {} };
+    }
     const controller = new AbortController();
     fetch(options.url, { signal: controller.signal }).then(async response => {
         options.onload({ status: response.status, response: await response.arrayBuffer() });
