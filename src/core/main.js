@@ -921,6 +921,7 @@ async function runInitBody() {
 
     console.log('✅ [诊断] 检测到批改页面，开始初始化UI');
     createMainButton();
+    startConfigurationRefresh();
 
     // 首次启动或重置后显示新手引导
     const showOnboarding = GM_getValue('ai-grading-show-onboarding', true);
