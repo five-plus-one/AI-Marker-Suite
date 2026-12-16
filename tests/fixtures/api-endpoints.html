@@ -459,12 +459,18 @@ window.GM_xmlhttpRequest = request => {
                 '两条线路都不可用时停止发送并提示稍后重试');
         });
         resetOfficialRouteHealth();
+        reset({ status: 200, responseText: 'data: {"choices":[{"finish_reason":"content_filter"}]}\n\n' });
+        await callAI('评分练习', [], { ...grading, retryPolicy: { maxRetries: 0 } }).then(() => { throw Error('过滤后仍采用了评分'); }, error => {
+            const message = gradingFailureMessage(error);
+            check(tried(cloudMain) && message.includes('敏感词') && message.includes('可能包含涉政内容'),
+                '触发内容过滤时提示核对敏感词并停止本次评分');
+        });
         reset('stream');
         await callAI('评分练习', [], grading).then(() => { throw Error('未识别流中断'); }, () => {});
         check(tried(cloudMain), '已开始输出的评分请求不跨端点重放');
         reset('network');
         const customUrl = 'https://custom.example/v1/chat/completions';
-        await callAI('评分练习', [], { ...grading, officialApiLine: undefined, endpoint: customUrl })
+        await callAI('评分练习', [], { ...grading, officialApiLine: undefined, endpoint: customUrl, retryPolicy: { maxRetries: 0 } })
             .then(() => { throw Error('未识别自定义线路错误'); }, () => {});
         check(tried(customUrl), '第三方服务仍走自己的端点');
         const hongKong = 'https://api-hk.ai.five-plus-one.com/v1/chat/completions';

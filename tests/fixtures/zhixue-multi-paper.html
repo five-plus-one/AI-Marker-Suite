@@ -19,7 +19,8 @@ const storage = {
   'ai-grading-hide-question-onboarding': true,
   'ai-grading-presets': JSON.stringify({ active: 'Fixture', list: { Fixture: {
     question: '请选择档位', answer: '参考答案', rubric: '按档给分', scoring: { maxScore: 2, roundStep: 1 },
-    gradingMode: 'trial', workflowId: 'fixture', blankDetection: { enabled: false }, answerStatusCheck: false
+    gradingMode: 'trial', workflowId: 'fixture', blankDetection: { enabled: false }, answerStatusCheck: false,
+    retryPolicy: { maxRetries: 3, backoffBaseMs: 50, resumeSeconds: 1, resumeLimit: 1 }
   } }, bindings: {} }),
   'ai-grading-providers-v2': JSON.stringify({ providers: {
     '5plus1官方': { apiKey: 'fixture' },
@@ -189,7 +190,7 @@ showPapers(['A', 'B', 'C'].map(newPaper));
     assert(grid.children.length === 1 && grid.children[0].querySelector('img').src === sources.A, '保留迟到的未确认答卷');
     confirm().click();
     await until(() => writes.length === 3 && pane().querySelector('[data-status="review"] .asd-batch-detail'));
-    assert(answerDRequests === 4 && sessionStorage.getItem('ai-grading-auto-resume') === null, '换屏缺图在本页重试三次，用尽后可手动重试');
+    assert(answerDRequests === 8 && sessionStorage.getItem('ai-grading-auto-resume') === null, '换屏缺图每轮重试三次，自动继续一次后保留手动重试');
     pane().querySelector('[data-status="review"] .asd-batch-detail').click();
     answerDReadable = true;
     byId('asd-batch-retry').click();
