@@ -4,7 +4,7 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { spawn } = require('node:child_process');
 const { on } = require('node:events');
-const { isCancelledInterception } = require('./browser-interception.cjs');
+const { isCancelledInterception, isFixtureBackgroundRequest } = require('./browser-interception.cjs');
 const { verifySettingsViewport } = require('./verify-settings-viewport.cjs');
 const root = path.resolve(__dirname, '..');
 const candidates = [process.env.CHROME_BIN, process.platform === 'win32' ? 'C:/Program Files/Google/Chrome/Application/chrome.exe' : '/usr/bin/google-chrome', '/usr/bin/chromium'];
@@ -253,8 +253,8 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
             const requestNavigation = navigation;
             (async () => {
                 const url = new URL(event.params.request.url);
-                // Telemetry tests supply their own GM response. A final heartbeat from another fixture can race page teardown.
-                if (url.href === 'https://api.aimarking.five-plus-one.com/v1/telemetry/heartbeat') {
+                // Background checks can outlive their page. Dedicated update and telemetry tests supply GM responses.
+                if (isFixtureBackgroundRequest(url, event.params.request.method)) {
                     try {
                         await client.send('Fetch.failRequest', { requestId: event.params.requestId, errorReason: 'Aborted' });
                     } catch (error) {
@@ -504,8 +504,10 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
                         type = 'image/svg+xml';
                     } else if (url.pathname === '/exam/teacher/score_OK.jsp') {
                         const fields = new URLSearchParams(event.params.request.postData);
-                        const saved = event.params.request.method === 'POST' && fields.get('que_id') === '5' && fields.get('score') === '4';
-                        body = saved ? '<script>location.replace("test_paper.jsp?paper_id=7&next=1")</script>' : '校验失败';
+                        const count = { '4': 1, '2': 2 }[fields.get('score')];
+                        const saved = event.params.request.method === 'POST' && fields.get('que_id') === '5' && count;
+                        body = saved ? z20esuPaper.replaceAll('SERIAL', String(100 + count)).replace('COUNT', String(count)) : '校验失败';
+                        if (saved && count === 1) body += '<script>const panel = document.querySelector("#b"); panel.id = "loading"; setTimeout(() => panel.id = "b", 1900)</script>';
                     } else {
                         const next = url.searchParams.has('next');
                         body = z20esuPaper.replaceAll('SERIAL', next ? '101' : '100').replace('COUNT', next ? '1' : '0');

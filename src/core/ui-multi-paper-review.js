@@ -293,6 +293,8 @@ async function openMultiPaperReview(adapter) {
     try {
         startError = await adapter.prepareMultiPaper?.();
         if (!startError && config.officialApiLine) await refreshOfficialModelAccess();
+    } catch (error) {
+        startError = gradingFailureMessage(error, '暂时无法读取答卷和评分板');
     } finally {
         openingMultiPaperReview = false;
     }
@@ -326,6 +328,7 @@ async function openMultiPaperReview(adapter) {
     let minimized = false, correcting = false, disposed = false, submitting = false;
     let finished = false;
     let notice = startError || '';
+    let resumeTimer, resumeAttempts = 0;
     let countdownEnd = null, countdownSeconds = 0, nextBatchWait, restCount = 0, resting = false;
     const quota = () => {
         const progress = window.aiGradingState.batchProgress;
@@ -412,12 +415,14 @@ async function openMultiPaperReview(adapter) {
     const reviewRetryPolicy = nextMode => {
         const policy = getRetryPolicy(config);
         return { unattended: nextMode === 'unattended',
+            resumePolicy: { ...getAutoResumePolicy(config), retryPolicy: config.retryPolicy },
             retryLimit: nextMode === 'unattended' ? getUnattendedRetryLimit(config) : policy.maxRetries,
             retryDelay: Math.min(1000, policy.backoffBaseMs) };
     };
 
     function refreshSettings() {
         if (disposed || !configMatches()) return;
+        cancelBatchResume();
         catalogRevision = readOfficialModelCache().revision;
         const latestPreset = PresetManager.getCurrentConfig();
         const latestUnits = latestPreset.scoring?.units?.length ? latestPreset.scoring.units : configured.length === 1
@@ -529,6 +534,7 @@ async function openMultiPaperReview(adapter) {
 
     function dispose() {
         disposed = true;
+        cancelBatchResume();
         telemetry?.stop();
         clearInterval(poll);
         marker = focusMultiPaperCard(null, marker);
@@ -571,6 +577,36 @@ async function openMultiPaperReview(adapter) {
         return mode === 'unattended' ? 1 : 5;
     }
 
+    function cancelBatchResume() {
+        if (resumeTimer === undefined) return false;
+        clearTimeout(resumeTimer);
+        resumeTimer = undefined;
+        notice = '已暂停';
+        return true;
+    }
+
+    function pauseBlockedBatch(message, prepareRetries = 0) {
+        const policy = getAutoResumePolicy(config);
+        const canContinue = () => !disposed && !finished && !correcting && !settingsProblem && !isGradingSettingsOpen()
+            && configMatches() && pageUrl === window.location.href && quota() > 0 && !review.view().needsVerification
+            && !review.view().rows.some(row => row.status === 'stale');
+        notice = message;
+        if ((prepareRetries || (policy.enabled && resumeAttempts < policy.limit)) && canContinue() && resumeTimer === undefined) {
+            if (prepareRetries) notice += '，正在重试…';
+            else {
+                resumeAttempts++;
+                notice += `。${policy.seconds} 秒后自动继续（${resumeAttempts}/${policy.limit}）`;
+            }
+            resumeTimer = setTimeout(async () => {
+                if (!cancelBatchResume() || !canContinue() || !review.view().paused) return;
+                try { await resume(); }
+                catch (_) { notice = '暂时无法读取当前答卷'; }
+                if (canContinue() && review.view().paused) pauseBlockedBatch(notice, Math.max(0, prepareRetries - 1));
+            }, prepareRetries ? reviewRetryPolicy(mode).retryDelay : policy.seconds * 1000);
+        }
+        review.setPaused(true);
+    }
+
     async function submit() {
         const state = review.view();
         if (submitting || disposed || correcting || settingsProblem || isGradingSettingsOpen()) return;
@@ -582,8 +618,7 @@ async function openMultiPaperReview(adapter) {
             : 0;
         cancelCountdown();
         if (!plan) {
-            notice = read()?.startError || '请核对当前答卷和评分板后继续';
-            review.setPaused(true);
+            if (!state.paused) pauseBlockedBatch(read()?.startError || '请核对当前答卷和评分板后继续', reviewRetryPolicy(mode).retryLimit);
             return;
         }
         submitting = true;
@@ -597,9 +632,9 @@ async function openMultiPaperReview(adapter) {
                 if (adapter.id !== 'dongni') notice = '部分提交结果待确认。请先查看阅卷平台的提交记录。';
                 review.setPaused(true);
             } else if (status === 'blocked') {
-                notice ||= read()?.startError || '答卷或评分板已变化，请核对后继续';
-                review.setPaused(true);
+                if (!review.view().paused) pauseBlockedBatch(notice || read()?.startError || '答卷或评分板已变化，请核对后继续');
             } else {
+                resumeAttempts = 0;
                 notice = '';
                 activeKey = null;
                 if (mode === 'trial' && review.view().paused) review.setPaused(false);
@@ -614,7 +649,7 @@ async function openMultiPaperReview(adapter) {
     async function resume() {
         if (submitting || finished || quota() === 0) return;
         notice = await adapter.prepareMultiPaper?.() || read()?.startError || '';
-        if (disposed) return;
+        if (disposed || !configMatches() || correcting || isGradingSettingsOpen() || !review.view().paused) return;
         if (notice) {
             render(review.view());
             return;
@@ -762,11 +797,16 @@ async function openMultiPaperReview(adapter) {
         stateActions.className = 'asd-batch-receipt-actions';
         if (row) status.after(stateActions);
         else grid.querySelector('.asd-batch-summary').append(stateActions);
+        const continueOrCancel = () => {
+            if (cancelBatchResume()) { render(review.view()); return; }
+            resumeAttempts = 0;
+            void resume();
+        };
         const pause = add(actions, 'pause-cancel-btn', '暂停', () => {
-            if (review.view().paused) void resume();
+            if (review.view().paused) continueOrCancel();
             else { cancelCountdown(); review.setPaused(true); }
         });
-        const trialResume = multiPaperButton('asd-batch-resume', '继续', resume);
+        const trialResume = multiPaperButton('asd-batch-resume', '继续', continueOrCancel);
         const rowActions = document.createElement('div');
         rowActions.className = 'asd-batch-paper-actions';
         if (row && ['ready', 'review', 'failed'].includes(row.status)) {
@@ -853,8 +893,11 @@ async function openMultiPaperReview(adapter) {
                 stateActions.replaceChildren(...relevantActions);
             }
             pause.hidden = mode === 'trial';
+            const resumeLabel = resumeTimer === undefined ? '继续' : '取消自动继续';
+            trialResume.textContent = resumeLabel;
+            trialResume.setAttribute('aria-label', resumeLabel);
             if (!pause.hidden) {
-                pause.textContent = state.paused ? '继续' : '暂停';
+                pause.textContent = state.paused ? resumeLabel : '暂停';
                 pause.disabled ||= state.paused && !canResume;
                 pause.setAttribute('aria-label', pause.textContent);
                 if (pause.dataset.fpMenuLabel) pause.dataset.fpMenuLabel = pause.textContent;
@@ -1008,6 +1051,7 @@ async function openMultiPaperReview(adapter) {
         refreshSettings
     };
     review.addVisiblePapers(quota());
+    if (startError) pauseBlockedBatch(startError, reviewRetryPolicy(mode).retryLimit);
     if (!quota() && !review.view().needsVerification) notice = '已达到本次批改份数';
     render(review.view());
     poll = setInterval(update, 200);

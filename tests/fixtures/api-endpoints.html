@@ -420,11 +420,12 @@ window.GM_xmlhttpRequest = request => {
         handleProviderChange();
         check(get('official-endpoint-field').hidden && !custom.hidden && get('api-endpoint').value.includes('api.openai.com'), '自定义服务保持网关配置');
         check(get('manual-api-field').open && get('official-account-field').hidden, '自定义服务直接展示手填设置');
+        await officialModelRequest;
         const routingRequests = cloudRequests.filter(request => request.url === SCRIPT_CONFIG.API_ROUTING_URL);
         const modelRequests = cloudRequests.filter(request => request.url === SCRIPT_CONFIG.API_MODELS_URL);
-        check(routingRequests.length === 1 && modelRequests.length === 1 &&
+        check(routingRequests.length === 1 && modelRequests.length === 3 &&
             [...routingRequests, ...modelRequests].every(request => request.anonymous && !request.headers),
-            '线路和模型目录的读取独立于密钥与答卷');
+            '线路和模型目录的读取及两次重试均独立于密钥与答卷');
         const cloudMain = 'https://regional-fixture.ai.five-plus-one.com/v1/chat/completions';
         cloudPolicy = { revision: 2, official: { endpoint: cloudMain, backupEndpoint: shanghai } };
         officialApiRoutingChecked = 0;
@@ -459,12 +460,18 @@ window.GM_xmlhttpRequest = request => {
                 '两条线路都不可用时停止发送并提示稍后重试');
         });
         resetOfficialRouteHealth();
+        reset({ status: 200, responseText: 'data: {"choices":[{"finish_reason":"content_filter"}]}\n\n' });
+        await callAI('评分练习', [], { ...grading, retryPolicy: { maxRetries: 0 } }).then(() => { throw Error('过滤后仍采用了评分'); }, error => {
+            const message = gradingFailureMessage(error);
+            check(tried(cloudMain) && message.includes('敏感词') && message.includes('可能包含涉政内容'),
+                '触发内容过滤时提示核对敏感词并停止本次评分');
+        });
         reset('stream');
         await callAI('评分练习', [], grading).then(() => { throw Error('未识别流中断'); }, () => {});
         check(tried(cloudMain), '已开始输出的评分请求不跨端点重放');
         reset('network');
         const customUrl = 'https://custom.example/v1/chat/completions';
-        await callAI('评分练习', [], { ...grading, officialApiLine: undefined, endpoint: customUrl })
+        await callAI('评分练习', [], { ...grading, officialApiLine: undefined, endpoint: customUrl, retryPolicy: { maxRetries: 0 } })
             .then(() => { throw Error('未识别自定义线路错误'); }, () => {});
         check(tried(customUrl), '第三方服务仍走自己的端点');
         const hongKong = 'https://api-hk.ai.five-plus-one.com/v1/chat/completions';
