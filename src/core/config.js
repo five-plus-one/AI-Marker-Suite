@@ -3,7 +3,7 @@
 
 const SCRIPT_CONFIG = {
     /** 当前脚本版本号，修改此处即可同步更新所有引用 */
-    VERSION: '1.21.62.0',
+    VERSION: '1.21.63.0',
 
     /** 轻量级更新检查 UL（优先使用，~1KB）—— stable 渠道默认值 */
     MANIFEST_URL: 'https://auto-update.aimarking.five-plus-one.com/ota/manifest.json',
@@ -47,6 +47,9 @@ const SCRIPT_CONFIG = {
      * 运行时从远端 manifest.json 加载，此处作为构建时的数据源
      */
     CHANGELOG: {
+        '1.21.63': [
+            '【修复】金太阳阅卷保存成功后，下一份遇到验证失效也能自动重新进入并读取当前答卷。',
+        ],
         '1.21.62': [
             '【新功能】可直接分享当前方案，复制链接和分享码，或输入分享码导入并切换方案。',
             '【新功能】可拉取个人云端方案，确认后同步最新修改。分享链接和分享码会随云端方案更新。'
