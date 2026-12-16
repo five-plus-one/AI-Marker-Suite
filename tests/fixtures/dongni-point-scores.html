@@ -133,7 +133,8 @@ const config = {
     'ai-grading-presets': JSON.stringify({ active:'多给分点验收', bindings:{}, list:{ 多给分点验收:{
         answer, rubric:'每项按对应要点独立给分', gradingMode:'trial', workflowId:'points',
         scoring:{ units:labels.map(label => ({ label, maxScore:1, roundStep:0.5 })), maxScore:labels.length, roundStep:0.5 },
-        provider:'Fixture', model:'fixture', blankDetection:{enabled:false}, retryPolicy: { maxRetries: 0 }
+        provider:'Fixture', model:'fixture', blankDetection:{enabled:false},
+        retryPolicy: { maxRetries: 0, autoResume: !transportErrors }
     } } }),
     'ai-grading-workflows': JSON.stringify({ workflows:{ points:{ id:'points', model:{ provider:'Fixture', model:'fixture' }, dualEval:null } }, activeWorkflow:'points' }),
     'ai-grading-providers-v2': JSON.stringify({ providers:{ Fixture:{ endpoint:'https://ai.fixture.invalid/v1/chat/completions',
@@ -212,6 +213,7 @@ window.GM_xmlhttpRequest = request => {
                 await until(() => Array.from(document.querySelectorAll('.toast-notification.error'))
                     .some(element => element.textContent.includes(phrase + '（HTTP ' + code + '） · Fixture/fixture')), '评分故障详情未显示');
                 assert(!writes.length && !document.body.innerText.includes('fixture-private-key'), '请求故障不填分且隐藏上游调试内容');
+                assert(!window.aiGradingState.pendingResume, '停用异常自动继续时，重试由教师发起');
                 await capture('single-http-' + code);
                 document.querySelectorAll('.toast-notification').forEach(element => element.remove());
             }

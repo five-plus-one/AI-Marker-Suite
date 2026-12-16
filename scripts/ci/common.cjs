@@ -44,9 +44,31 @@ function run(command, args, options = {}) {
   const {env, ...rest} = options;
   return execFileSync(command, args, {stdio:'inherit', ...rest, env:projectEnv({...process.env,...env})});
 }
+function auditWithRetry(execute, wait = ms => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return execute();
+    } catch (error) {
+      const detail = String(error.stderr || '');
+      if (attempt >= 2 || !/\b(ENOTFOUND|EAI_AGAIN|ECONNRESET|ETIMEDOUT|ECONNREFUSED)\b/.test(detail)) throw error;
+      console.warn('npm audit network error, retrying (' + (attempt + 1) + '/2)');
+      wait(5000 * (attempt + 1));
+    }
+  }
+}
 function npm(args) {
-  if (process.platform === 'win32') return run('cmd.exe', ['/d','/s','/c', 'npm ' + args.join(' ')]);
-  return run('npm', args);
+  const execute = options => process.platform === 'win32'
+    ? run('cmd.exe', ['/d','/s','/c', 'npm ' + args.join(' ')], options)
+    : run('npm', args, options);
+  if (args[0] !== 'audit') return execute();
+  return auditWithRetry(() => {
+    try {
+      return execute({stdio:['ignore','inherit','pipe']});
+    } catch (error) {
+      if (error.stderr) process.stderr.write(error.stderr);
+      throw error;
+    }
+  });
 }
 function json(file) { return JSON.parse(fs.readFileSync(file, 'utf8')); }
 function writeJson(file, value) { fs.writeFileSync(file, JSON.stringify(value, null, 2) + '\n'); }
@@ -114,5 +136,5 @@ async function currentBranch(ctx, target, commit) {
 function cli(main) {
   main().catch(error => { console.error(error.message); process.exitCode = 1; });
 }
-module.exports = {fs,path,OUTPUT,invariant,context,sha,targetFor,trustedBranch,projectEnv,run,npm,json,writeJson,digest,
+module.exports = {fs,path,OUTPUT,invariant,context,sha,targetFor,trustedBranch,projectEnv,run,npm,auditWithRetry,json,writeJson,digest,
   packageDelivery,readDelivery,api,apiJson,currentBranch,cli};
