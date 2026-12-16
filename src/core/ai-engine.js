@@ -1134,6 +1134,32 @@ function officialRouteFailure() {
     return Object.assign(new Error('评分线路暂时不可用，请稍后重试'), { code: 'AI_ROUTE_UNAVAILABLE' });
 }
 
+function isAIContentFilter(payload) {
+    const error = payload?.error ?? payload;
+    if (/^content_filter$/i.test(payload?.choices?.[0]?.finish_reason || payload?.finish_reason)) return true;
+    if (/^content_filter$/i.test(error?.code) || /^content_filter$/i.test(error?.type)) return true;
+    const message = typeof error === 'string' ? error : error?.message;
+    return typeof message === 'string' && /\bcontent_filter\b/i.test(message);
+}
+
+// 只读取失败回调中的错误和结束原因，避免将未完成的评分正文送入预览。
+function hasContentFilterFailure(text) {
+    if (typeof text !== 'string' || !/\bcontent_filter\b/i.test(text)) return false;
+    try { return isAIContentFilter(JSON.parse(text)); }
+    catch (_) {
+        if (text.trim() === 'content_filter') return true;
+        return text.split('\n').some(line => {
+            if (!line.trimStart().startsWith('data:')) return false;
+            try { return isAIContentFilter(JSON.parse(line.trimStart().slice(5))); }
+            catch (_) { return false; }
+        });
+    }
+}
+
+function aiContentFilterError(status) {
+    return Object.assign(new Error(AI_CONTENT_FILTER_MESSAGE), { code: 'AI_CONTENT_FILTER', status });
+}
+
 function aiHttpErrorMessage(status, billingLimit, modelError) {
     if (billingLimit) return '当前批改账户额度不足';
     if (modelError === 'AI_MODEL_ACCESS') return '当前令牌无权使用此模型，请切换模型';
@@ -1245,6 +1271,7 @@ function callAIOnce(prompt, base64DataArray, config, onStreamUpdate, extraImages
         let usage = null;
         let reasoningChars = 0;
         let streamError = null;
+        let contentFiltered = false;
         let streamDone = false;
         let sawSSE = false;
         let receivedHeaders = false;
@@ -1275,6 +1302,8 @@ function callAIOnce(prompt, base64DataArray, config, onStreamUpdate, extraImages
                 if (!dataStr) continue;
                 try {
                     const parsed = JSON.parse(dataStr);
+                    contentFiltered ||= isAIContentFilter(parsed);
+                    if (contentFiltered) continue;
                     if (parsed.error) streamError = parsed.error.message || '流式响应错误';
                     const choice = parsed.choices?.[0];
                     if (choice?.finish_reason) finishReason = choice.finish_reason;
@@ -1287,6 +1316,12 @@ function callAIOnce(prompt, base64DataArray, config, onStreamUpdate, extraImages
                     }
                 } catch (e) {}
             }
+        }
+
+        // 部分脚本管理器在收到过滤事件后以连接中断或超时结束请求。
+        function rejectTransportFailure(error, res) {
+            const filtered = contentFiltered || hasContentFilterFailure(res?.responseText || buffer);
+            reject(filtered ? aiContentFilterError(res?.status) : error);
         }
 
         const activeRun = typeof window === 'undefined' ? undefined : window.aiGradingState?.activeRun;
@@ -1347,6 +1382,7 @@ function callAIOnce(prompt, base64DataArray, config, onStreamUpdate, extraImages
                 if (diagnosticRequest) diagnosticResponseText = responseText;
                 console.log(`✅ [诊断] onload 触发 — HTTP状态: ${res.status}, onprogress累计触发次数: ${progressCallCount}, 响应长度: ${responseText.length} 字节`);
                 if (res.status < 200 || res.status >= 300) {
+                    if (contentFiltered || hasContentFilterFailure(responseText)) return reject(aiContentFilterError(res.status));
                     let errorMsg = responseText || res.statusText;
                     let errorCode;
                     let authOutage = false;
@@ -1378,6 +1414,7 @@ function callAIOnce(prompt, base64DataArray, config, onStreamUpdate, extraImages
                     console.log('📝 [诊断] SSE解析无结果，尝试解析为普通JSON响应...');
                     try {
                         const jsonObj = JSON.parse(responseText);
+                        contentFiltered ||= isAIContentFilter(jsonObj);
                         if (jsonObj.error) streamError = jsonObj.error.message || '响应错误';
                         if (jsonObj.usage) usage = jsonObj.usage;
                         if (jsonObj.choices && jsonObj.choices[0]) {
@@ -1394,6 +1431,7 @@ function callAIOnce(prompt, base64DataArray, config, onStreamUpdate, extraImages
                     } catch (e) {}
                 }
 
+                if (contentFiltered) return reject(aiContentFilterError(res.status));
                 if (progressCallCount === 0 && typeof fullText === 'string' && fullText && onStreamUpdate) {
                     onStreamUpdate(fullText);
                 }
@@ -1424,22 +1462,22 @@ function callAIOnce(prompt, base64DataArray, config, onStreamUpdate, extraImages
                 if (diagnostic) reportTransport('network-error', res);
                 const error = Object.assign(new Error('网络连接中断，请检查网络后重试'), { code: 'AI_NETWORK' });
                 error.routeUnavailable = !hasResponse(res);
-                reject(error);
+                rejectTransportFailure(error, res);
             },
-            onabort() {
+            onabort(res) {
                 if (settled) return;
                 settled = true;
                 diagnosticOutcome = 'cancelled';
                 if (diagnostic) reportTransport('aborted');
-                reject(signal?.aborted ? new Error('用户主动暂停')
-                    : Object.assign(new Error('网络连接中断，请检查网络后重试'), { code: 'AI_NETWORK' }));
+                if (signal?.aborted) return reject(new Error('用户主动暂停'));
+                rejectTransportFailure(Object.assign(new Error('网络连接中断，请检查网络后重试'), { code: 'AI_NETWORK' }), res);
             },
             ontimeout: function(res) {
                 if (settled) return;
                 settled = true;
                 diagnosticOutcome = 'timeout';
                 if (diagnostic) reportTransport('timeout', res);
-                reject(Object.assign(new Error('请求超时'), { code: 'AI_TIMEOUT', responseStarted: hasResponse(res) }));
+                rejectTransportFailure(Object.assign(new Error('请求超时'), { code: 'AI_TIMEOUT', responseStarted: hasResponse(res) }), res);
             }
         });
 
@@ -1449,7 +1487,7 @@ function callAIOnce(prompt, base64DataArray, config, onStreamUpdate, extraImages
             settled = true;
             diagnosticOutcome = 'timeout';
             if (diagnostic) reportTransport('timeout');
-            reject(Object.assign(new Error('请求超时'), { code: 'AI_TIMEOUT', responseStarted: hasResponse() }));
+            rejectTransportFailure(Object.assign(new Error('请求超时'), { code: 'AI_TIMEOUT', responseStarted: hasResponse() }));
             request.abort();
         }, 120000);
 
@@ -1559,6 +1597,7 @@ async function callAI(prompt, base64DataArray, config, onStreamUpdate, extraImag
             return result;
         } catch (error) {
             withGradingModel(error, config);
+            if (error.code === 'AI_CONTENT_FILTER') throw error;
             if (config.signal?.aborted || (line && (error.responseStarted || error.code === 'AI_RESPONSE_INCOMPLETE'))) throw error;
             const authOutage = line && error.code === 'AI_ROUTE_UNAVAILABLE';
             if (authOutage) {

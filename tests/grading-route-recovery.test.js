@@ -53,6 +53,31 @@ function setup(...responses) {
     };
 }
 
+test('流式过滤后连接中断仍提示检查敏感词，保留当前线路', async () => {
+    const a = setup(req => {
+        req.onprogress({ responseText: stream + 'data: {"choices":[{"finish_reason":"content_filter"}]}\n\n' });
+        network(req);
+    }, ok);
+    await assert.rejects(a.call(), { code: 'AI_CONTENT_FILTER' });
+    assert.equal(await a.call(), '收到');
+    assert.deepEqual(a.urls, [primary, primary]);
+});
+
+test('请求异常结束时识别回调中的过滤原因，普通断网仍提示检查网络', async () => {
+    for (const failure of [
+        req => req.onerror({ responseText: '{"error":{"code":"content_filter"}}' }),
+        req => req.ontimeout({ responseText: stream + 'data: {"error":{"type":"content_filter"}}' }),
+        req => req.onabort({ responseText: 'content_filter' }),
+    ]) {
+        const a = setup(failure);
+        await assert.rejects(a.call(), { code: 'AI_CONTENT_FILTER' });
+        assert.deepEqual(a.urls, [primary]);
+        assert.deepEqual(a.updates, []);
+    }
+    const a = setup(network);
+    await assert.rejects(a.call({ retryPolicy: { maxRetries: 0 } }), { code: 'AI_NETWORK' });
+});
+
 test('主线路中断，备用鉴权失败后回到主线路，连续批改避开故障线路', async () => {
     const a = setup(network, outage(), ok, ok);
     assert.equal(await a.call(), '收到');

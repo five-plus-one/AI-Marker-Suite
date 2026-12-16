@@ -320,6 +320,7 @@ async function checkOriginalForBlank(confirmStatus, signal) {
     try {
         return (await confirmStatus()) === 'blank' && !signal.aborted;
     } catch (error) {
+        if (error?.code === 'AI_CONTENT_FILTER') throw error;
         if (!signal.aborted) console.warn('[答卷复查] 无法确认作答状态:', error);
         return false;
     }
@@ -414,12 +415,15 @@ function withGradingModel(error, config) {
     return error;
 }
 
+const AI_CONTENT_FILTER_MESSAGE = '已触发内容过滤，可能包含涉政内容。请检查题目、答案和评分标准中的敏感词';
+
 function gradingFailureMessage(error, fallback = '评分失败，请重试或手动给分') {
     if (error?.code === 'DUAL_MODEL_FAILURE') return error.errors.map(item => gradingFailureMessage(item,
         item.code === 'GRADING_EVIDENCE_REVIEW' ? item.message : undefined)).join('；');
     let reason;
     const status = error?.status;
     switch (error?.code) {
+        case 'AI_CONTENT_FILTER': return error.modelRole ? error.modelRole + '：' + AI_CONTENT_FILTER_MESSAGE : AI_CONTENT_FILTER_MESSAGE;
         case 'AI_MODEL_ACCESS': reason = '当前令牌无权使用此模型，请切换模型'; break;
         case 'BILLING_LIMIT': reason = '账户余额不足，请充值后重试'; break;
         case 'AI_TIMEOUT': reason = '请求超时，请稍后重试'; break;
