@@ -7,6 +7,7 @@ const coreSmoke = ['embedded-ui', 'workflow', 'bundle', 'startup', 'startup-regi
 const sharedSmoke = ['diagnostic-export', 'api-endpoints', 'renderer', 'output-mode',
   'review-evidence', 'xinkao-cloud', 'ameqp-fast', 'mxlm', 'zhixue-homework', 'dongni-nice-scoreboard'];
 const relatedPlatforms = {
+  ruiya: ['yuejuantong', 'bfzks', 'mxlm', 'jtyjy'],
   huixue: ['huizhou'],
   'jiukexing-homework': ['jiukexing'],
   'qitian-new': ['qitian'],
