@@ -1073,12 +1073,15 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
                 if (submitAttempts++) await fillGradingScoreValues(runContext, score, rawSubScores, '提交前重新填分');
                 runContext.paperWaitKeys = adapter.getPaperWaitKeys?.(runContext.imageUrls);
                 let definitelyUnsent = false;
+                runContext.submitMayHaveBeenSent = true;
                 let accepted;
                 const attemptStarted = Date.now();
                 try {
                     accepted = await adapter.submitGrade({
                         confirmedByUser,
                         canReopenTask: () => !runContext.manual && mode !== 'trial' && isGradingContextCurrent(runContext)
+                            && getAutoResumePolicy(runContext.configuration).enabled
+                            && (typeof isGradingSettingsOpen !== 'function' || !isGradingSettingsOpen())
                             && !window.aiGradingState.hasUnsavedChanges && PresetManager.data.active === runContext.presetName
                             && (mode !== 'unattended' || getUnattendedRetryLimit(runContext.configuration) > 0),
                         signal: runContext.controller.signal,
@@ -1090,7 +1093,7 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
                             try { requireGradingContextTarget(runContext, false, false); return true; } catch (_) { return false; }
                         },
                         verify: () => verifyGradingContext(runContext),
-                        onNotDispatched: () => { definitelyUnsent = true; },
+                        onNotDispatched: () => { definitelyUnsent = true; runContext.submitMayHaveBeenSent = false; },
                         onObservation: (stage, details) => diagnostic?.grading('platform-submit-observation', runContext, {
                             stage, elapsedMs: Date.now() - attemptStarted, ...details,
                         }),
@@ -1111,6 +1114,8 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
         }
         diagnostic?.grading('platform-submit-returned', runContext, { adapterAccepted: !!submitted });
         if (submitted) {
+            runContext.submissionConfirmed = true;
+            runContext.resumeAttempts = 0;
             if (typeof GradingTelemetry !== 'undefined' && !runContext.manual) GradingTelemetry.single()?.add({ submitted: 1 });
             rememberPendingGradingPaper(runContext, true);
             // 更新批阅份数进度（在历史记录之前，避免存储异常导致计数丢失）
@@ -1166,17 +1171,10 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
             window.aiGradingState.cycleStartTime = null;
             if (!historySaved) {
                 diagnostic?.grading('grading-paused', runContext, { reason: 'history-save-failed' }, { persist: true });
-                window.aiGradingState.isRunning = false;
-                window.aiGradingState.isPaused = true;
                 sessionStorage.removeItem('ai-grading-auto-resume');
                 sessionStorage.removeItem('ai-grading-retry-count');
-                const btn = document.querySelector('.ai-grade-btn');
-                if (btn) {
-                    btn.textContent = '继续批改';
-                    btn.classList.remove('running', 'unattended', 'trial');
-                    btn.classList.add('paused');
-                }
-                showToast('本卷分数已提交，评阅历史或答题卡未保存完整。已暂停批改，请先导出历史并检查存储空间。');
+                rememberPendingGradingPaper(runContext, true, true);
+                pauseAfterGradingFailure(runContext, '本卷分数已提交，评阅历史或答题卡未保存完整，请检查存储空间', null, true);
                 return;
             }
 
@@ -1227,17 +1225,11 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
                             reason: quotaPrompt ? waitResult : problem ? 'next-paper-load-failed' : 'next-paper-timeout',
                         }, { persist: true });
                         if (!quotaPrompt && !problem) console.warn('⚠️ 加载下一份试卷超时，暂停批改');
-                        window.aiGradingState.isRunning = false;
-                        window.aiGradingState.isPaused = true;
-                        const btn = document.querySelector('.ai-grade-btn');
-                        if (btn) {
-                            btn.textContent = '继续批改';
-                            btn.classList.remove('running', 'unattended', 'trial');
-                            btn.classList.add('paused');
-                        }
-                        showToast(quotaPrompt
-                            ? '本题分配量已完成，批改已暂停。请先处理智学网弹窗，再继续批改。'
-                            : problem || '⚠️ 下一份试卷加载超时，已暂停。点击"继续批改"可重试');
+                        rememberPendingGradingPaper(runContext, true, true);
+                        pauseAfterGradingFailure(runContext, quotaPrompt
+                            ? '本题分配量已完成，请先处理智学网弹窗，再继续批改'
+                            : problem || '下一份答卷加载超时，批改已暂停',
+                            quotaPrompt ? gradingContextError('分配量已完成') : null, true);
                     }
                 } else {
                     setTimeout(() => { if (isGradingContextCurrent(runContext)) startAutoGrading(); }, 500);
@@ -1275,21 +1267,21 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
                 return;
             }
             if (!isGradingContextCurrent(runContext)) return;
-            rememberPendingGradingPaper(runContext);
             diagnostic?.grading('grading-paused', runContext, { reason: 'platform-submit-rejected' }, { persist: true });
             console.warn('平台提交操作未完成，暂停等待核对');
-            // 不停止，改为暂停让用户手动提交后继续
-            window.aiGradingState.isRunning = false;
-            window.aiGradingState.isPaused = true;
-            const btn = document.querySelector('.ai-grade-btn');
-            if (btn) {
-                btn.textContent = '继续批改';
-                btn.classList.remove('running', 'unattended', 'trial');
-                btn.classList.add('paused');
-            }
-            showToast(adapter?.lastSubmitError || submitError?.message || '平台未确认提交，请核对阅卷记录后继续');
+            pauseSubmission(adapter?.lastSubmitError || submitError?.message || '平台未确认提交，请核对阅卷记录', submitError);
         }
     };
+
+    function pauseSubmission(message, error) {
+        const sent = runContext.submitMayHaveBeenSent;
+        if (sent) rememberPendingGradingPaper(runContext, runContext.submissionConfirmed, true);
+        if (extraInfo?.fillFailed || (sent && !runContext.submissionConfirmed &&
+            (runContext.adapter?.requiresSubmissionReceipt || runContext.adapter?.recoverSubmission))) {
+            error = gradingContextError(message);
+        }
+        pauseAfterGradingFailure(runContext, message, error, sent);
+    }
 
     // 重入闩（strict-a C.2，🔴 数据安全）：「确认提交」按钮双击、点击×倒计时到期、
     // auto-confirm（countdownSeconds<=0）三入口并发时会双跑 HistoryManager.add + 双
@@ -1307,8 +1299,7 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
         } catch (error) {
             if (isGradingContextCurrent(runContext)) {
                 diagnostic?.grading('grading-paused', runContext, { reason: 'platform-submit-error' }, { error, persist: true });
-                stopAutoGrading();
-                showToast(error.message);
+                pauseSubmission(error.message, error);
             }
         } finally {
             confirmSubmitting = false;
