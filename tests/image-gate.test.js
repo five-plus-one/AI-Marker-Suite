@@ -411,7 +411,7 @@ test('行为：下载后全为废图 → 主流程显式失败，AI 与填分都
     const calls = await runMainFlowWithImages([png(942, 4)]);
     assert.strictEqual(calls.ai, 0, '废图卷绝不能进 AI');
     assert.strictEqual(calls.fill, 0);
-    assert.ok(calls.alerts.some(a => a.includes('均不可用') || a.includes('尺寸异常')), '必须显式失败告警，实际: ' + calls.alerts.join(' | '));
+    assert.ok(calls.toasts.some(a => a.includes('均不可用')), '自动恢复前应提示所有答题卡图片均不可用');
     assert.ok(calls.warns.some(w => w.includes('废图剔除')));
 });
 

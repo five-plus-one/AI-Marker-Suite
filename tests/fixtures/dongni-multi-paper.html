@@ -75,8 +75,8 @@ const storage = {
             scoring: { maxScore: 0, roundStep: 1 }, workflowId: 'fixture', gradingMode,
             humanPacing: keyboard ? { enabled: true, normalDelay: { min: 1, max: 1 } } : undefined,
             retryPolicy: retry ? { unattendedRetries: 1, retryOnTimeout: true, backoffBaseMs: 30 } :
-                recovery ? { maxRetries: 2, unattendedRetries: 2, backoffBaseMs: 650 } :
-                    transportErrors || imageErrors ? {maxRetries:0} : undefined,
+                recovery ? { maxRetries: 2, unattendedRetries: 2, backoffBaseMs: 650, autoResume: !exhaustRecovery } :
+                    transportErrors || imageErrors ? { maxRetries: 0, autoResume: false } : undefined,
             blankDetection: { enabled: false }, answerStatusCheck: recovery, answerReview: { enabled: reviewExpected, maxPending: 5 }
         } }, bindings: {}
     }),

@@ -58,8 +58,8 @@ test('流式过滤后连接中断仍提示检查敏感词，保留当前线路',
         req.onprogress({ responseText: stream + 'data: {"choices":[{"finish_reason":"content_filter"}]}\n\n' });
         network(req);
     }, ok);
-    await assert.rejects(a.call(), { code: 'AI_CONTENT_FILTER' });
     assert.equal(await a.call(), '收到');
+    assert.deepEqual(a.delays, [5000]);
     assert.deepEqual(a.urls, [primary, primary]);
 });
 
@@ -70,7 +70,7 @@ test('请求异常结束时识别回调中的过滤原因，普通断网仍提�
         req => req.onabort({ responseText: 'content_filter' }),
     ]) {
         const a = setup(failure);
-        await assert.rejects(a.call(), { code: 'AI_CONTENT_FILTER' });
+        await assert.rejects(a.call({ retryPolicy: { maxRetries: 0 } }), { code: 'AI_CONTENT_FILTER' });
         assert.deepEqual(a.urls, [primary]);
         assert.deepEqual(a.updates, []);
     }

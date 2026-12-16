@@ -1536,7 +1536,8 @@ function recordOutputLimitOutcome(config) {
 function classifyTransientError(error, policy) {
     const msg = (error && error.message) || '';
     if (msg.indexOf('用户主动暂停') !== -1) return null;              // 用户操作，不重试
-    if (error?.code === 'AI_NETWORK') return null;
+    if (error?.code === 'AI_CONTENT_FILTER') return '触发内容过滤';
+    if (error?.code === 'AI_NETWORK') return error.routeUnavailable ? '网络连接中断' : null;
     if (msg.indexOf('请求超时') !== -1) {
         // 超时时服务端可能仍在生成，重试会重复计费 —— 由 retryOnTimeout 控制
         return policy.retryOnTimeout ? '请求超时' : null;
@@ -1545,6 +1546,7 @@ function classifyTransientError(error, policy) {
         return policy.retryOnEmpty ? '模型返回空内容' : null;
     }
     if (msg.indexOf('未完整结束') !== -1) return '响应未完整结束';
+    if (error?.code === 'AI_RESPONSE_INVALID') return '暂未获得有效评分';
     return null;
 }
 
@@ -1597,7 +1599,6 @@ async function callAI(prompt, base64DataArray, config, onStreamUpdate, extraImag
             return result;
         } catch (error) {
             withGradingModel(error, config);
-            if (error.code === 'AI_CONTENT_FILTER') throw error;
             if (config.signal?.aborted || (line && (error.responseStarted || error.code === 'AI_RESPONSE_INCOMPLETE'))) throw error;
             const authOutage = line && error.code === 'AI_ROUTE_UNAVAILABLE';
             if (authOutage) {
@@ -1606,6 +1607,7 @@ async function callAI(prompt, base64DataArray, config, onStreamUpdate, extraImag
                 markOfficialRouteUnavailable(cooldowns, line);
             }
             const failure = routeFailure && error.routeUnavailable && !error.status ? routeFailure : error;
+            if (failure !== error) throw failure;
             const canRetry = unattendedBudget ? unattendedBudget.remaining > 0
                 : attempt < retryPolicy.maxRetries && (!budget || budget.remaining > 0);
             if (!canRetry) throw failure;
@@ -1640,7 +1642,7 @@ async function callAI(prompt, base64DataArray, config, onStreamUpdate, extraImag
                 continue;
             }
             // 5xx/429 可重试：最多2次，递增延迟（504等瞬态错误常需更长恢复窗口）
-            const isServerError = error.code !== 'BILLING_LIMIT' &&
+            const isServerError = error.code !== 'BILLING_LIMIT' && error.code !== 'AI_CONTENT_FILTER' &&
                 (error.status === 429 || (error.status >= 500 && error.status < 600));
             const reason = classifyTransientError(error, retryPolicy);
             if (unattendedBudget) {

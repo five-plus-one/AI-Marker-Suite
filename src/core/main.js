@@ -291,7 +291,7 @@ function calculateGradingResult(result, scoringConfig, maxScore) {
     };
 }
 
-async function startAutoGrading() {
+async function startAutoGrading(resumeAttempts = 0) {
     if (!window.aiGradingState.isRunning || window.aiGradingState.isPaused) return;
     const activeAdapter = window.__AI_MARKER_ADAPTER__;
     const startError = activeAdapter?.getGradingStartError?.();
@@ -307,6 +307,7 @@ async function startAutoGrading() {
     }
     if (stopIfGradingTaskChanged()) return;
     const runContext = createGradingContext();
+    runContext.resumeAttempts = resumeAttempts;
     const diagnostic = typeof DiagnosticLog === 'undefined' ? undefined : DiagnosticLog;
     const batch = window.aiGradingState.batchProgress;
     diagnostic?.grading('grading-started', runContext, {
@@ -332,7 +333,10 @@ async function startAutoGrading() {
             return;
         }
         requireCurrentGradingContext(runContext);
+        runContext.waitingForNext = !!window.aiGradingState.pendingGradingPaper;
         await verifyNextGradingPaper(runContext);
+        if (runContext.waitingForNext) runContext.resumeAttempts = 0;
+        runContext.waitingForNext = false;
 
         // 使用新的配置获取方式（优先工作流，回退直接配置）
         const originalConfig = PresetManager.getActiveCallConfig();
@@ -455,14 +459,8 @@ async function startAutoGrading() {
 
                 if (!imageUrls?.length) {
                     diagnostic?.grading('answer-image-search-finished', runContext, { imageCount: 0 });
-                    if (!isUnattendedRun(runContext)) {
-                        if (await confirmLeftMarkingPage(adapter)) {
-                            if (isGradingContextCurrent(runContext)) handleLeaveMarkingPage();
-                        } else {
-                            requireCurrentGradingContext(runContext);
-                            safeAlert('未找到答题卡图片');
-                            window.aiGradingState.isRunning = false;
-                        }
+                    if (await confirmLeftMarkingPage(adapter)) {
+                        if (isGradingContextCurrent(runContext)) handleLeaveMarkingPage();
                         return false;
                     }
                     throw gradingStepRetry('暂时未找到当前答卷的图片，请核对阅卷页面');
@@ -505,12 +503,7 @@ async function startAutoGrading() {
                 }
                 base64DataArray = imgGate.kept;
                 if (base64DataArray.length === 0) {
-                    if (!isUnattendedRun(runContext)) {
-                        safeAlert('答题卡图片均不可用，请核对原图后继续');
-                        window.aiGradingState.isRunning = false;
-                        return false;
-                    }
-                    throw gradingStepRetry('答题卡图片暂时不可用，请核对原图后继续');
+                    throw gradingStepRetry('答题卡图片均不可用，请核对原图后继续');
                 }
                 window.aiGradingState.currentBase64DataArray = base64DataArray;
                 console.log(`✅ [诊断] 图片下载完成，各图片Base64大小: ${base64DataArray.map(b => Math.round(b.length / 1024) + 'KB').join(', ')}`);
@@ -633,7 +626,7 @@ async function startAutoGrading() {
         const result = await requestGradingWithRecognitionRetry(runContext, async unattendedRetryBudget => {
             const evaluate = gradingConfig.workflowSnapshot?.dualEval?.enabled ? callDualEvaluation : callAIGrading;
             return evaluate(base64DataArray, { ...gradingConfig, unattendedRetryBudget }, updateGradingStream);
-        }, () => confirmStudentAnswerStatus(base64DataArray, gradingConfig));
+        }, unattendedRetryBudget => confirmStudentAnswerStatus(base64DataArray, { ...gradingConfig, unattendedRetryBudget }));
 
         requireCurrentGradingContext(runContext);
         hideStreamPanel();
@@ -725,15 +718,8 @@ async function startAutoGrading() {
             session?.status('paused');
         }
         console.error('❌ 批改失败，已暂停:', error);
-        window.aiGradingState.isRunning = false;
-        window.aiGradingState.isPaused = true;
-        const btn = document.querySelector('.ai-grade-btn');
-        if (btn) {
-            btn.textContent = '继续批改';
-            btn.classList.remove('running', 'unattended', 'trial');
-            btn.classList.add('paused');
-        }
-        showToast(`批改已暂停：${gradingFailureMessage(error, error.modelTarget ? undefined : error.message)}。检查后可继续批改`, 'error');
+        pauseAfterGradingFailure(runContext,
+            `批改已暂停：${gradingFailureMessage(error, error.modelTarget ? undefined : error.message)}`, error, runContext.waitingForNext);
     }
 }
 
@@ -896,6 +882,7 @@ function recoverMarkingUIIfReady() {
 async function runInitBody() {
     if (window !== window.top) return; // 跳过 iframe
     if (typeof MARKER_TOOLS_ORIGIN !== 'undefined' && window.location.origin === MARKER_TOOLS_ORIGIN) {
+        if (typeof installMarkerPresetTransfer === 'function') installMarkerPresetTransfer();
         await finishMarkerAccount();
         return;
     }
