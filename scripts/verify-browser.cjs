@@ -166,6 +166,7 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
             'qiguang-late-deployment', 'qiguang-module-negative', 'qiguang-form-negative', 'ameqp-fast', 'ameqp-slow',
             'ameqp-multi', 'ameqp-fill-palette', 'ameqp-fill-keyboard', 'ameqp-fill-single', 'ameqp-unknown', 'ameqp-prefixed', 'ameqp-query', 'ameqp-unknown-multi', 'ameqp-mixed', 'qiguang-zhenxue-deployment',
             'qiguang-zhenxue-late', 'qiguang-zhenxue-module-negative',
+            'dongtai-scoreboard', 'dongtai-single-flow', 'dongtai-spa', 'dongtai-late', 'dongtai-foreign-route',
             'jzsmartedu-ready', 'jzsmartedu-scoreboard', 'jzsmartedu-late', 'jzsmartedu-spa', 'jzsmartedu-foreign-route',
             'dongni-scoreboard', 'dongni-keyboard', 'dongni-spa', 'dongni-foreign-route',
             'dongni-nice-scoreboard', 'dongni-nice-keyboard', 'dongni-nice-adjust', 'dongni-nice-single-flow',
@@ -475,7 +476,7 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
                         body = body.replace('<script src="/__fixture/ai_marker.user.js"></script>', '');
                     }
                     type = 'text/html; charset=utf-8'; status = 200;
-                } else if ((url.hostname === 'jzjx.jzsmartedu.cn' && url.pathname === '/dnpc/')
+                } else if ((['jzjx.jzsmartedu.cn', 'smartedu.mydongtai.cn'].includes(url.hostname) && url.pathname === '/dnpc/')
                     || (url.hostname === 'www.dongni100.com' && ['/home', '/v2/read-paper', '/v2/read-paper/question-block'].includes(url.pathname))) {
                     body = jzsmarteduHtml; type = 'text/html; charset=utf-8'; status = 200;
                 } else if (url.pathname === '/OraOnlineCheck/OraCheck/Review') {
@@ -553,7 +554,8 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
             const ameqp = fixture.startsWith('ameqp-');
             const fuulea = fixture.startsWith('fuulea-');
             const congyi = fixture.startsWith('congyi-');
-            const jzsmartedu = fixture.startsWith('jzsmartedu-');
+            const dongtai = fixture.startsWith('dongtai-');
+            const jzsmartedu = dongtai || fixture.startsWith('jzsmartedu-');
             const dongni = fixture.startsWith('dongni-');
             const dameijia = fixture === 'dameijia';
             const kaow = fixture === 'kaow';
@@ -621,9 +623,10 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
                     + '&multi=' + (fixture === 'bolexue-multi' ? '1' : '0') + '&trial=' + (fixture === 'bolexue-trial' ? '1' : '0')
                     + '&review=' + (fixture === 'bolexue-review' ? '1' : '0');
                 if (jzsmartedu) {
-                    const jzMode = fixture.slice(11);
+                    const jzMode = fixture.slice(fixture.indexOf('-') + 1);
                     const route = jzMode === 'spa' ? '/home' : jzMode === 'foreign-route' ? '/v2/read-paper/question-block' : '/v2/read-paper';
-                    url = 'https://jzjx.jzsmartedu.cn/dnpc/?run=' + runId + '&mode=' + jzMode
+                    const host = dongtai ? 'smartedu.mydongtai.cn' : 'jzjx.jzsmartedu.cn';
+                    url = 'https://' + host + '/dnpc/?run=' + runId + '&mode=' + jzMode
                         + '#' + route + '?examPaperId=exam&readBlockId=block&readPaperType=1';
                 }
                 if (dongni) {
