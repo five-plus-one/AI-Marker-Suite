@@ -971,6 +971,7 @@ async function runInitBody() {
         showToast(`配置已从备份恢复（备份于 v${restoredFrom}）`);
     }
 
+    adapter?.resumeReopenedTask?.().catch(() => showToast('请核对题目和评分方案后继续批改'));
     resumeGradingAfterReload();
 
     // 检查是否有回评任务（strict-a C.1）：读取即消费 + 页内门闩——
