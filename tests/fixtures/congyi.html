@@ -95,6 +95,7 @@ if (kind === 'multi') {
     setImage(svg.querySelector('image'), source('c'));
 }
 const submissions = [];
+let nextImageState = 'waiting';
 let writes = 0;
 board.addEventListener('input', event => {
     if (!fields().includes(event.target)) return;
@@ -117,6 +118,8 @@ submit.addEventListener('click', () => {
         fields().forEach(field => { field.value = ''; });
         counter.textContent = '进度: 2/1/2';
         paper.textContent = '试卷ID: 10102';
+        image.addEventListener('load', () => { nextImageState = 'loaded'; }, { once: true });
+        image.addEventListener('error', () => { nextImageState = 'failed'; }, { once: true });
         setImage(image, source('b'));
         svgRoot.querySelectorAll('svg')[1]?.remove();
     }, 120);
@@ -211,6 +214,8 @@ const until = async (predicate, message) => {
             '关闭原站自动提交，按给分项原生提交一次');
         assert(await adapter.waitForNextPaper(urls[0], { paperId }) && adapter.getPaperIdentity() !== paperId
             && adapter.getGradingTaskIdentifier() === task, '新卷号、进度和原图共同确认换卷');
+        await until(() => nextImageState !== 'waiting', '下一份答卷图片加载超时');
+        assert(nextImageState === 'loaded' && image.getAttribute('src') === source('b'), '下一份答卷原图加载完成');
         assert(!await adapter.submitGrade(guard) && submissions.length === 1, '下一份答卷只接收本卷分数');
         if (multi) {
             assert(adapter.fillScores(scores) && await adapter.submitGrade(guard) && adapter.isGradingTaskComplete()
