@@ -46,6 +46,16 @@ window.getChannelName=window.getBuildChannel=window.getBuildChannelLabel=()=> 'd
   if(window.__captureBrowserFixture) await window.__captureBrowserFixture('grading-settings');
   document.querySelector('.settings-nav-item[data-page="plan"]').click();
   assert(['cloud-preset-open','cloud-preset-send','cloud-preset-receive'].every(id=>document.getElementById(id).getClientRects().length),'云端方案操作位于方案页');
+  const originalMark = window.markUnsavedChanges;
+  let dirty = 0;
+  window.markUnsavedChanges = () => { dirty++; };
+  for (const id of ['cloud-key','cloud-files']) {
+    const field = document.getElementById(id);
+    field.dispatchEvent(new Event('input', { bubbles:true }));
+    field.dispatchEvent(new Event('change', { bubbles:true }));
+  }
+  assert(dirty === 0, '输入分享码和选择云端方案保持当前方案的保存状态');
+  window.markUnsavedChanges = originalMark;
   if(window.__captureBrowserFixture) await window.__captureBrowserFixture('plan-settings');
   document.querySelector('.settings-nav-item[data-page="automation"]').click();
   assert(document.getElementById('auto-resume-enabled').checked && document.getElementById('auto-resume-limit').value==='5'

@@ -97,7 +97,13 @@ function installMarkerPresetTransfer() {
                 }
             } else if (data.action === 'receive' && data.document?.type === 'ai-marker-preset') {
                 const document = portableMarkerPreset(data.document.name, data.document.preset);
-                GM_setValue(MARKER_PRESET_IN, { document, expires: Date.now() + 600000 });
+                const ref = data.source;
+                let source;
+                if (/^[a-f0-9]{32}$/.test(ref?.revision)) {
+                    if (/^[a-f0-9]{32}$/.test(ref.id)) source = { id: ref.id, revision: ref.revision };
+                    else if (markerShareKey(ref.share)) source = { share: markerShareKey(ref.share), revision: ref.revision };
+                }
+                GM_setValue(MARKER_PRESET_IN, { document, source, expires: Date.now() + 600000 });
                 reply.ok = true;
             }
         } catch (_) { reply.ok = false; }
