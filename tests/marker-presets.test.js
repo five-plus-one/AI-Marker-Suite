@@ -112,10 +112,13 @@ test('过期上传失效，接收仅暂存并等待教师确认', () => {
     assert.equal(replies.pop().ok, false);
     assert.equal(storage.size, 0);
     ctx.location.hash = '#presets';
-    send({action:'receive', document:{type:'ai-marker-preset', name:'新方案', preset:local}});
+    send({action:'receive', document:{type:'ai-marker-preset', name:'新方案', preset:local},
+        source:{share:'ABCDEFGHIJKLMNOP',revision:'a'.repeat(32), token:'private'}});
     assert.equal(replies.pop().ok, true);
     const incoming = storage.get('ai-marker-preset-incoming');
     assert.equal(incoming.document.name, '新方案');
+    assert.equal(incoming.source.share, 'ABCDEFGHIJKLMNOP');
+    assert.equal(incoming.source.revision, 'a'.repeat(32));
     assert.doesNotMatch(JSON.stringify(incoming), /private/);
     assert.ok(incoming.expires > Date.now());
     assert.equal(ctx.PresetManager.data.active, 'test');

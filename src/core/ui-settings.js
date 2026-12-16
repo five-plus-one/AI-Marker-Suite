@@ -960,11 +960,11 @@ function createSettingsPanel(options) {
                 <div class="form-section">
                     <div class="section-header"><h4>云端方案</h4></div>
                     <div class="section-body">
-                        <div class="mode-desc" id="cloud-status" role="status">从云端或分享中导入后，可随时同步最新内容。</div>
+                        <div class="mode-desc" id="cloud-status" role="status">首次使用请在工具站登录，然后回到本页。同步前可确认是否覆盖本地方案。</div>
                         <div class="fp-embedded-action-choices">
                             <button type="button" class="preset-btn" id="cloud-share">分享当前方案</button>
                             <button type="button" class="preset-btn" id="cloud-list">拉取云端方案</button>
-                            <button type="button" class="preset-btn" id="cloud-sync">同步最新内容</button>
+                            <button type="button" class="preset-btn" id="cloud-sync">从云端同步更新</button>
                             <button type="button" class="preset-btn" id="cloud-push">保存到云端</button>
                         </div>
                         <div class="form-group" id="cloud-library" hidden>
@@ -1728,7 +1728,7 @@ function createSettingsPanel(options) {
         const state = window.aiGradingState;
         const name = PresetManager.data.active;
         const idle = () => !state.isRunning && !state.isPaused && !state.hasUnsavedChanges && name === PresetManager.data.active;
-        if (!idle()) return cloudStatus('请先结束当前批改并保存本地修改。');
+        if (!idle()) return cloudStatus(state.hasUnsavedChanges ? '请先保存当前方案的修改。' : '请先结束当前批改，再操作云端方案。');
         cloudBusy = true;
         cloud('result').hidden = true;
         try {
@@ -1781,7 +1781,7 @@ function createSettingsPanel(options) {
     };
     cloudClick('sync', (name, idle) => {
         const source = markerSource(name);
-        if (!source) return cloudStatus('请先保存到云端，或导入云端或分享方案。');
+        if (!source) return cloudStatus('当前方案尚未关联云端。请先保存到云端，或从云端导入。');
         return pullCloud(source, idle, name);
     });
     for (const id of ['push', 'share']) cloudClick(id, async (name, idle) => {
@@ -1806,6 +1806,7 @@ function createSettingsPanel(options) {
     panel.querySelector('#cloud-preset-send').onclick = () => openMarkerPresets(true);
     panel.querySelector('#cloud-preset-open').onclick = () => openMarkerPresets(false);
     panel.querySelector('#cloud-preset-receive').onclick = async () => {
+        if (window.aiGradingState.isRunning || window.aiGradingState.isPaused) return showToast('请先结束当前批改。');
         if (window.aiGradingState.hasUnsavedChanges) return showToast('请先保存当前方案');
         const incoming = GM_getValue(MARKER_PRESET_IN, null);
         if (!incoming || incoming.expires <= Date.now()) {
@@ -1813,7 +1814,11 @@ function createSettingsPanel(options) {
             return showToast('请先在工具站选择方案，点击“发送到脚本”');
         }
         if (!await showConfirmModal(`接收方案「${escapeSettingsHtml(incoming.document.name)}」并切换到该方案？`)) return;
-        if (await importSinglePreset(incoming.document)) GM_deleteValue(MARKER_PRESET_IN);
+        if (await importSinglePreset(incoming.document, { idle: () => !window.aiGradingState.isRunning &&
+            !window.aiGradingState.isPaused && !window.aiGradingState.hasUnsavedChanges })) {
+            if (incoming.source) markerSource(incoming.document.name, incoming.source);
+            GM_deleteValue(MARKER_PRESET_IN);
+        }
     };
     // 注意：批改页的按钮在 shell 重组时动态创建，绑定放到重组完成后（见文件末尾 buildSettingsShell 内）
     presetFileInput.onchange = async (e) => {
@@ -1908,6 +1913,7 @@ function createSettingsPanel(options) {
     };
     const inputs = panel.querySelectorAll('input:not([name="grading-mode"]):not(#question-onboarding-enabled), textarea, select:not(#preset-select):not(#settings-channel-select):not(#workflow-select)');
     inputs.forEach(input => {
+        if (input.id.startsWith('cloud-')) return;
         input.addEventListener('input', () => { refreshScoringTotal(); validateRequiredFields({ showErrors: false }); markUnsavedChanges(); updateSettingsNavBadges(); updateSettingsHeaderStatus(); });
         input.addEventListener('change', () => { refreshScoringTotal(); validateRequiredFields({ showErrors: false }); markUnsavedChanges(); updateSettingsNavBadges(); updateSettingsHeaderStatus(); });
     });
@@ -2328,6 +2334,18 @@ function renderPresetDropdown() {
 }
 
 function fillFormFromActivePreset() {
+    const shareResult = document.getElementById('cloud-result');
+    if (shareResult) {
+        shareResult.hidden = true;
+        for (const id of ['cloud-code', 'cloud-url', 'cloud-key']) document.getElementById(id).value = '';
+        let source;
+        try { source = markerSource(PresetManager.data.active); }
+        catch (_) { /* 本地存储暂不可读时保留设置面板。 */ }
+        document.getElementById('cloud-status').textContent = source?.share
+            ? '已关联分享方案。同步时会读取分享者的最新版本。'
+            : source?.id ? '已关联我的云端方案。同步可取回最新内容，保存可上传本地修改。'
+                : '首次使用请在工具站登录，然后回到本页。同步前可确认是否覆盖本地方案。';
+    }
     // 设置面板可能未创建（如在非阅卷页面），直接返回
     if (!document.getElementById('ai-grading-settings')) return;
     const config = PresetManager.getCurrentConfig();
