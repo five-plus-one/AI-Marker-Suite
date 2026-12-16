@@ -960,9 +960,32 @@ function createSettingsPanel(options) {
                 <div class="form-section">
                     <div class="section-header"><h4>云端方案</h4></div>
                     <div class="section-body">
-                        <div class="mode-desc">使用五加一账号保存和分享方案。上传前可在工具站核对题目、答案和配图。</div>
+                        <div class="mode-desc" id="cloud-status" role="status">从云端或分享中导入后，可随时同步最新内容。</div>
                         <div class="fp-embedded-action-choices">
-                            <button type="button" class="preset-btn" id="cloud-preset-send">上传当前方案</button>
+                            <button type="button" class="preset-btn" id="cloud-share">分享当前方案</button>
+                            <button type="button" class="preset-btn" id="cloud-list">拉取云端方案</button>
+                            <button type="button" class="preset-btn" id="cloud-sync">同步最新内容</button>
+                            <button type="button" class="preset-btn" id="cloud-push">保存到云端</button>
+                        </div>
+                        <div class="form-group" id="cloud-library" hidden>
+                            <label for="cloud-files">我的云端方案</label>
+                            <select id="cloud-files"></select>
+                            <button type="button" class="preset-btn" id="cloud-pull">导入并切换</button>
+                        </div>
+                        <div class="form-group">
+                            <label for="cloud-key">分享码或分享链接</label>
+                            <input type="text" id="cloud-key" placeholder="输入分享码或粘贴链接" autocomplete="off" maxlength="256">
+                            <button type="button" class="preset-btn" id="cloud-import">导入并切换到分享方案</button>
+                        </div>
+                        <div id="cloud-result" hidden>
+                            <div class="mode-desc">持有链接或分享码的人可以查看最新内容。在工具站取消分享后，两者同时失效。</div>
+                            <div class="form-group"><label for="cloud-code">分享码</label><input id="cloud-code" readonly>
+                            <button type="button" class="preset-btn" id="cloud-copy-code">复制分享码</button></div>
+                            <div class="form-group"><label for="cloud-url">分享链接</label><input id="cloud-url" readonly>
+                            <button type="button" class="preset-btn" id="cloud-copy-url">复制链接</button></div>
+                        </div>
+                        <div class="fp-embedded-action-choices">
+                            <button type="button" class="preset-btn" id="cloud-preset-send">在工具站核对后上传</button>
                             <button type="button" class="preset-btn" id="cloud-preset-open">管理云端方案</button>
                             <button type="button" class="preset-btn" id="cloud-preset-receive">接收云端方案</button>
                         </div>
@@ -1685,6 +1708,101 @@ function createSettingsPanel(options) {
     }
 
     const presetFileInput = panel.querySelector('#import-preset-file');
+    const cloud = id => panel.querySelector('#cloud-' + id);
+    const cloudStatus = message => { cloud('status').textContent = message; };
+    let cloudBusy = false;
+    const cloudErrors = {
+        sign_in_required: '请先登录五加一账号，再回到这里重试。',
+        changed: '云端已更新，请先同步最新内容，再决定是否保存本地修改。',
+        missing_source: '当前账号下找不到原方案，请重新拉取云端方案。',
+        invalid_preset: '请先保存完整的参考答案和评卷标准。',
+        quota_exceeded: '云端空间不足，请先整理方案。',
+        not_found: '方案已删除或分享已取消，请核对分享码。',
+        duplicate_name: '云端已有同名方案，请先拉取该方案，或为本地方案改名。',
+        invalid_location: '请检查方案名称和所在文件夹。',
+        storage_busy: '当前使用人数较多，请稍后重试。',
+        item_limit: '方案数量已达上限，请先整理云端方案。'
+    };
+    async function cloudAction(action, needsLogin = true) {
+        if (cloudBusy) return;
+        const state = window.aiGradingState;
+        const name = PresetManager.data.active;
+        const idle = () => !state.isRunning && !state.isPaused && !state.hasUnsavedChanges && name === PresetManager.data.active;
+        if (!idle()) return cloudStatus('请先结束当前批改并保存本地修改。');
+        cloudBusy = true;
+        cloud('result').hidden = true;
+        try {
+            if (needsLogin && !markerPresetSession()) {
+                const nonce = markerRandomHex(16);
+                GM_setValue(PRESET_CONNECT, { nonce, expires: Date.now() + 180000 });
+                cloudStatus('请在工具站登录五加一账号，完成后回到本页。');
+                GM_openInTab(MARKER_TOOLS_ORIGIN + '/#presets', { active: true, setParent: true });
+                for (let i = 0; i < 180 && !markerPresetSession() && GM_getValue(PRESET_CONNECT)?.nonce === nonce; i++)
+                    await new Promise(resolve => setTimeout(resolve, 1000));
+                if (!markerPresetSession()) throw Error('sign_in_required');
+            }
+            if (!idle()) return cloudStatus('当前批改状态已变化，请重新操作。');
+            cloudStatus('正在读取云端方案…');
+            await action(name, idle);
+        } catch (err) {
+            cloudStatus(cloudErrors[err.code] || cloudErrors[err.message] || '暂时无法操作云端方案，请稍后重试。');
+        } finally { cloudBusy = false; }
+    }
+    const cloudClick = (id, fn) => { cloud(id).onclick = () => cloudAction(fn); };
+    async function pullCloud(source, idle, localName) {
+        const doc = await requestCloudPreset(source.share
+            ? { action: 'open', share: source.share } : { action: 'read', id: source.id });
+        if (!idle()) return cloudStatus('本地状态已变化，请重新操作。');
+        if (localName && doc.revision === source.revision) return cloudStatus('云端没有新的修改。');
+        const name = localName || doc.name;
+        const portable = portableMarkerPreset(name, doc.preset);
+        const prompt = localName ? '用最新内容更新当前方案？本地修改将被覆盖。'
+            : '导入并切换到「' + escapeSettingsHtml(name) + '」？请在批改前核对答案、评卷标准和工作流。';
+        if (!await showConfirmModal(prompt) || !idle()) return cloudStatus('已取消同步。');
+        if (!await importSinglePreset(portable, { idle, replace: !!localName })) return cloudStatus('本地方案保持不变。');
+        markerSource(name, { id: source.id, share: source.share, revision: doc.revision });
+        cloudStatus('已切换到「' + name + '」。可随时同步最新内容。');
+    }
+    cloudClick('list', async () => {
+        const { items } = await requestCloudPreset({ action: 'list' });
+        const files = items.filter(row => !row.folder);
+        cloud('files').replaceChildren(...files.map(item => new Option(cloudPresetPath(item, items), item.id)));
+        cloud('library').hidden = files.length === 0;
+        cloudStatus(files.length ? '请选择需要的云端方案。' : '云端还没有方案，可先保存当前方案。');
+    });
+    cloudClick('pull', (_, idle) => pullCloud({ id: cloud('files').value }, idle));
+    cloud('import').onclick = () => {
+        const share = markerShareKey(cloud('key').value);
+        if (!share) return cloudStatus('请检查分享码或工具站分享链接。');
+        void cloudAction(async (_, idle) => {
+            await pullCloud({ share }, idle);
+            cloud('key').value = '';
+        });
+    };
+    cloudClick('sync', (name, idle) => {
+        const source = markerSource(name);
+        if (!source) return cloudStatus('请先保存到云端，或导入云端或分享方案。');
+        return pullCloud(source, idle, name);
+    });
+    for (const id of ['push', 'share']) cloudClick(id, async (name, idle) => {
+        const share = id === 'share';
+        const prompt = share ? '分享「' + escapeSettingsHtml(name) + '」？持有链接或分享码的人将能查看题目、配图、答案、评分规则和后续更新。请确认没有学生个人信息。'
+            : '将「' + escapeSettingsHtml(name) + '」保存到云端？若正在分享，分享内容也会更新。';
+        if (!await showConfirmModal(prompt) || !idle()) return cloudStatus('已取消操作。');
+        const doc = portableMarkerPreset(name, PresetManager.data.list[name]);
+        const item = await publishMarkerPreset(doc, markerSource(name), share);
+        cloudStatus(share ? '分享已就绪。' : '已保存到云端。');
+        if (share) {
+            cloud('code').value = item.code;
+            cloud('url').value = MARKER_TOOLS_ORIGIN + '/#presets=' + item.share;
+            cloud('result').hidden = false;
+        }
+    });
+    for (const id of ['code', 'url']) cloud('copy-' + id).onclick = async () => {
+        const input = cloud(id);
+        try { await navigator.clipboard.writeText(input.value); cloudStatus('已复制。'); }
+        catch (_) { input.focus(); input.select(); cloudStatus('内容已选中，请手动复制。'); }
+    };
     panel.querySelector('#cloud-preset-send').onclick = () => openMarkerPresets(true);
     panel.querySelector('#cloud-preset-open').onclick = () => openMarkerPresets(false);
     panel.querySelector('#cloud-preset-receive').onclick = async () => {
@@ -1708,7 +1826,7 @@ function createSettingsPanel(options) {
         }
         presetFileInput.value = '';
     };
-    async function importSinglePreset(data) {
+    async function importSinglePreset(data, options = {}) {
         try {
             if (data.type !== 'ai-marker-preset' || !data.name || !data.preset) {
                 throw new Error('不是有效的单方案配置文件');
@@ -1718,10 +1836,11 @@ function createSettingsPanel(options) {
             // 原型污染护栏（#299 H3）
             if (['__proto__', 'constructor', 'prototype'].includes(importName)) throw new Error('非法方案名称');
             const exists = !!PresetManager.data.list[importName];
-            if (exists) {
+            if (exists && !options.replace) {
                 const ok = await showConfirmModal(`方案「${escapeSettingsHtml(importName)}」已存在。\n确定要覆盖它吗？\n\n选择「取消」则跳过导入，不影响现有方案。`);
                 if (!ok) { presetFileInput.value = ''; return; }
             }
+            if (options.idle && !options.idle()) return false;
             // 合并导入：只写入该方案，不影响其他方案/供应商/工作流
             // 导入净化（#296）+ 显式恢复意图解除只读降级（#297）
             PresetManager.data.list[importName] = PresetManager.sanitizePreset(data.preset);
@@ -1730,6 +1849,7 @@ function createSettingsPanel(options) {
             if (typeof PresetManager.migrateAll === 'function') PresetManager.migrateAll();
             PresetManager._writeDisabled = false;
             if (PresetManager.save() === false) return;
+            if (typeof markerSource === 'function') markerSource(importName, null);
             renderPresetDropdown();
             fillFormFromActivePreset();
             showToast(`方案「${importName}」导入成功${exists ? '（已覆盖）' : ''}`);
@@ -2907,6 +3027,7 @@ async function handleDeletePreset() {
         if (PresetManager.save() === false) return;
         renderPresetDropdown();
         fillFormFromActivePreset();
+        if (typeof markerSource === 'function') markerSource(name, null);
         showToast(`方案「${name}」已删除`);
     }
 }
