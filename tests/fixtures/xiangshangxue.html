@@ -27,12 +27,23 @@ check(!a.fillScores(scores),'换卷后停止旧结果');await a.gatherAnswerImag
 gettype=2;check(!await a.submitGrade(),'回评隔离');gettype=1;
 for(let i=0;i<130&&!document.querySelector('.ai-settings-btn');i++)await wait(50);
 check(document.querySelectorAll('.ai-grade-btn').length===1&&document.querySelectorAll('.ai-settings-btn').length===1,'完整脚本创建唯一入口');
-await wait(100);check(!document.querySelector('#ai-grading-settings button[title],.ai-grade-btn[title],.ai-settings-btn[title]'),'助手操作使用即时提示');
-document.querySelector('#ai-grading-settings .close-btn').click();await wait(450);check(getComputedStyle(document.getElementById('ai-grading-settings')).display==='none','关闭初始设置');
-document.querySelector('.ai-settings-btn').click();await wait(450);check(getComputedStyle(document.getElementById('ai-grading-settings')).display==='flex','打开设置');
-document.querySelector('#ai-grading-settings .close-btn').click();await wait(450);check(getComputedStyle(document.getElementById('ai-grading-settings')).display==='none','关闭设置后恢复阅卷区域');
-document.querySelector('.ai-settings-btn').click();await wait(450);check(getComputedStyle(document.getElementById('ai-grading-settings')).display==='flex','重新打开设置');
-document.querySelector('#ai-grading-settings .close-btn').click();await wait(450);check(getComputedStyle(document.getElementById('ai-grading-settings')).display==='none','设置再次关闭');
+const panel=document.getElementById('ai-grading-settings'),overlay=document.getElementById('ai-settings-overlay');
+async function expectSettings(open,message){
+ const ready=()=>panel.classList.contains('open')===open
+  && overlay.style.pointerEvents===(open?'auto':'none')
+  && getComputedStyle(panel).display===(open?'flex':'none');
+ for(let i=0;i<100&&!ready();i++)await wait(40);
+ check(ready(),message);
+}
+await expectSettings(true,'初始设置已打开');
+check(!document.querySelector('#ai-grading-settings button[title],.ai-grade-btn[title],.ai-settings-btn[title]'),'助手操作使用即时提示');
+const closeSettings=()=>panel.querySelector('.close-btn').click();
+const openSettings=()=>document.querySelector('.ai-settings-btn').click();
+closeSettings();await expectSettings(false,'关闭初始设置');
+openSettings();await expectSettings(true,'打开设置');
+closeSettings();await expectSettings(false,'关闭设置后恢复阅卷区域');
+openSettings();await expectSettings(true,'重新打开设置');
+closeSettings();await expectSettings(false,'设置再次关闭');
 document.getElementById('status').textContent='已完成：题目核对、给分、保存确认和下一份答卷。';document.getElementById('result').textContent=btoa(unescape(encodeURIComponent(JSON.stringify({runId,passed:true,width:innerWidth,checks}))));
 }catch(error){document.getElementById('status').textContent=String(error);document.getElementById('result').textContent=btoa(unescape(encodeURIComponent(JSON.stringify({runId,passed:false,error:String(error),stack:error.stack,debug:{task:window.__AI_MARKER_ADAPTER__?._task(),loading:window.__AI_MARKER_ADAPTER__?._loading,image:document.querySelector('#myimg img')?.outerHTML,globals:{gettype,xmod,jianfen,fbgf,xzbj,isSwitchPaper,paperrowid,pjsign,xmode},images:Array.from(document.images).map(e=>({complete:e.complete,w:e.naturalWidth,h:e.naturalHeight,visible:e.getClientRects().length}))}}))));}})();
 </script>
