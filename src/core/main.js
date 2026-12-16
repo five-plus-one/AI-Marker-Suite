@@ -1065,6 +1065,7 @@ console.log(`📌 [诊断] 脚本版本: ${SCRIPT_CONFIG.VERSION} | 平台: ${ad
 
 // 工具站读取方案与登录回调分别启动，首个请求到达时即可接收。
 if (typeof installMarkerPresetTransfer === 'function') installMarkerPresetTransfer();
+if (typeof finishPresetConnection === 'function') void finishPresetConnection();
 if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', init);
 } else {
