@@ -6,7 +6,7 @@ const os=require('node:os');
 const path=require('node:path');
 const {execFileSync}=require('node:child_process');
 const {publish,advanceTag,downloadAsset,renderNotes}=require('./release.cjs');
-const {digest}=require('./common.cjs');
+const {digest,fetchAndRead}=require('./common.cjs');
 const sha='a'.repeat(40);
 const ctx={repository:'fiveplusone-dev/AI-Marker-Suite',name:'AI-Marker-Suite',sha,
   eventName:'workflow_dispatch',ref:'refs/heads/preview',server:'https://git.example.test'};
@@ -246,6 +246,40 @@ test('the attachment reader is injected only into trusted publication steps',()=
       assert.match(text.slice(start),/if:.*github\.ref == 'refs\/heads\/preview'/);
     } else assert.match(text,/tags: \['v\*'\]/);
   }
+});
+
+test('Forgejo recovers a failed GET and an interrupted response with fresh timeouts',async t=>{
+  const signals=[],delays=[];
+  t.mock.method(global,'fetch',async (url,options)=>{
+    signals.push(options.signal);
+    if(signals.length===1) throw new TypeError('fetch failed');
+    if(signals.length===2) return {status:200,json:async()=>{throw Object.assign(new Error('closed'),{code:'ECONNRESET'});}};
+    return Response.json({id:27});
+  });
+  assert.deepEqual(await fetchAndRead(ctx.server,{},r=>r.json(),ms=>delays.push(ms)),{id:27});
+  assert.deepEqual(delays,[2000,5000]);
+  assert.equal(new Set(signals).size,3);
+});
+
+test('Forgejo bounds gateway retries and preserves terminal HTTP errors',async t=>{
+  for(const status of [401,403,404,502,503,504]) {
+    const mock=t.mock.method(global,'fetch',async()=>new Response('error',{status}));
+    assert.equal(await fetchAndRead(ctx.server,{},r=>r.status,()=>{}),status);
+    assert.equal(mock.mock.callCount(),status>=500?3:1);
+    mock.mock.restore();
+  }
+});
+
+test('Forgejo never replays a write or retries a validation failure',async t=>{
+  const mock=t.mock.method(global,'fetch',async (url,options)=>{
+    if(options.method)throw new TypeError('fetch failed');
+    return new Response('bad data');
+  });
+  for(const method of ['POST','PATCH','PUT','DELETE']) {
+    await assert.rejects(fetchAndRead(ctx.server,{method},r=>r.json(),()=>{}),/fetch failed/);
+  }
+  await assert.rejects(fetchAndRead(ctx.server,{},r=>r.json(),()=>{}),SyntaxError);
+  assert.equal(mock.mock.callCount(),5);
 });
 
 test('attachment downloads use the dedicated reader, read binary bytes and reject truncated data',async t=>{

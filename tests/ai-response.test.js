@@ -120,6 +120,48 @@ test('请求失败保留 HTTP 状态、供应商和模型，过滤上游敏感�
     }
 });
 
+test('内容过滤用完请求重试次数后提示核对敏感词和可能的涉政内容', async () => {
+    const filtered = { finish_reason: 'content_filter', message: { content: '得分：8' } };
+    for (const response of [
+        { body: JSON.stringify({ choices: [filtered] }) },
+        { chunks: [event({ delta: { content: '得分：8' } }), event(filtered), 'data: [DONE]\n\n'] },
+        { body: 'data: {"error":{"type":"content_filter","message":"private"}}\n\n' },
+        { body: '{"error":{"code":"content_filter"}}' },
+        { status: 400, body: '{"error":{"code":"content_filter","message":"private"}}' },
+        { status: 503, body: '{"error":{"message":"finish_reason: content_filter (private)"}}' },
+    ]) {
+        const e = setup([response, response, response, response]);
+        await assert.rejects(e.call(), error => {
+            assert.equal(error.code, 'AI_CONTENT_FILTER');
+            const display = e.context.gradingFailureMessage(error);
+            assert.match(display, /检查.*敏感词/);
+            assert.match(display, /可能.*涉政内容/);
+            assert.doesNotMatch(display, /网络|private|content_filter|HTTP/i);
+            return true;
+        });
+        assert.equal(e.requests.length, 4);
+    }
+});
+
+test('内容过滤与其它请求错误共用次数，重试成功只采用完整评分', async () => {
+    const filtered = { body: event({ delta: { content: '得分：2' }, finish_reason: 'content_filter' }) };
+    const success = { body: event({ delta: { content: '得分：8' }, finish_reason: 'stop' }) };
+    for (const unattended of [false, true]) {
+        const budget = { remaining: 2, async retry() { this.remaining--; return true; } };
+        const e = setup([filtered, { kind: 'network' }, success], { ...config,
+            unattendedRetryBudget: unattended ? budget : undefined, retryPolicy: { maxRetries: 2 } });
+        assert.equal(await e.call(), '得分：8');
+        assert.equal(e.requests.length, 3);
+        if (unattended) assert.equal(budget.remaining, 0);
+    }
+});
+
+test('正常回答中提及过滤标记时仍可读取评分', async () => {
+    const content = 'content_filter 是题目中的变量名。得分：8';
+    const body = event({ delta: { content }, finish_reason: 'stop' });
+    assert.equal(await setup([{ body }]).call(), content);
+});
+
 test('自定义供应商显示名称或主机名，忽略 URL 中的凭证和路径', () => {
     const { context } = setup([]);
     const config = { endpoint: 'https://secret-user:secret-pass@vision.example.com/private-key?api_key=secret', model: 'vendor/vision:free' };

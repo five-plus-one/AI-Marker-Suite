@@ -32,6 +32,177 @@ function markerInstallID() {
     return id;
 }
 
+const MARKER_PRESET_OUT = 'ai-marker-preset-outgoing';
+const MARKER_PRESET_IN = 'ai-marker-preset-incoming';
+
+function portableMarkerPreset(name, source) {
+    const sections = {
+        question: 'text images format', answer: 'text images format', rubric: 'text images format',
+        scoring: 'roundStep roundMethod maxScore units diligence', units: 'id index label maxScore roundStep',
+        diligence: 'enabled maxBonus decayPower criteria', paperGuard: 'enabled', questionGuard: 'enabled',
+        answerReview: 'enabled maxPending', answerChecks: 'blankPositive unreadable conflict',
+        questionEvidence: 'enabled questions', questions: 'label maxScore roundStep',
+        retryPolicy: 'maxRetries retryOnTimeout retryOnEmpty backoffBaseMs unattendedAnswerFailure unattendedRetries unattendedAnswerRetries autoResume resumeSeconds resumeLimit',
+        blankDetection: 'enabled threshold', humanPacing: 'enabled normalDelay unattendedDelay rest recordDuration',
+        normalDelay: 'min max', unattendedDelay: 'min max', rest: 'enabled everyCount restMin restMax',
+        batchConfig: 'enabled targetCount'
+    };
+    function pick(keys, data) {
+        const result = {};
+        for (const key of keys.split(' ')) {
+            const value = data?.[key];
+            if (value == null) continue;
+            if (key === 'images' && Array.isArray(value)) result[key] = value.filter(image => typeof image === 'string');
+            else if (['questions', 'units'].includes(key) && Array.isArray(value)) result[key] = value.map(row => pick(sections[key], row));
+            else if (sections[key] && typeof value === 'object') result[key] = pick(sections[key], value);
+            else if (['string', 'boolean', 'number'].includes(typeof value)) result[key] = value;
+        }
+        return result;
+    }
+    const preset = pick('question answer rubric workflowId gradingMode scoring paperGuard questionGuard answerReview outputMode answerChecks answerStatusCheck referenceImageEvidenceCheck questionEvidence retryPolicy blankDetection humanPacing batchConfig', source);
+    if (!name || !preset.answer || !preset.rubric) throw Error('方案内容不完整');
+    return { type: 'ai-marker-preset', name, preset };
+}
+
+function openMarkerPresets(send) {
+    try {
+        let hash = '#presets';
+        if (send) {
+            if (window.aiGradingState.hasUnsavedChanges) return showToast('请先保存当前方案再上传');
+            const name = PresetManager.data.active;
+            const nonce = markerRandomHex(16);
+            const document = portableMarkerPreset(name, PresetManager.data.list[name]);
+            GM_setValue(MARKER_PRESET_OUT, { document, nonce, expires: Date.now() + 600000 });
+            hash += '=local-' + nonce;
+        }
+        GM_openInTab(MARKER_TOOLS_ORIGIN + '/' + hash, { active: true, setParent: true });
+    } catch (_) { showToast('暂时无法打开云端方案，请稍后重试'); }
+}
+
+function installMarkerPresetTransfer() {
+    if (window !== window.top || location.origin !== MARKER_TOOLS_ORIGIN || location.pathname !== '/') return;
+    window.addEventListener('message', event => {
+        const data = event.data;
+        if (event.source !== window || event.origin !== MARKER_TOOLS_ORIGIN || data?.type !== 'marker-preset-transfer'
+            || typeof data.id !== 'string' || data.id.length > 64 || !location.hash.startsWith('#presets')) return;
+        const reply = { type: 'marker-preset-result', id: data.id, ok: false };
+        try {
+            if (data.action === 'read' && /^[a-f0-9]{32}$/.test(data.nonce) && location.hash === '#presets=local-' + data.nonce) {
+                const saved = GM_getValue(MARKER_PRESET_OUT);
+                if (saved && saved.expires <= Date.now()) GM_deleteValue(MARKER_PRESET_OUT);
+                if (saved?.nonce === data.nonce && saved.expires > Date.now()) {
+                    reply.document = saved.document;
+                    reply.ok = true;
+                    GM_deleteValue(MARKER_PRESET_OUT);
+                }
+            } else if (data.action === 'receive' && data.document?.type === 'ai-marker-preset') {
+                const document = portableMarkerPreset(data.document.name, data.document.preset);
+                const ref = data.source;
+                let source;
+                if (/^[a-f0-9]{32}$/.test(ref?.revision)) {
+                    if (/^[a-f0-9]{32}$/.test(ref.id)) source = { id: ref.id, revision: ref.revision };
+                    else if (markerShareKey(ref.share)) source = { share: markerShareKey(ref.share), revision: ref.revision };
+                }
+                GM_setValue(MARKER_PRESET_IN, { document, source, expires: Date.now() + 600000 });
+                reply.ok = true;
+            }
+        } catch (_) { reply.ok = false; }
+        window.postMessage(reply, MARKER_TOOLS_ORIGIN);
+    });
+}
+
+const PRESET_SESSION = 'aimarker-presets-session-v1';
+const PRESET_CONNECT = 'aimarker-presets-pending-v1';
+const PRESET_SOURCE = 'aimarker-presets-source-v1:';
+const PRESET_ENDPOINT = '/v1/portal/presets';
+
+function markerShareKey(value) {
+    const input = String(value || '').trim();
+    const prefix = MARKER_TOOLS_ORIGIN + '/#presets=';
+    const key = input.startsWith(prefix) ? input.slice(prefix.length) : input;
+    if (/^[a-f0-9]{64}\.[a-f0-9]{48}$/.test(key)) return key;
+    const code = key.replace(/[\s-]/g, '').toUpperCase();
+    return /^[A-Z2-7]{16}$/.test(code) ? code : '';
+}
+
+function markerPresetSession() {
+    const auth = GM_getValue(PRESET_SESSION);
+    return /^mps_[0-9a-f]{64}$/.test(auth?.grant) && auth.expires * 1000 > Date.now() ? auth : null;
+}
+
+// Only a recent request from the script can link the signed-in teacher portal.
+async function finishPresetConnection() {
+    if (window !== window.top || location.origin !== MARKER_TOOLS_ORIGIN || location.pathname !== '/'
+        || location.hash !== '#presets') return;
+    const request = GM_getValue(PRESET_CONNECT);
+    if (!request || request.expires <= Date.now()) return;
+    try {
+        const response = await fetch(PRESET_ENDPOINT, { method: 'POST', credentials: 'same-origin', redirect: 'error',
+            headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'authorize' }) });
+        if (!response.ok) return;
+        const data = await response.json();
+        if (GM_getValue(PRESET_CONNECT)?.nonce !== request.nonce || Date.now() >= request.expires
+            || !/^mps_[a-f0-9]{64}$/.test(data.grant) || !Number.isSafeInteger(data.expires)) return;
+        GM_setValue(PRESET_SESSION, { grant: data.grant, expires: data.expires });
+        GM_deleteValue(PRESET_CONNECT);
+    } catch (_) { /* The grading tab keeps the sign-in action available. */ }
+}
+
+async function requestCloudPreset(command) {
+    const auth = markerPresetSession();
+    if (!auth) throw Error('sign_in_required');
+    try {
+        const result = await markerServiceRequest(PRESET_ENDPOINT, command, auth.grant, undefined, 'POST', 60000);
+        if (markerPresetSession()?.grant !== auth.grant) throw Error('sign_in_required');
+        return result;
+    } catch (err) {
+        if (err.status === 401) {
+            if (markerPresetSession()?.grant === auth.grant) GM_deleteValue(PRESET_SESSION);
+            throw Error('sign_in_required');
+        }
+        throw err;
+    }
+}
+
+function markerSource(name, value) {
+    const key = PRESET_SOURCE + name;
+    if (value === null) GM_deleteValue(key);
+    else if (value) GM_setValue(key, value);
+    else return GM_getValue(key, null);
+}
+
+function cloudPresetPath(entry, items) {
+    const names = [entry.name];
+    const seen = new Set([entry.id]);
+    while (entry.parent && !seen.has(entry.parent)) {
+        seen.add(entry.parent);
+        entry = items.find(item => item.id === entry.parent);
+        if (!entry) break;
+        names.unshift(entry.name);
+    }
+    return names.join(' / ');
+}
+
+async function publishMarkerPreset(document, link, share, command = requestCloudPreset) {
+    const list = await command({ action: 'list' });
+    let existing = link?.id ? list.items.find(item => item.id === link.id && !item.folder) : null;
+    if (link?.id && !existing) throw Error('missing_source');
+    if (existing && existing.revision !== link.revision) throw Error('changed');
+    const name = existing?.name || document.name;
+    const parent = existing?.parent || '';
+    const updated = await command({ action: 'save', name, parent, id: existing?.id,
+        revision: existing?.revision, preset: document.preset });
+    const item = updated.items.find(row => row.name === name && row.parent === parent && !row.folder);
+    if (!item) throw Error('changed');
+    markerSource(document.name, { id: item.id, revision: item.revision });
+    if (!share || (item.code && item.share)) return item;
+    const shared = await command({ action: 'share', id: item.id, revision: item.revision });
+    const result = shared.items.find(row => row.id === item.id);
+    if (!result?.code || !result.share) throw Error('changed');
+    markerSource(document.name, { id: result.id, revision: result.revision });
+    return result;
+}
+
 function markerManagedAccount() {
     try {
         const account = GM_getValue(MARKER_ACCOUNT_KEY, null);
@@ -46,7 +217,7 @@ function markerUploadCredential() {
 }
 
 function markerServiceRequest(path, body, token, signal, method = 'POST', timeoutMs) {
-    const url = (path === '/v1/portal/connection' ? MARKER_TOOLS_ORIGIN : MARKER_SERVICE_ORIGIN) + path;
+    const url = (path === '/v1/portal/connection' || path === '/v1/portal/presets' ? MARKER_TOOLS_ORIGIN : MARKER_SERVICE_ORIGIN) + path;
     return new Promise((resolve, reject) => {
         let request;
         const fail = error => {

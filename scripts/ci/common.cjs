@@ -44,9 +44,31 @@ function run(command, args, options = {}) {
   const {env, ...rest} = options;
   return execFileSync(command, args, {stdio:'inherit', ...rest, env:projectEnv({...process.env,...env})});
 }
+function auditWithRetry(execute, wait = ms => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return execute();
+    } catch (error) {
+      const detail = String(error.stderr || '');
+      if (attempt >= 2 || !/\b(ENOTFOUND|EAI_AGAIN|ECONNRESET|ETIMEDOUT|ECONNREFUSED)\b/.test(detail)) throw error;
+      console.warn('npm audit network error, retrying (' + (attempt + 1) + '/2)');
+      wait(5000 * (attempt + 1));
+    }
+  }
+}
 function npm(args) {
-  if (process.platform === 'win32') return run('cmd.exe', ['/d','/s','/c', 'npm ' + args.join(' ')]);
-  return run('npm', args);
+  const execute = options => process.platform === 'win32'
+    ? run('cmd.exe', ['/d','/s','/c', 'npm ' + args.join(' ')], options)
+    : run('npm', args, options);
+  if (args[0] !== 'audit') return execute();
+  return auditWithRetry(() => {
+    try {
+      return execute({stdio:['ignore','inherit','pipe']});
+    } catch (error) {
+      if (error.stderr) process.stderr.write(error.stderr);
+      throw error;
+    }
+  });
 }
 function json(file) { return JSON.parse(fs.readFileSync(file, 'utf8')); }
 function writeJson(file, value) { fs.writeFileSync(file, JSON.stringify(value, null, 2) + '\n'); }
@@ -88,6 +110,27 @@ function readDelivery() {
   sha(metadata.commit);
   return {metadata, body, provenance};
 }
+const transientCodes = new Set(['ECONNRESET','ETIMEDOUT','EAI_AGAIN','ENOTFOUND','EPIPE',
+  'UND_ERR_SOCKET','UND_ERR_CONNECT_TIMEOUT','UND_ERR_HEADERS_TIMEOUT','UND_ERR_BODY_TIMEOUT']);
+async function fetchAndRead(url, options, read, wait = ms => new Promise(resolve => setTimeout(resolve, ms))) {
+  const retryable = (options.method || 'GET') === 'GET' && !options.body && !options.signal;
+  const delays = [2000, 5000];
+  for (let attempt = 0; ; attempt++) {
+    const more = retryable && attempt < delays.length;
+    try {
+      const response = await fetch(url, {redirect:'error', signal:AbortSignal.timeout(60000), ...options});
+      if (!more || ![502,503,504].includes(response.status)) return await read(response);
+      await response.body?.cancel();
+    } catch (error) {
+      const code = error.cause?.code || error.code;
+      const transient = transientCodes.has(code) || error.name === 'TimeoutError' ||
+        (!code && error instanceof TypeError && error.message === 'fetch failed');
+      if (!more || !transient) throw error;
+    }
+    console.warn('Retrying Forgejo GET in ' + delays[attempt] + ' ms');
+    await wait(delays[attempt]);
+  }
+}
 async function api(ctx, route, options = {}) {
   const base = new URL(ctx.api || ctx.server + '/api/v1');
   invariant(base.protocol === 'https:', 'Forgejo API requires HTTPS');
@@ -95,12 +138,12 @@ async function api(ctx, route, options = {}) {
   const token = process.env.FORGEJO_TOKEN || process.env.GITHUB_TOKEN;
   invariant(token, 'Workflow API token is required');
   const url = new URL(base.href.replace(/\/$/,'') + route);
-  const response = await fetch(url, {redirect:'error', signal:AbortSignal.timeout(60000),
-    ...options, headers:{Authorization:'token ' + token, ...options.headers}});
-  if (options.allow404 && response.status === 404) return null;
-  invariant(response.ok, 'Forgejo API request failed (' + response.status + ')');
-  if (response.status === 204) return null;
-  return response.json();
+  return fetchAndRead(url, {...options, headers:{Authorization:'token ' + token, ...options.headers}}, response => {
+    if (options.allow404 && response.status === 404) return null;
+    invariant(response.ok, 'Forgejo API request failed (' + response.status + ')');
+    if (response.status === 204) return null;
+    return response.json();
+  });
 }
 function apiJson(ctx, route, method, data) {
   return api(ctx,route,{method, headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
@@ -114,5 +157,5 @@ async function currentBranch(ctx, target, commit) {
 function cli(main) {
   main().catch(error => { console.error(error.message); process.exitCode = 1; });
 }
-module.exports = {fs,path,OUTPUT,invariant,context,sha,targetFor,trustedBranch,projectEnv,run,npm,json,writeJson,digest,
-  packageDelivery,readDelivery,api,apiJson,currentBranch,cli};
+module.exports = {fs,path,OUTPUT,invariant,context,sha,targetFor,trustedBranch,projectEnv,run,npm,auditWithRetry,json,writeJson,digest,
+  packageDelivery,readDelivery,fetchAndRead,api,apiJson,currentBranch,cli};

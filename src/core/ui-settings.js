@@ -26,6 +26,7 @@ function refreshAnswerCheckOptions(root) {
     if (legacy) legacy.checked = anyAnswerChecks;
     const pacing = root.querySelector('#human-pacing-enabled')?.checked === true;
     for (const [target, visible] of [
+        ['auto-resume-options', root.querySelector('#auto-resume-enabled')?.checked],
         ['answer-status-options', anyAnswerChecks],
         ['scoped-question-options', root.querySelector('#scoped-question-evidence')?.checked],
         ['answer-review-options', root.querySelector('#answer-review-enabled')?.checked],
@@ -185,7 +186,7 @@ function createSettingsPanel(options) {
                 text-transform: uppercase !important; letter-spacing: 0.8px !important;
                 display: flex !important; align-items: center !important; gap: 6px !important;
             }
-            .section-header h4 .section-badge {
+            .section-header .section-badge {
                 display: inline-block; width: 6px; height: 6px; border-radius: 50%;
                 background: #D93025; flex-shrink: 0;
             }
@@ -909,7 +910,7 @@ function createSettingsPanel(options) {
                 <div class="group-title" id="group-basic">基本</div>
 
                 <div class="form-section highlight">
-                    <div class="section-header"><h4>场景方案</h4><svg class="section-arrow" viewBox="0 0 16 16" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+                    <div class="section-header"><h4>选择与绑定方案</h4><svg class="section-arrow" viewBox="0 0 16 16" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
                     <div class="section-body">
                         <div class="preset-controls">
                             <select id="preset-select"></select>
@@ -946,7 +947,7 @@ function createSettingsPanel(options) {
                 <div class="group-title" id="group-grading">批改</div>
 
                 <div class="form-section">
-                    <div class="section-header"><h4>批改上下文</h4><svg class="section-arrow" viewBox="0 0 16 16" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+                    <div class="section-header"><h4>题目与评卷标准</h4><svg class="section-arrow" viewBox="0 0 16 16" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
                     <div class="section-body">
                         <div class="form-group"><label>题目内容</label><div class="md-preview-container" id="question-preview"><div class="md-preview-content"></div><button class="md-edit-btn" data-field="question" data-label="题目内容">编辑</button></div></div>
                         <div class="form-group"><label>参考答案<span class="required-mark">*</span></label><div class="md-preview-container" id="answer-preview"><div class="md-preview-content"></div><button class="md-edit-btn" data-field="answer" data-label="参考答案">编辑</button></div><div class="field-error" data-for="standard-answer">请填写参考答案</div></div>
@@ -956,6 +957,40 @@ function createSettingsPanel(options) {
 
 
 
+                <div class="form-section">
+                    <div class="section-header"><h4>云端方案</h4></div>
+                    <div class="section-body">
+                        <div class="mode-desc" id="cloud-status" role="status">首次使用请在工具站登录，然后回到本页。同步前可确认是否覆盖本地方案。</div>
+                        <div class="fp-embedded-action-choices">
+                            <button type="button" class="preset-btn" id="cloud-share">分享当前方案</button>
+                            <button type="button" class="preset-btn" id="cloud-list">拉取云端方案</button>
+                            <button type="button" class="preset-btn" id="cloud-sync">从云端同步更新</button>
+                            <button type="button" class="preset-btn" id="cloud-push">保存到云端</button>
+                        </div>
+                        <div class="form-group" id="cloud-library" hidden>
+                            <label for="cloud-files">我的云端方案</label>
+                            <select id="cloud-files"></select>
+                            <button type="button" class="preset-btn" id="cloud-pull">导入并切换</button>
+                        </div>
+                        <div class="form-group">
+                            <label for="cloud-key">分享码或分享链接</label>
+                            <input type="text" id="cloud-key" placeholder="输入分享码或粘贴链接" autocomplete="off" maxlength="256">
+                            <button type="button" class="preset-btn" id="cloud-import">导入并切换到分享方案</button>
+                        </div>
+                        <div id="cloud-result" hidden>
+                            <div class="mode-desc">持有链接或分享码的人可以查看最新内容。在工具站取消分享后，两者同时失效。</div>
+                            <div class="form-group"><label for="cloud-code">分享码</label><input id="cloud-code" readonly>
+                            <button type="button" class="preset-btn" id="cloud-copy-code">复制分享码</button></div>
+                            <div class="form-group"><label for="cloud-url">分享链接</label><input id="cloud-url" readonly>
+                            <button type="button" class="preset-btn" id="cloud-copy-url">复制链接</button></div>
+                        </div>
+                        <div class="fp-embedded-action-choices">
+                            <button type="button" class="preset-btn" id="cloud-preset-send">在工具站核对后上传</button>
+                            <button type="button" class="preset-btn" id="cloud-preset-open">管理云端方案</button>
+                            <button type="button" class="preset-btn" id="cloud-preset-receive">接收云端方案</button>
+                        </div>
+                    </div>
+                </div>
                 <div class="form-section">
                     <div class="section-header"><h4>配置引导</h4></div>
                     <div class="section-body">
@@ -968,8 +1003,19 @@ function createSettingsPanel(options) {
                 <div class="form-section">
                     <div class="section-header"><h4>自动重试</h4><svg class="section-arrow" viewBox="0 0 16 16" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
                     <div class="section-body">
-                        <div class="form-group"><label for="retry-max-retries">普通/试改模式请求重试次数</label>
-                            <input type="number" id="retry-max-retries" min="0" max="5" step="1" value="3"><div class="mode-desc">网络波动、服务繁忙或没有收到评分时，按此次数重试。</div></div>
+                        <div class="checkbox-group"><input type="checkbox" id="auto-resume-enabled" aria-controls="auto-resume-options" checked><label for="auto-resume-enabled">异常暂停后自动继续</label></div>
+                        <div class="mode-desc">当前步骤重试后仍未完成时，等待片刻再继续。手动暂停、达到目标份数或需要人工确认时保持暂停。</div>
+                        <div id="auto-resume-options" class="answer-check-options">
+                            <div class="form-group"><label for="auto-resume-seconds">等待时间（秒）</label>
+                                <input type="number" id="auto-resume-seconds" min="1" max="300" step="1" value="5"></div>
+                            <div class="form-group"><label for="auto-resume-limit">最多自动继续次数</label>
+                                <input type="number" id="auto-resume-limit" min="1" max="30" step="1" value="5"></div>
+                        </div>
+                        <div class="settings-subsection collapsed">
+                        <div class="section-header"><h4>各模式重试次数与超时处理</h4></div>
+                        <div class="section-body">
+                        <div class="form-group"><label for="retry-max-retries">普通和试改模式每步最多重试次数</label>
+                            <input type="number" id="retry-max-retries" min="0" max="5" step="1" value="3"><div class="mode-desc">取图、评分或填分失败时先重试当前步骤。重新评分可能产生额外费用。</div></div>
                         <div class="form-group">
                             <label for="unattended-retries">无人模式每步最多重试次数</label>
                             <input type="number" id="unattended-retries" min="0" max="5" step="1" value="5">
@@ -977,6 +1023,8 @@ function createSettingsPanel(options) {
                         </div>
                         <div class="checkbox-group"><input type="checkbox" id="retry-on-timeout" aria-describedby="retry-timeout-charge-note" checked><label for="retry-on-timeout">超时时也重试</label></div>
                         <div id="retry-timeout-charge-note" class="mode-desc">超时后服务端可能仍在生成。重试可能产生重复计费，可关闭此项。</div>
+                        </div>
+                        </div>
                     </div>
                 </div>
                 <div class="form-section">
@@ -1027,15 +1075,20 @@ function createSettingsPanel(options) {
                 </div>
 
                 <div class="form-section">
-                    <div class="section-header"><h4>批改节奏与防串卷安全锁</h4><svg class="section-arrow" viewBox="0 0 16 16" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+                    <div class="section-header"><h4>答卷与题号校验</h4></div>
                     <div class="section-body">
                         <div class="checkbox-group"><input type="checkbox" id="paper-guard-enabled" checked><label for="paper-guard-enabled">填分前校验答卷一致性</label></div>
                         <div class="mode-desc" style="font-size:11px;color:#86868b;margin-top:6px;">
-                            AI 请求期间若翻卷，防止把旧卷分数填进新卷并误提交。<br>
-                            <b>若遇到误报</b>（被「答卷已切换」拦下、但实际并未换卷），可先<b>取消勾选此项</b>继续批改，并把日志反馈给我们。
+                            批改期间若切换答卷，将暂停填分和提交。
+
                         </div>
                         <div class="checkbox-group" style="margin-top:12px;"><input type="checkbox" id="question-guard-enabled"><label for="question-guard-enabled" style="display:flex;align-items:center;min-height:44px;flex:1;">题号变化时暂停批改（实验性）</label></div>
                         <div class="mode-desc" id="question-guard-help" style="font-size:12px;margin-top:6px;">开启后核对页面题号与小题满分，换题时暂停，请先核对评分方案再继续。默认关闭。</div>
+                    </div>
+                </div>
+                <div class="form-section">
+                    <div class="section-header"><h4>提交延迟、休息与用时</h4></div>
+                    <div class="section-body">
                         <div class="checkbox-group"><input type="checkbox" id="human-pacing-enabled" aria-controls="human-pacing-delay-options"><label for="human-pacing-enabled">随机延迟后提交</label></div>
                         <div class="mode-desc" style="font-size:11px;color:#86868b;margin-top:6px;">
                             开启后，普通和无人模式会在指定时间内随机等待。默认倒计时为普通 5 秒、无人 1 秒。
@@ -1076,6 +1129,11 @@ function createSettingsPanel(options) {
                         <div class="mode-desc" style="font-size:11px;color:#86868b;margin-top:4px;">
                             在评阅历史中显示每份答卷从开始批改到提交的用时。
                         </div>
+                    </div>
+                </div>
+                <div class="form-section">
+                    <div class="section-header"><h4>批阅份数</h4></div>
+                    <div class="section-body">
                         <div class="checkbox-group">
                             <input type="checkbox" id="batch-enabled-checkbox">
                             <label for="batch-enabled-checkbox">启用批阅份数限制</label>
@@ -1100,7 +1158,11 @@ function createSettingsPanel(options) {
                     </div>
                 </div>
 
-                        <div class="form-group"><label>输出详略</label></div>
+                    </div>
+                </div>
+                <div class="form-section">
+                    <div class="section-header"><h4>评分结果详略</h4></div>
+                    <div class="section-body">
                         <div class="mode-segmented">
                             <input type="radio" name="output-mode" value="detailed" id="output-mode-detailed">
                             <label for="output-mode-detailed">详细（默认）</label>
@@ -1211,12 +1273,14 @@ function createSettingsPanel(options) {
                         </div>
                         ${markerWalletMarkup('ai')}
                         <section class="quick-model-panel" id="quick-model-for-ai" aria-label="工作流与模型"></section>
-                        <div class="form-group">
-                            <label>模型列表</label>
+                        <div class="settings-subsection collapsed">
+                            <div class="section-header"><h4>维护模型列表</h4></div>
+                            <div class="section-body">
                             <div id="model-list" style="margin-bottom:8px;"></div>
                             <div style="display:flex;gap:8px;">
                                 <input type="text" id="new-model-id" placeholder="模型ID (如 doubao-seed-2-0-mini)" style="flex:1 1 auto;min-width:0;">
                                 <button class="preset-btn" id="btn-add-model">添加</button>
+                            </div>
                             </div>
                         </div>
                     </div>
@@ -1296,7 +1360,7 @@ function createSettingsPanel(options) {
                 <div class="group-title" id="group-other">其他</div>
 
                 <div class="form-section">
-                    <div class="section-header"><h4>历史记录</h4><svg class="section-arrow" viewBox="0 0 16 16" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+                    <div class="section-header"><h4>答题卡图片</h4><svg class="section-arrow" viewBox="0 0 16 16" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
                     <div class="section-body">
                         <div class="checkbox-group">
                             <input type="checkbox" id="save-images-checkbox">
@@ -1309,7 +1373,7 @@ function createSettingsPanel(options) {
 
 
                 <div class="form-section">
-                    <div class="section-header"><h4>配置管理</h4><svg class="section-arrow" viewBox="0 0 16 16" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+                    <div class="section-header"><h4>备份、导入与重置</h4><svg class="section-arrow" viewBox="0 0 16 16" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
                     <div class="section-body">
                         <div style="display:flex;gap:8px;">
                             <button class="footer-btn" id="btn-export-config" style="flex:1;">导出配置</button>
@@ -1472,14 +1536,6 @@ function createSettingsPanel(options) {
             panel.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
             tab.classList.add('active');
             panel.querySelector(`#tab-${tab.dataset.tab}`).classList.add('active');
-        };
-    });
-
-    // 手风琴折叠
-    panel.querySelectorAll('.section-header').forEach(header => {
-        header.onclick = () => {
-            const collapsed = header.parentElement.classList.toggle('collapsed');
-            if (header.hasAttribute('aria-expanded')) header.setAttribute('aria-expanded', String(!collapsed));
         };
     });
 
@@ -1652,13 +1708,131 @@ function createSettingsPanel(options) {
     }
 
     const presetFileInput = panel.querySelector('#import-preset-file');
+    const cloud = id => panel.querySelector('#cloud-' + id);
+    const cloudStatus = message => { cloud('status').textContent = message; };
+    let cloudBusy = false;
+    const cloudErrors = {
+        sign_in_required: '请先登录五加一账号，再回到这里重试。',
+        changed: '云端已更新，请先同步最新内容，再决定是否保存本地修改。',
+        missing_source: '当前账号下找不到原方案，请重新拉取云端方案。',
+        invalid_preset: '请先保存完整的参考答案和评卷标准。',
+        quota_exceeded: '云端空间不足，请先整理方案。',
+        not_found: '方案已删除或分享已取消，请核对分享码。',
+        duplicate_name: '云端已有同名方案，请先拉取该方案，或为本地方案改名。',
+        invalid_location: '请检查方案名称和所在文件夹。',
+        storage_busy: '当前使用人数较多，请稍后重试。',
+        item_limit: '方案数量已达上限，请先整理云端方案。'
+    };
+    async function cloudAction(action, needsLogin = true) {
+        if (cloudBusy) return;
+        const state = window.aiGradingState;
+        const name = PresetManager.data.active;
+        const idle = () => !state.isRunning && !state.isPaused && !state.hasUnsavedChanges && name === PresetManager.data.active;
+        if (!idle()) return cloudStatus(state.hasUnsavedChanges ? '请先保存当前方案的修改。' : '请先结束当前批改，再操作云端方案。');
+        cloudBusy = true;
+        cloud('result').hidden = true;
+        try {
+            if (needsLogin && !markerPresetSession()) {
+                const nonce = markerRandomHex(16);
+                GM_setValue(PRESET_CONNECT, { nonce, expires: Date.now() + 180000 });
+                cloudStatus('请在工具站登录五加一账号，完成后回到本页。');
+                GM_openInTab(MARKER_TOOLS_ORIGIN + '/#presets', { active: true, setParent: true });
+                for (let i = 0; i < 180 && !markerPresetSession() && GM_getValue(PRESET_CONNECT)?.nonce === nonce; i++)
+                    await new Promise(resolve => setTimeout(resolve, 1000));
+                if (!markerPresetSession()) throw Error('sign_in_required');
+            }
+            if (!idle()) return cloudStatus('当前批改状态已变化，请重新操作。');
+            cloudStatus('正在读取云端方案…');
+            await action(name, idle);
+        } catch (err) {
+            cloudStatus(cloudErrors[err.code] || cloudErrors[err.message] || '暂时无法操作云端方案，请稍后重试。');
+        } finally { cloudBusy = false; }
+    }
+    const cloudClick = (id, fn) => { cloud(id).onclick = () => cloudAction(fn); };
+    async function pullCloud(source, idle, localName) {
+        const doc = await requestCloudPreset(source.share
+            ? { action: 'open', share: source.share } : { action: 'read', id: source.id });
+        if (!idle()) return cloudStatus('本地状态已变化，请重新操作。');
+        if (localName && doc.revision === source.revision) return cloudStatus('云端没有新的修改。');
+        const name = localName || doc.name;
+        const portable = portableMarkerPreset(name, doc.preset);
+        const prompt = localName ? '用最新内容更新当前方案？本地修改将被覆盖。'
+            : '导入并切换到「' + escapeSettingsHtml(name) + '」？请在批改前核对答案、评卷标准和工作流。';
+        if (!await showConfirmModal(prompt) || !idle()) return cloudStatus('已取消同步。');
+        if (!await importSinglePreset(portable, { idle, replace: !!localName })) return cloudStatus('本地方案保持不变。');
+        markerSource(name, { id: source.id, share: source.share, revision: doc.revision });
+        cloudStatus('已切换到「' + name + '」。可随时同步最新内容。');
+    }
+    cloudClick('list', async () => {
+        const { items } = await requestCloudPreset({ action: 'list' });
+        const files = items.filter(row => !row.folder);
+        cloud('files').replaceChildren(...files.map(item => new Option(cloudPresetPath(item, items), item.id)));
+        cloud('library').hidden = files.length === 0;
+        cloudStatus(files.length ? '请选择需要的云端方案。' : '云端还没有方案，可先保存当前方案。');
+    });
+    cloudClick('pull', (_, idle) => pullCloud({ id: cloud('files').value }, idle));
+    cloud('import').onclick = () => {
+        const share = markerShareKey(cloud('key').value);
+        if (!share) return cloudStatus('请检查分享码或工具站分享链接。');
+        void cloudAction(async (_, idle) => {
+            await pullCloud({ share }, idle);
+            cloud('key').value = '';
+        });
+    };
+    cloudClick('sync', (name, idle) => {
+        const source = markerSource(name);
+        if (!source) return cloudStatus('当前方案尚未关联云端。请先保存到云端，或从云端导入。');
+        return pullCloud(source, idle, name);
+    });
+    for (const id of ['push', 'share']) cloudClick(id, async (name, idle) => {
+        const share = id === 'share';
+        const prompt = share ? '分享「' + escapeSettingsHtml(name) + '」？持有链接或分享码的人将能查看题目、配图、答案、评分规则和后续更新。请确认没有学生个人信息。'
+            : '将「' + escapeSettingsHtml(name) + '」保存到云端？若正在分享，分享内容也会更新。';
+        if (!await showConfirmModal(prompt) || !idle()) return cloudStatus('已取消操作。');
+        const doc = portableMarkerPreset(name, PresetManager.data.list[name]);
+        const item = await publishMarkerPreset(doc, markerSource(name), share);
+        cloudStatus(share ? '分享已就绪。' : '已保存到云端。');
+        if (share) {
+            cloud('code').value = item.code;
+            cloud('url').value = MARKER_TOOLS_ORIGIN + '/#presets=' + item.share;
+            cloud('result').hidden = false;
+        }
+    });
+    for (const id of ['code', 'url']) cloud('copy-' + id).onclick = async () => {
+        const input = cloud(id);
+        try { await navigator.clipboard.writeText(input.value); cloudStatus('已复制。'); }
+        catch (_) { input.focus(); input.select(); cloudStatus('内容已选中，请手动复制。'); }
+    };
+    panel.querySelector('#cloud-preset-send').onclick = () => openMarkerPresets(true);
+    panel.querySelector('#cloud-preset-open').onclick = () => openMarkerPresets(false);
+    panel.querySelector('#cloud-preset-receive').onclick = async () => {
+        if (window.aiGradingState.isRunning || window.aiGradingState.isPaused) return showToast('请先结束当前批改。');
+        if (window.aiGradingState.hasUnsavedChanges) return showToast('请先保存当前方案');
+        const incoming = GM_getValue(MARKER_PRESET_IN, null);
+        if (!incoming || incoming.expires <= Date.now()) {
+            GM_deleteValue(MARKER_PRESET_IN);
+            return showToast('请先在工具站选择方案，点击“发送到脚本”');
+        }
+        if (!await showConfirmModal(`接收方案「${escapeSettingsHtml(incoming.document.name)}」并切换到该方案？`)) return;
+        if (await importSinglePreset(incoming.document, { idle: () => !window.aiGradingState.isRunning &&
+            !window.aiGradingState.isPaused && !window.aiGradingState.hasUnsavedChanges })) {
+            if (incoming.source) markerSource(incoming.document.name, incoming.source);
+            GM_deleteValue(MARKER_PRESET_IN);
+        }
+    };
     // 注意：批改页的按钮在 shell 重组时动态创建，绑定放到重组完成后（见文件末尾 buildSettingsShell 内）
     presetFileInput.onchange = async (e) => {
         const file = e.target.files[0];
         if (!file) return;
         try {
-            const text = await file.text();
-            const data = JSON.parse(text);
+            await importSinglePreset(JSON.parse(await file.text()));
+        } catch (_) {
+            showToast('导入失败，请检查方案文件');
+        }
+        presetFileInput.value = '';
+    };
+    async function importSinglePreset(data, options = {}) {
+        try {
             if (data.type !== 'ai-marker-preset' || !data.name || !data.preset) {
                 throw new Error('不是有效的单方案配置文件');
             }
@@ -1667,10 +1841,11 @@ function createSettingsPanel(options) {
             // 原型污染护栏（#299 H3）
             if (['__proto__', 'constructor', 'prototype'].includes(importName)) throw new Error('非法方案名称');
             const exists = !!PresetManager.data.list[importName];
-            if (exists) {
+            if (exists && !options.replace) {
                 const ok = await showConfirmModal(`方案「${escapeSettingsHtml(importName)}」已存在。\n确定要覆盖它吗？\n\n选择「取消」则跳过导入，不影响现有方案。`);
                 if (!ok) { presetFileInput.value = ''; return; }
             }
+            if (options.idle && !options.idle()) return false;
             // 合并导入：只写入该方案，不影响其他方案/供应商/工作流
             // 导入净化（#296）+ 显式恢复意图解除只读降级（#297）
             PresetManager.data.list[importName] = PresetManager.sanitizePreset(data.preset);
@@ -1679,14 +1854,15 @@ function createSettingsPanel(options) {
             if (typeof PresetManager.migrateAll === 'function') PresetManager.migrateAll();
             PresetManager._writeDisabled = false;
             if (PresetManager.save() === false) return;
+            if (typeof markerSource === 'function') markerSource(importName, null);
             renderPresetDropdown();
             fillFormFromActivePreset();
             showToast(`方案「${importName}」导入成功${exists ? '（已覆盖）' : ''}`);
+            return true;
         } catch (err) {
             if (err) showToast('导入失败：' + (err.message || '文件格式错误'));
         }
-        presetFileInput.value = '';
-    };
+    }
 
     // 恢复默认设置
     panel.querySelector('#btn-reset-config').onclick = async () => {
@@ -1737,11 +1913,12 @@ function createSettingsPanel(options) {
     };
     const inputs = panel.querySelectorAll('input:not([name="grading-mode"]):not(#question-onboarding-enabled), textarea, select:not(#preset-select):not(#settings-channel-select):not(#workflow-select)');
     inputs.forEach(input => {
+        if (input.id.startsWith('cloud-')) return;
         input.addEventListener('input', () => { refreshScoringTotal(); validateRequiredFields({ showErrors: false }); markUnsavedChanges(); updateSettingsNavBadges(); updateSettingsHeaderStatus(); });
         input.addEventListener('change', () => { refreshScoringTotal(); validateRequiredFields({ showErrors: false }); markUnsavedChanges(); updateSettingsNavBadges(); updateSettingsHeaderStatus(); });
     });
     for (const id of [...Object.values(ANSWER_CHECK_SETTING_IDS), 'scoped-question-evidence', 'answer-review-enabled',
-        'human-pacing-enabled', 'human-pacing-rest-enabled']) {
+        'auto-resume-enabled', 'human-pacing-enabled', 'human-pacing-rest-enabled']) {
         panel.querySelector('#' + id).addEventListener('change', () => refreshAnswerCheckOptions(panel));
     }
 
@@ -1806,6 +1983,20 @@ function createSettingsPanel(options) {
     }
 }
 
+function setSettingsExpanded(section, expanded) {
+    section?.classList.toggle('collapsed', !expanded);
+    section?.querySelector(':scope > .section-header')?.setAttribute('aria-expanded', String(expanded));
+}
+
+function revealSettingsField(field) {
+    if (!field) return;
+    for (let node = field.parentElement; node; node = node.parentElement) {
+        if (node.classList.contains('collapsed')) setSettingsExpanded(node, true);
+    }
+    field.scrollIntoView({ block: 'center' });
+    field.focus({ preventScroll: true });
+}
+
 function setupSettingsMenuLayout(panel) {
     if (!panel || panel.dataset.menuLayout === 'ready') return;
     panel.dataset.menuLayout = 'ready';
@@ -1819,12 +2010,12 @@ function setupSettingsMenuLayout(panel) {
     if (!body || !configTab) return;
 
     const navItems = [
-        { id: 'plan', label: '方案', title: '方案', desc: '选择当前配置方案，并决定是否绑定到当前试题。' },
-        { id: 'grading', label: '批改', title: '批改', desc: '设置运行模式、题目上下文、分数表格、勤勉加分和空白答题卡检测。' },
-        { id: 'ai', label: 'AI', title: 'AI', desc: '管理批改工作流、服务供应商、密钥和模型。' },
-        { id: 'automation', label: '自动化', title: '自动化', desc: '设置自动重试、作答核对和批改节奏。' },
-        { id: 'data', label: '数据', title: '数据', desc: '管理历史、图片保存、配置备份和恢复默认设置。' },
-        { id: 'about', label: '关于', title: '关于', desc: '查看版本、帮助入口、社区链接和更新日志。' },
+        { id: 'grading', label: '批改', title: '本题批改', desc: '选择批改模式，核对参考答案、评卷标准和满分。' },
+        { id: 'plan', label: '方案', title: '批改方案', desc: '为不同题目保存方案，切换题目时自动使用已绑定的方案。' },
+        { id: 'ai', label: 'AI', title: '账号与模型', desc: '连接批改服务，选择模型或设置双评。' },
+        { id: 'automation', label: '自动化', title: '连续批改', desc: '设置异常恢复、批阅份数和答卷核对规则。' },
+        { id: 'data', label: '数据', title: '历史与备份', desc: '查看评阅记录，管理答题卡图片和配置备份。' },
+        { id: 'about', label: '关于', title: '关于', desc: '查看版本、使用帮助和更新日志。' },
     ];
 
     const shell = document.createElement('div');
@@ -1853,32 +2044,28 @@ function setupSettingsMenuLayout(panel) {
         pagesRoot.appendChild(page);
     });
 
-    function findSection(title) {
-        return Array.from(configTab.querySelectorAll('.form-section')).find(section => {
-            const heading = section.querySelector('.section-header :is(h4, .section-title)');
-            return heading && heading.textContent.trim().startsWith(title);
-        });
+    function moveSection(pageId, field, collapsed = false) {
+        const section = configTab.querySelector('#' + field).closest('.form-section');
+        section.classList.toggle('collapsed', collapsed);
+        pages[pageId].appendChild(section);
     }
 
-    function moveSection(pageId, title) {
-        const section = findSection(title);
-        if (section) pages[pageId].appendChild(section);
-    }
-
-    moveSection('plan', '场景方案');
-    moveSection('grading', '运行模式');
+    moveSection('plan', 'preset-select');
+    moveSection('plan', 'cloud-preset-open');
+    moveSection('grading', 'mode-normal');
     const gradingModels = document.createElement('section');
     gradingModels.id = 'quick-model-for-grading';
     gradingModels.className = 'quick-model-panel';
     gradingModels.setAttribute('aria-label', '工作流与模型');
     pages.grading.appendChild(gradingModels);
     pages.grading.insertAdjacentHTML('beforeend', markerWalletMarkup('grading'));
-    moveSection('grading', '批改上下文');
-    moveSection('grading', '分数设置');
-    moveSection('grading', '勤勉加分');
-    moveSection('grading', '空白答题卡检测');
+    moveSection('grading', 'answer-preview');
+    moveSection('grading', 'scoring-units-list');
+    moveSection('grading', 'output-mode-detailed', true);
+    moveSection('grading', 'blank-detection-enabled', true);
+    moveSection('grading', 'diligence-enabled', true);
     const presetIOShortcut = document.createElement('div');
-    presetIOShortcut.className = 'form-section';
+    presetIOShortcut.className = 'form-section collapsed';
     presetIOShortcut.innerHTML = `
         <div class="section-header"><h4>方案导入导出</h4></div>
         <div class="section-body">
@@ -1890,16 +2077,17 @@ function setupSettingsMenuLayout(panel) {
         </div>
     `;
     pages.grading.appendChild(presetIOShortcut);
-    moveSection('ai', '批改工作流');
-    moveSection('ai', '供应商与模型');
+    moveSection('ai', 'ai-provider');
+    moveSection('ai', 'workflow-select', true);
     const apiWarning = configTab.querySelector('#api-key-warning');
     if (apiWarning) pages.ai.appendChild(apiWarning);
-    moveSection('plan', '配置引导');
-    moveSection('automation', '自动重试');
-    moveSection('automation', '作答防错核对');
-    moveSection('automation', '专项增强核对');
-    moveSection('automation', '批改节奏与防串卷安全锁');
-    moveSection('data', '历史记录');
+    moveSection('plan', 'question-onboarding-enabled', true);
+    moveSection('automation', 'auto-resume-enabled');
+    moveSection('automation', 'batch-enabled-checkbox');
+    moveSection('automation', 'paper-guard-enabled');
+    moveSection('automation', 'human-pacing-enabled', true);
+    moveSection('automation', 'answer-check-unreadable', true);
+    moveSection('automation', 'scoped-question-evidence', true);
     const historyShortcut = document.createElement('div');
     historyShortcut.className = 'form-section';
     historyShortcut.innerHTML = `
@@ -1909,7 +2097,31 @@ function setupSettingsMenuLayout(panel) {
         </div>
     `;
     pages.data.appendChild(historyShortcut);
-    moveSection('data', '配置管理');
+    moveSection('data', 'save-images-checkbox');
+    moveSection('data', 'btn-export-config', true);
+
+    // 折叠时保留原控件、输入值与事件。所有分组沿用专项核对的原生按钮。
+    const arrow = pagesRoot.querySelector('.section-arrow');
+    pagesRoot.querySelectorAll('.section-header').forEach((header, index) => {
+        const section = header.parentElement;
+        const content = section.querySelector(':scope > .section-body');
+        if (!content) return;
+        if (header.tagName !== 'BUTTON') {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'section-header';
+            const title = document.createElement('span');
+            title.className = 'section-title';
+            title.append(...header.querySelector('h4').childNodes);
+            button.append(title, arrow.cloneNode(true));
+            header.replaceWith(button);
+            header = button;
+        }
+        content.id ||= 'marker-settings-group-' + index;
+        header.setAttribute('aria-controls', content.id);
+        setSettingsExpanded(section, !section.classList.contains('collapsed'));
+        header.onclick = () => setSettingsExpanded(section, section.classList.contains('collapsed'));
+    });
 
     const aboutPage = aboutTab?.querySelector('.about-page');
     if (aboutPage) pages.about.appendChild(aboutPage);
@@ -1924,6 +2136,7 @@ function setupSettingsMenuLayout(panel) {
             pagesRoot.querySelectorAll('.settings-page').forEach(page => page.classList.remove('active'));
             btn.classList.add('active');
             pagesRoot.querySelector(`.settings-page[data-page="${btn.dataset.page}"]`)?.classList.add('active');
+            pagesRoot.scrollTop = 0;
             if (btn.dataset.page === 'data' && typeof HomeworkAnalysis !== 'undefined') HomeworkAnalysis.mountSettings(panel);
             panel.dispatchEvent(new Event('marker-wallet-refresh'));
             panel.dispatchEvent(new Event('marker-quick-model-refresh'));
@@ -1970,41 +2183,30 @@ function renderChangelogContent(container, changelog) {
     });
 }
 
+let changelogRequest = null;
+let changelogCheckedAt = null;
+let remoteChangelogCache = null;
+
 async function renderChangelog() {
     const container = document.getElementById('changelog-list');
     if (!container) return;
-
-    // 先显示加载状态
-    container.innerHTML = '<div style="font-size:12px;color:#aaa;">加载中...</div>';
-
-    // 尝试从远端 manifest.json 加载 changelog
-    try {
-        const response = await new Promise((resolve, reject) => {
-            GM_xmlhttpRequest({
-                method: 'GET',
-                url: SCRIPT_CONFIG.MANIFEST_URL + '?_t=' + Date.now(),
-                timeout: 5000,
-                onload: resolve,
-                onerror: reject,
-                ontimeout: reject
-            });
-        });
-
-        if (response.status >= 200 && response.status < 300) {
-            const manifest = JSON.parse(response.responseText);
-            if (manifest.changelog && typeof manifest.changelog === 'object') {
-                console.log('[Changelog] 成功从远端加载');
-                renderChangelogContent(container, manifest.changelog);
-                return;
+    if (!container.childElementCount) renderChangelogContent(container, remoteChangelogCache || SCRIPT_CONFIG.CHANGELOG || {});
+    if (!changelogRequest && (changelogCheckedAt === null || Date.now() - changelogCheckedAt >= 300000)) {
+        changelogCheckedAt = Date.now();
+        changelogRequest = retryConfiguration(async () => {
+            const url = SCRIPT_CONFIG.MANIFEST_URL + '?_t=' + Date.now();
+            const manifest = await requestPublicConfiguration(url, 1048576, 15000);
+            const log = manifest?.changelog;
+            if (log && typeof log === 'object' && !Array.isArray(log) && Object.keys(log).length &&
+                Object.values(log).every(lines => Array.isArray(lines) && lines.every(line => typeof line === 'string'))) {
+                remoteChangelogCache = log;
+                return true;
             }
-        }
-    } catch (e) {
-        console.warn('[Changelog] 远端加载失败:', e?.message || e);
+        }).finally(() => { changelogRequest = null; });
     }
-
-    // 降级：使用本地 CHANGELOG
-    console.log('[Changelog] 使用本地 CHANGELOG');
-    renderChangelogContent(container, SCRIPT_CONFIG.CHANGELOG || {});
+    if (!changelogRequest) return;
+    await changelogRequest;
+    if (remoteChangelogCache && container.isConnected) renderChangelogContent(container, remoteChangelogCache);
 }
 
 // ========== 侧边栏开关 ==========
@@ -2132,6 +2334,18 @@ function renderPresetDropdown() {
 }
 
 function fillFormFromActivePreset() {
+    const shareResult = document.getElementById('cloud-result');
+    if (shareResult) {
+        shareResult.hidden = true;
+        for (const id of ['cloud-code', 'cloud-url', 'cloud-key']) document.getElementById(id).value = '';
+        let source;
+        try { source = markerSource(PresetManager.data.active); }
+        catch (_) { /* 本地存储暂不可读时保留设置面板。 */ }
+        document.getElementById('cloud-status').textContent = source?.share
+            ? '已关联分享方案。同步时会读取分享者的最新版本。'
+            : source?.id ? '已关联我的云端方案。同步可取回最新内容，保存可上传本地修改。'
+                : '首次使用请在工具站登录，然后回到本页。同步前可确认是否覆盖本地方案。';
+    }
     // 设置面板可能未创建（如在非阅卷页面），直接返回
     if (!document.getElementById('ai-grading-settings')) return;
     const config = PresetManager.getCurrentConfig();
@@ -2375,6 +2589,10 @@ function fillFormFromActivePreset() {
     syncZhixueQuotaSetting(true);
 
     const retryPolicyCfg = getRetryPolicy(config);
+    const resume = getAutoResumePolicy(config);
+    document.getElementById('auto-resume-enabled').checked = resume.enabled;
+    document.getElementById('auto-resume-seconds').value = resume.seconds;
+    document.getElementById('auto-resume-limit').value = resume.limit;
     const retryMaxInput = document.getElementById('retry-max-retries');
     if (retryMaxInput) retryMaxInput.value = retryPolicyCfg.maxRetries;
     const retryTimeoutInput = document.getElementById('retry-on-timeout');
@@ -2402,10 +2620,17 @@ function fillFormFromActivePreset() {
     if (answerReviewInput) answerReviewInput.checked = isAnswerReviewEnabled(config);
     if (reviewLimitInput) reviewLimitInput.value = getPendingReviewLimit(config);
     refreshAnswerCheckOptions(document);
-    const specialChecks = document.getElementById('special-answer-checks');
-    const hasSpecialChecks = !!(referenceImageEvidenceInput?.checked || scopedEvidenceInput?.checked);
-    specialChecks?.classList.toggle('collapsed', !hasSpecialChecks);
-    specialChecks?.querySelector('.section-header').setAttribute('aria-expanded', String(hasSpecialChecks));
+    // 显示方案中实际启用的附加规则，便于换题时复核。
+    for (const [id, enabled] of [
+        ['answer-check-unreadable', Object.values(answerChecks).some(Boolean) || answerReviewInput?.checked],
+        ['reference-image-evidence-check', referenceImageEvidenceInput?.checked || scopedEvidenceInput?.checked],
+        ['human-pacing-enabled', hpEnabledInput?.checked],
+        ['diligence-enabled', diligenceEnabled?.checked],
+        ['blank-detection-enabled', blankEnabled?.checked],
+        ['output-mode-score-only', document.getElementById('output-mode-score-only')?.checked],
+    ]) {
+        setSettingsExpanded(document.getElementById(id)?.closest('.form-section'), !!enabled);
+    }
 
     document.getElementById('bind-url-checkbox').checked = (PresetManager.data.bindings[currentUrlId] === PresetManager.data.active);
 
@@ -2428,7 +2653,7 @@ function fillFormFromActivePreset() {
             roundStep: (adapter.scoreDetectionLabel || adapter.useDetectedScoreStep) ? inp.roundStep : undefined,
             source: 'detected'
         }));
-        unitsList.closest('.form-section')?.classList.remove('collapsed');
+        setSettingsExpanded(unitsList.closest('.form-section'), true);
         if (detectedInputs.some(inp => !(inp.maxScore > 0))) {
             setTimeout(() => showToast(`已检测到 ${detectedInputs.length} 个输入框，请填写小题分后保存`, 'info'), 300);
         }
@@ -2820,6 +3045,7 @@ async function handleDeletePreset() {
         if (PresetManager.save() === false) return;
         renderPresetDropdown();
         fillFormFromActivePreset();
+        if (typeof markerSource === 'function') markerSource(name, null);
         showToast(`方案「${name}」已删除`);
     }
 }
@@ -3792,8 +4018,23 @@ function saveAISettings(event) {
     const scoringUnits = getScoringUnitsFromForm();
 
     const requiredValidation = validateRequiredFields({ showErrors: true });
+    const autoResume = document.getElementById('auto-resume-enabled')?.checked !== false;
+    const resumeSeconds = document.getElementById('auto-resume-seconds');
+    const resumeLimit = document.getElementById('auto-resume-limit');
+    if (autoResume) {
+        for (const field of [resumeSeconds, resumeLimit]) {
+            if (field && (!field.value || !field.validity.valid)) {
+                switchSettingsPage('automation');
+                revealSettingsField(field);
+                safeAlert(`请输入 ${field.min} 到 ${field.max} 之间的整数`);
+                return;
+            }
+        }
+    }
     if (!requiredValidation.valid) {
         switchSettingsPage('grading');
+        setSettingsExpanded(document.getElementById('answer-preview')?.closest('.form-section'), true);
+        setSettingsExpanded(document.getElementById('scoring-units-list')?.closest('.form-section'), true);
         const labels = requiredValidation.missing.join('、');
         safeAlert(`⚠️ 请先完成必填项：${labels}`);
         return;
@@ -3817,6 +4058,7 @@ function saveAISettings(event) {
             } });
         } catch (error) {
             switchSettingsPage('automation');
+            revealSettingsField(document.getElementById('scoped-question-points'));
             safeAlert(error.message);
             return;
         }
@@ -3940,6 +4182,9 @@ function saveAISettings(event) {
         referenceImageEvidenceCheck: document.getElementById('reference-image-evidence-check')?.checked === true,
         questionEvidence,
         retryPolicy: {
+            autoResume,
+            resumeSeconds: resumeSeconds?.valueAsNumber || 5,
+            resumeLimit: resumeLimit?.valueAsNumber || 5,
             maxRetries: retryMaxRetries,
             retryOnTimeout: retryOnTimeout,
             unattendedAnswerFailure,
