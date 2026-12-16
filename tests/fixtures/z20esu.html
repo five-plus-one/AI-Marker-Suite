@@ -67,6 +67,11 @@ addEventListener('load', async () => {
         const guard = { verify: async () => {}, isCurrent: () => paperId === a.getPaperIdentity() };
         const sending = a.submitGrade(guard);
         check(!await a.submitGrade(guard), '阻止并发提交');
+        for (let i = 0; i < 50 && !frame.contentDocument?.querySelector('#loading'); i++) {
+            await new Promise(resolve => setTimeout(resolve, 20));
+        }
+        check(a.isMarkingPage() && a.getTaskIdentifier() === task && !a.getPaperIdentity(), '结果页加载时保留任务');
+        check(!a.fillScores([1]) && !(await a.gatherAnswerImages()).length, '换卷中等待新卷');
         check(await sending && clicks === 1, '原生表单只提交一次');
         check(a.getTaskIdentifier() === task && a.getPaperIdentity() !== paperId, '同题换卷');
         check(await a.waitForNextPaper(url, { paperId, taskId: task }), '核对已评数量和新卷');
@@ -74,6 +79,12 @@ addEventListener('load', async () => {
         check(!await a.submitGrade() && !a.fillScores([1]), '新卷需重新取图');
         await a.gatherAnswerImages();
         check(a.fillScores([2]), '下一份给分');
+        const second = a.getPaperIdentity();
+        check(await a.submitGrade() && await a.waitForNextPaper(url, { paperId: second, taskId: task }), '结果页直接连续提交');
+        check(a.getTaskIdentifier() === task && a.getPaperIdentity() !== second && a.getPaperIdentity() !== paperId, '连续换卷核对新卷');
+        check(document.querySelector('.ai-grade-btn')?.getClientRects().length, '慢换卷保留批改操作');
+        await a.gatherAnswerImages();
+        check(a.fillScores([1]), '第三份给分');
         await visit('hp.jsp?paper_id=7');
         check(!a.isMarkingPage() && !await a.submitGrade() && !(await a.gatherAnswerImages()).length, '回评隔离');
         report({ passed: true });

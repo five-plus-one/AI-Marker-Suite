@@ -1970,41 +1970,30 @@ function renderChangelogContent(container, changelog) {
     });
 }
 
+let changelogRequest = null;
+let changelogCheckedAt = null;
+let remoteChangelogCache = null;
+
 async function renderChangelog() {
     const container = document.getElementById('changelog-list');
     if (!container) return;
-
-    // 先显示加载状态
-    container.innerHTML = '<div style="font-size:12px;color:#aaa;">加载中...</div>';
-
-    // 尝试从远端 manifest.json 加载 changelog
-    try {
-        const response = await new Promise((resolve, reject) => {
-            GM_xmlhttpRequest({
-                method: 'GET',
-                url: SCRIPT_CONFIG.MANIFEST_URL + '?_t=' + Date.now(),
-                timeout: 5000,
-                onload: resolve,
-                onerror: reject,
-                ontimeout: reject
-            });
-        });
-
-        if (response.status >= 200 && response.status < 300) {
-            const manifest = JSON.parse(response.responseText);
-            if (manifest.changelog && typeof manifest.changelog === 'object') {
-                console.log('[Changelog] 成功从远端加载');
-                renderChangelogContent(container, manifest.changelog);
-                return;
+    if (!container.childElementCount) renderChangelogContent(container, remoteChangelogCache || SCRIPT_CONFIG.CHANGELOG || {});
+    if (!changelogRequest && (changelogCheckedAt === null || Date.now() - changelogCheckedAt >= 300000)) {
+        changelogCheckedAt = Date.now();
+        changelogRequest = retryConfiguration(async () => {
+            const url = SCRIPT_CONFIG.MANIFEST_URL + '?_t=' + Date.now();
+            const manifest = await requestPublicConfiguration(url, 1048576, 15000);
+            const log = manifest?.changelog;
+            if (log && typeof log === 'object' && !Array.isArray(log) && Object.keys(log).length &&
+                Object.values(log).every(lines => Array.isArray(lines) && lines.every(line => typeof line === 'string'))) {
+                remoteChangelogCache = log;
+                return true;
             }
-        }
-    } catch (e) {
-        console.warn('[Changelog] 远端加载失败:', e?.message || e);
+        }).finally(() => { changelogRequest = null; });
     }
-
-    // 降级：使用本地 CHANGELOG
-    console.log('[Changelog] 使用本地 CHANGELOG');
-    renderChangelogContent(container, SCRIPT_CONFIG.CHANGELOG || {});
+    if (!changelogRequest) return;
+    await changelogRequest;
+    if (remoteChangelogCache && container.isConnected) renderChangelogContent(container, remoteChangelogCache);
 }
 
 // ========== 侧边栏开关 ==========
