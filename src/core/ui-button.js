@@ -599,6 +599,7 @@ function setupDraggable(element) {
 
 // ========== 恢复批改（从暂停状态） ==========
 function resumeGrading(btn) {
+    cancelGradingResume();
     window.aiGradingState.questionGuardSession = null;
     window.aiGradingState.isRunning = true;
     window.aiGradingState.isPaused = false;
@@ -633,6 +634,10 @@ function resumeGrading(btn) {
 
 // ========== 主按钮点击逻辑 ==========
 function toggleAutoGrading(event) {
+    if (cancelGradingResume()) {
+        showToast('已取消自动继续，批改保持暂停');
+        return;
+    }
     if (typeof DiagnosticLog !== 'undefined') DiagnosticLog.record('core/ui-button.js', '切换批改运行状态', {
         running: window.aiGradingState.isRunning, paused: window.aiGradingState.isPaused,
         userEvent: event ? { type: event.type, trusted: event.isTrusted, detail: event.detail } : undefined,

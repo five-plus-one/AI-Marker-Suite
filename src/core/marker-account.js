@@ -32,6 +32,79 @@ function markerInstallID() {
     return id;
 }
 
+const MARKER_PRESET_OUT = 'ai-marker-preset-outgoing';
+const MARKER_PRESET_IN = 'ai-marker-preset-incoming';
+
+function portableMarkerPreset(name, source) {
+    const sections = {
+        question: 'text images format', answer: 'text images format', rubric: 'text images format',
+        scoring: 'roundStep roundMethod maxScore units diligence', units: 'id index label maxScore roundStep',
+        diligence: 'enabled maxBonus decayPower criteria', paperGuard: 'enabled', questionGuard: 'enabled',
+        answerReview: 'enabled maxPending', answerChecks: 'blankPositive unreadable conflict',
+        questionEvidence: 'enabled questions', questions: 'label maxScore roundStep',
+        retryPolicy: 'maxRetries retryOnTimeout retryOnEmpty backoffBaseMs unattendedAnswerFailure unattendedRetries unattendedAnswerRetries autoResume resumeSeconds resumeLimit',
+        blankDetection: 'enabled threshold', humanPacing: 'enabled normalDelay unattendedDelay rest recordDuration',
+        normalDelay: 'min max', unattendedDelay: 'min max', rest: 'enabled everyCount restMin restMax',
+        batchConfig: 'enabled targetCount'
+    };
+    function pick(keys, data) {
+        const result = {};
+        for (const key of keys.split(' ')) {
+            const value = data?.[key];
+            if (value == null) continue;
+            if (key === 'images' && Array.isArray(value)) result[key] = value.filter(image => typeof image === 'string');
+            else if (['questions', 'units'].includes(key) && Array.isArray(value)) result[key] = value.map(row => pick(sections[key], row));
+            else if (sections[key] && typeof value === 'object') result[key] = pick(sections[key], value);
+            else if (['string', 'boolean', 'number'].includes(typeof value)) result[key] = value;
+        }
+        return result;
+    }
+    const preset = pick('question answer rubric workflowId gradingMode scoring paperGuard questionGuard answerReview outputMode answerChecks answerStatusCheck referenceImageEvidenceCheck questionEvidence retryPolicy blankDetection humanPacing batchConfig', source);
+    if (!name || !preset.answer || !preset.rubric) throw Error('方案内容不完整');
+    return { type: 'ai-marker-preset', name, preset };
+}
+
+function openMarkerPresets(send) {
+    try {
+        let hash = '#presets';
+        if (send) {
+            if (window.aiGradingState.hasUnsavedChanges) return showToast('请先保存当前方案再上传');
+            const name = PresetManager.data.active;
+            const nonce = markerRandomHex(16);
+            const document = portableMarkerPreset(name, PresetManager.data.list[name]);
+            GM_setValue(MARKER_PRESET_OUT, { document, nonce, expires: Date.now() + 600000 });
+            hash += '=local-' + nonce;
+        }
+        GM_openInTab(MARKER_TOOLS_ORIGIN + '/' + hash, { active: true, setParent: true });
+    } catch (_) { showToast('暂时无法打开云端方案，请稍后重试'); }
+}
+
+function installMarkerPresetTransfer() {
+    if (window !== window.top || location.origin !== MARKER_TOOLS_ORIGIN || location.pathname !== '/') return;
+    window.addEventListener('message', event => {
+        const data = event.data;
+        if (event.source !== window || event.origin !== MARKER_TOOLS_ORIGIN || data?.type !== 'marker-preset-transfer'
+            || typeof data.id !== 'string' || data.id.length > 64 || !location.hash.startsWith('#presets')) return;
+        const reply = { type: 'marker-preset-result', id: data.id, ok: false };
+        try {
+            if (data.action === 'read' && /^[a-f0-9]{32}$/.test(data.nonce) && location.hash === '#presets=local-' + data.nonce) {
+                const saved = GM_getValue(MARKER_PRESET_OUT);
+                if (saved && saved.expires <= Date.now()) GM_deleteValue(MARKER_PRESET_OUT);
+                if (saved?.nonce === data.nonce && saved.expires > Date.now()) {
+                    reply.document = saved.document;
+                    reply.ok = true;
+                    GM_deleteValue(MARKER_PRESET_OUT);
+                }
+            } else if (data.action === 'receive' && data.document?.type === 'ai-marker-preset') {
+                const document = portableMarkerPreset(data.document.name, data.document.preset);
+                GM_setValue(MARKER_PRESET_IN, { document, expires: Date.now() + 600000 });
+                reply.ok = true;
+            }
+        } catch (_) { reply.ok = false; }
+        window.postMessage(reply, MARKER_TOOLS_ORIGIN);
+    });
+}
+
 function markerManagedAccount() {
     try {
         const account = GM_getValue(MARKER_ACCOUNT_KEY, null);

@@ -151,8 +151,9 @@ function fixture(options = {}) {
     Object.assign(snapshot, options.snapshot);
     const requests = new Map();
     const writes = [];
-    const review = createMultiPaperReview({
+    const review = (options.createReview || createMultiPaperReview)({
         concurrency: options.concurrency ?? 2,
+        resumePolicy: options.resumePolicy,
         receipts: options.receipts, onSaved: options.onSaved,
         retryLimit: options.retryLimit, retryDelay: options.retryDelay, unattended: options.unattended,
         onChange: options.onChange,
@@ -278,6 +279,38 @@ test('暂停和换屏即时取消正在重评的请求，迟到的分数无法�
     }
 });
 
+test('同屏逐卷自动继续，手动暂停和切卷中止等待，次数用完保留过滤原因', async () => {
+    for (const action of ['pause', 'change', 'retry', 'disable']) {
+        let wake;
+        const createReview = vm.runInNewContext(runtime + '\n' + source + '\ncreateMultiPaperReview', {
+            AbortController, setTimeout(callback, delay) { assert.equal(delay, 5000); wake = callback; }, clearTimeout() {}
+        });
+        const { review, requests, update } = fixture({
+            createReview, resumePolicy: { enabled: true, seconds: 5, limit: 1 }, snapshot: { papers: [paper('A')] }
+        });
+        review.addVisiblePapers();
+        const first = requests.get('A');
+        const error = Object.assign(new Error(), { code: 'AI_CONTENT_FILTER' });
+        first.reject(error);
+        await nextTick();
+        assert.match(review.view().rows[0].message, /自动继续/);
+        if (action === 'pause') review.setPaused(true);
+        if (action === 'disable') review.setRetryPolicy({ resumePolicy: { enabled: false } });
+        if (action === 'change') update({ papers: [paper('A', 'new')] });
+        wake();
+        await nextTick();
+        const second = requests.get('A');
+        if (action === 'retry') {
+            assert.notEqual(second, first);
+            second.reject(error);
+            await nextTick();
+            assert.equal(review.view().rows[0].status, 'failed');
+            assert.match(review.view().rows[0].message, /敏感词/);
+        } else assert.equal(second, first);
+        review.stop();
+    }
+});
+
 test('自动重试耗尽才交给教师核对，手动重评仍可恢复', async () => {
     const { review, requests, status } = fixture({
         retryLimit: 1, retryDelay: 1, snapshot: { papers: [paper('A')] }
@@ -378,6 +411,28 @@ test('改分、切图变化和原生选卷变化要求重新核对', async () =>
     assert.equal(status('B'), 'stale');
     assert.equal(review.prepareConfirmation(['B']), null);
     assert.deepEqual(writes, []);
+});
+
+test('同屏提交只重试明确未发出的原卷，已发出、切卷或暂停立即停止', async () => {
+    for (const reason of ['retry', 'sent', 'change', 'pause']) {
+        const { review, requests, writes } = fixture({
+            retryLimit: 1, retryDelay: 1, snapshot: { papers: [paper('A')] },
+            submitGroup(group, update) {
+                if (writes.length > 1) return 'saved';
+                if (reason === 'sent') group.onDispatch();
+                if (reason === 'change') update({ papers: [paper('A', 'changed')] });
+                if (reason === 'pause') review.setPaused(true);
+                return 'blocked';
+            }
+        });
+        review.addVisiblePapers();
+        requests.get('A').resolve({ score: 1 });
+        await nextTick();
+        const status = await review.submit(review.prepareConfirmation(['A']));
+        assert.equal(status, reason === 'retry' ? 'saved' : reason === 'sent' ? 'unknown' : 'blocked');
+        assert.equal(writes.length, reason === 'retry' ? 2 : 1);
+        review.stop();
+    }
 });
 
 test('识别失败可单独重试，疑难和非法分数需教师给分', async () => {
