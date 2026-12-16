@@ -882,7 +882,6 @@ function recoverMarkingUIIfReady() {
 async function runInitBody() {
     if (window !== window.top) return; // 跳过 iframe
     if (typeof MARKER_TOOLS_ORIGIN !== 'undefined' && window.location.origin === MARKER_TOOLS_ORIGIN) {
-        if (typeof installMarkerPresetTransfer === 'function') installMarkerPresetTransfer();
         await finishMarkerAccount();
         return;
     }
@@ -1059,6 +1058,8 @@ const adapter = window.__AI_MARKER_ADAPTER__;
 console.log(`🚀 ${adapter ? adapter.name : 'AI-Marker-Suite'} 打分助手加载中...`);
 console.log(`📌 [诊断] 脚本版本: ${SCRIPT_CONFIG.VERSION} | 平台: ${adapter ? adapter.name : '未知'} | 浏览器: ${navigator.userAgent.match(/(Chrome|Firefox|Edge)\/[\d.]+/)?.[0] || '未知'} | 时间: ${new Date().toLocaleString()}`);
 
+// 工具站读取方案与登录回调分别启动，首个请求到达时即可接收。
+if (typeof installMarkerPresetTransfer === 'function') installMarkerPresetTransfer();
 if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', init);
 } else {

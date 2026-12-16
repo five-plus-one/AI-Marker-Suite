@@ -31,6 +31,18 @@ function bridge() {
     return { ctx, local, storage, send, replies };
 }
 
+test('工具站加载后立即接收首个方案请求，登录初始化可稍后执行', () => {
+    const main = fs.readFileSync(path.join(__dirname, '../src/core/main.js'), 'utf8');
+    const boot = main.slice(main.lastIndexOf('const adapter = window.__AI_MARKER_ADAPTER__;', main.indexOf("document.addEventListener('DOMContentLoaded', init)")), main.indexOf('async function runNewTaskOnboardingFlow'));
+    const { ctx, send, replies } = bridge();
+    Object.assign(ctx, { document: { readyState: 'complete' }, navigator: { userAgent: 'Chrome/120' },
+        SCRIPT_CONFIG: { VERSION: 'test' }, setTimeout() {}, init() {} });
+    vm.runInNewContext(boot, ctx);
+    ctx.openMarkerPresets(true);
+    send({ action: 'read', nonce: ctx.location.hash.slice('#presets=local-'.length) });
+    assert.equal(replies[0].ok, true);
+});
+
 test('上传方案使用一次性校验码，限定工具站、窗口、路径，保留题图和重试设置', () => {
     const { ctx, storage, send, replies } = bridge();
     ctx.location.origin = 'https://example.com';
