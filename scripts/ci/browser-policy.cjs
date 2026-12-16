@@ -9,6 +9,7 @@ const sharedSmoke = ['diagnostic-export', 'api-endpoints', 'renderer', 'output-m
 const relatedPlatforms = {
   ruiya: ['yuejuantong', 'bfzks', 'mxlm', 'jtyjy'],
   huixue: ['huizhou'],
+  jzsmartedu: ['dongtai'],
   'jiukexing-homework': ['jiukexing'],
   'qitian-new': ['qitian'],
   qiwang: ['marking-oss-xinkao'],
