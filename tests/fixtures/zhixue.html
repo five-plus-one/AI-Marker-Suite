@@ -166,8 +166,8 @@ document.getElementById('bnt_save').onclick=()=>effects.submits++;
   assert(quotaSetting.closest('.settings-page[data-page="automation"]')
       && quotaHeader.textContent.trim() === '智学网'
       && quotaInput.closest('.settings-subsection') === quotaSetting
-      && quotaSetting.closest('.form-section').querySelector('h4').textContent.includes('批改节奏'),
-      '自动化中的智学网续批选项归在批改节奏中');
+      && quotaSetting.closest('.form-section').querySelector(':scope > button.section-header .section-title').textContent.trim() === '批阅份数',
+      '自动化中的智学网续批选项归在批阅份数中');
   assert(document.getElementById(quotaInput.getAttribute('aria-describedby')).textContent.includes('考试阅卷的无人批改'),
       '续批选项说明考试阅卷与无人模式的适用范围');
   quotaHeader.focus();
