@@ -14,12 +14,22 @@ function sourceImage(){const c=document.createElement('canvas');c.width=1206;c.h
 window.GM_xmlhttpRequest=o=>{let aborted=false;downloads++;const data=Uint8Array.from(atob(sourceImage().split(',')[1]),c=>c.charCodeAt(0));setTimeout(()=>{if(!aborted)o.onload?.({status:200,response:data.buffer})},15);return{abort(){aborted=true}}};
 function next(id){const path=jointExam?'exams/answers/14000/exam/image-'+id+'/2.5_0_0.png':'papers/school/exam/answers/image-'+id+'/2.5_0_0.jpg';row={id:'answer-'+id,uuid:id,image_uuid:'image-'+id,rule_id:'rule',number:'2.5',total_score:6,score:0,mark_status:0,abnormal:0,sub_scores_config:[],update_time:id,images:[{number:'2.5',urls:['https://i3rx-registry.oss-cn-shanghai.aliyuncs.com/'+path+'?Signature=fixture'],effect_range:[42,85,1079,733],subject_range:[0,1,1421,1206,903]}]};page.state.currentQuestionList=immutable([row]);page.state.currentUuid=id;if(input)input.value='';if(canvas){owner(canvas,{initCanvas(){},props:{uuid:id,url:row.images[0].urls[0],index:0,questionNum:0,rotate:0,clipValue:0,handleClip:0}});const ctx=canvas.getContext('2d');ctx.fillStyle=id==='A'?'#fef3c7':'#d1fae5';ctx.fillRect(0,0,1079,733);ctx.fillStyle='#18243b';ctx.font='32px system-ui';ctx.fillText('Answer '+id,40,80)}}
 function mount(){document.getElementById('panel').innerHTML='<div class="canvasW"><canvas width="1079" height="733"></canvas></div><p id="dragDiv">2.5（6分）(可拖动)</p><input class="styles__scoreInput___fixture" aria-label="分数"><div id="submitDiv"><div class="styles__submit___fixture">提 交</div></div>';input=document.querySelector('input');canvas=document.querySelector('canvas');owner(input,page);input.addEventListener('input',()=>{row.score=input.value;row.revised=true;page.state.currentQuestionList=immutable([row])});document.querySelector('#submitDiv>div').onclick=()=>{saves++;if(failSave){page.state.showModal=true;return}historyRows.push(structuredClone(row));page.state.historyQuestionList=immutable(historyRows);page.state.showNext=true;document.querySelector('#panel').replaceChildren();setTimeout(()=>{page.state.questionIndex=historyRows.length-1;page.state.showNext=false;mount();next(row.uuid==='A'?'B':'C')},150)};next(row?.uuid||'A')}
-if(mode==='spa')history.replaceState(null,'','/webPaper'+location.search);
-if(mode==='late'||mode==='spa')setTimeout(()=>{if(mode==='spa')history.pushState(null,'','/webPaper/newMarkPaper'+location.search);mount()},200);else mount();
+if(mode==='spa'){
+    history.replaceState(null,'','/login'+location.search);
+    setTimeout(()=>history.pushState(null,'','/'+location.search),200);
+    setTimeout(()=>history.pushState(null,'','/webPaper/newMarkList'+location.search),800);
+    setTimeout(()=>{history.pushState(null,'','/webPaper/newMarkPaper'+location.search);mount()},1600);
+}else if(mode==='late')setTimeout(mount,200);else mount();
 </script><script src="/__fixture/ai_marker.user.js"></script><script>
 (async()=>{const wait=ms=>new Promise(r=>setTimeout(r,ms));let checks=0;const check=(ok,message)=>{checks++;if(!ok)throw Error(message)};
-try{for(let i=0;i<100&&(!window.__AI_MARKER_ADAPTER__?.getPaperIdentity());i++)await wait(50);
+try{
+if(mode==='spa')check(!window.__AI_MARKER_ADAPTER__&&!document.querySelector('.ai-grade-btn'),'登录时等待进入阅卷');
+for(let i=0;i<100&&(!window.__AI_MARKER_ADAPTER__?.getPaperIdentity());i++)await wait(50);
 const a=window.__AI_MARKER_ADAPTER__;check(a?.id==='xiaoxianai','选择小闲平台');check(a.isMarkingPage(),'识别原生阅卷页');
+if(mode==='spa'){
+    for(let i=0;i<160&&!document.querySelector('.ai-grade-btn');i++)await wait(50);
+    check(document.querySelectorAll('.ai-grade-btn').length===1,'从首页经任务列表进入后显示批改按钮');
+}
 const first=a.getPaperIdentity();check(!!first&&a.getQuestionContext().question==='2.5','读取题号与答卷');
 const urls=await a.gatherAnswerImages();check(urls.length===1&&urls[0].includes(jointExam?'/exams/answers/':'/papers/'),'读取当前答卷原图');const fetchFn=a.fetchImageAsBase64,base64=await fetchFn(urls[0]);const img=new Image();img.src='data:image/png;base64,'+base64;await img.decode();check(img.naturalWidth===1079&&img.naturalHeight===733,'按答题区域裁切原图');
 check(!a.fillScores([2.25])&&input.value==='','拒绝不合法分数');check(a.fillScores([0])&&row.score==='0'&&row.revised,'原生事件登记零分');check(a.fillScores([2.5])&&row.score==='2.5','原生事件登记半分');

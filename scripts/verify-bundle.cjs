@@ -14,6 +14,7 @@ for (const route of ['/AMEQP/Webroot/mar/', '/ameqp/Webroot/mar/']) {
     if (!matchingRules.includes(`*://*${route}*`)) throw new Error(`Missing AMEQP entry ${route}`);
 }
 if (!matchingRules.includes('*://jtyjy.onlyets.com/mark/v6/view/*')) throw Error('缺少金太阳阅卷入口');
+if (!matchingRules.includes('*://ls.xiaoxianai.cn/*')) throw Error('缺少小闲站内跳转入口');
 const results = [];
 const cases = [...M.ADAPTERS, ...Q.deployments.map(form => ({ dir: 'qiguang', id: 'qiguang', label: form.label, own: form })),
     ...Q.rejections().map(form => ({ dir: 'unknown', label: form.label, own: form })),
