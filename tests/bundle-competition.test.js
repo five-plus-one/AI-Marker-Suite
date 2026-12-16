@@ -126,18 +126,23 @@ test('百分智考试服务只在已支持的阅卷入口注册', () => {
     }
 });
 
-test('辽宁名校联盟阅卷适配限定在 HTTPS 阅卷页', () => {
-    const host = 'mxlm.onlyets.com', path = '/mark/v6/view/fixture';
+for (const [host, name] of [
+    ['mxlm.onlyets.com', '辽宁名校联盟阅卷服务平台'],
+    ['jtyjy.onlyets.com', '金太阳考试服务云平台'],
+]) test(name + '限定在 HTTPS 阅卷页', () => {
+    const path = '/mark/v6/view/fixture';
     const result = run({ host, path });
     assert.deepStrictEqual(result.errors, []);
     assert.strictEqual(result.writes.length, 1);
-    assert.strictEqual(result.winner.name, '辽宁名校联盟阅卷服务平台');
+    assert.strictEqual(result.winner.name, name);
     for (const form of [
         { host, path, protocol: 'http:' },
         { host, path: '/mark' },
         { host, path: '/mark/v6/view/' },
-        { host: 'school.mxlm.onlyets.com', path },
-        { host: 'mxlm.onlyets.com.example.org', path },
+        { host, path: '/mark/re/list/fixture' },
+        { host, path: path + '/extra' },
+        { host: 'school.' + host, path },
+        { host: host + '.example.org', path },
     ]) {
         const result = run(form);
         assert.deepStrictEqual(result.errors, []);
