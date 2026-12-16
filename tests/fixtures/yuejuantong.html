@@ -198,6 +198,7 @@
             }
             response = '0';
             check(adapter.fillScores([0, 0]) && await adapter.submitGrade(), '核对全零分确认和成功回执');
+            if (jtyjy) check(adapter._reopened === false, '首份确认保存后下一份验证失效仍可恢复');
             check(await adapter.waitForNextPaper(image, { paperId, taskId }) && sent === 2 && confirmed === 1, '保存成功后识别同题新答卷');
             if (bfzks || v6) {
                 const imageB = document.querySelector('#imageFullScreen');
