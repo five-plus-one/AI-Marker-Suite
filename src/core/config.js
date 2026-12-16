@@ -3,7 +3,7 @@
 
 const SCRIPT_CONFIG = {
     /** 当前脚本版本号，修改此处即可同步更新所有引用 */
-    VERSION: '1.21.63.0',
+    VERSION: '1.21.65.0',
 
     /** 轻量级更新检查 UL（优先使用，~1KB）—— stable 渠道默认值 */
     MANIFEST_URL: 'https://auto-update.aimarking.five-plus-one.com/ota/manifest.json',
@@ -47,6 +47,9 @@ const SCRIPT_CONFIG = {
      * 运行时从远端 manifest.json 加载，此处作为构建时的数据源
      */
     CHANGELOG: {
+        '1.21.65': [
+            '【修复】数字校本精准教学支持解答题自动填分、提交和换卷，保存后记录批阅历史，最后一份提交后自动结束。'
+        ],
         '1.21.63': [
             '【修复】金太阳连续阅卷时，若平台提示验证失效，助手会刷新阅卷页，核对题目和评分方案后重新读取答卷。',
         ],
