@@ -217,6 +217,13 @@ function loadOne(sb, dir, opts = {}) {
 // own: 自家平台最小形态（隔离加载必注册；bundle 下除已知竞争外必须唯一命中）
 // near: 近似域名/缺条件形态（必须不注册 → 空槽）
 const ADAPTERS = [
+    { dir: 'z20esu', id: 'z20esu', name: '浙江省 Z20 联盟',
+      own: { host: 'gy.z20esu.com', path: '/exam/teacher/index.jsp' },
+      near: ['z20esu.com.example.org', 'otherz20esu.com'].map(host => ({
+          label: host, form: { host, path: '/exam/teacher/index.jsp' }
+      })).concat(['/exam/login.jsp', '/exam/teacher/hp.jsp', '/exam/teacher/index.jspx'].map(path => ({
+          label: path, form: { host: 'gy.z20esu.com', path }
+      }))) },
     { dir: 'xiangshangxue', id: 'xiangshangxue', name: '享尚学阅卷',
       own: { host: 'xinluolk.fjjxhl.com', path: '/lypaper/Base/lyReadPaper.aspx' },
       near: [{ label: '近似域名', form: { host: 'xinluolk.fjjxhl.com.example.com', path: '/lypaper/Base/lyReadPaper.aspx' } },

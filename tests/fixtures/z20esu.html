@@ -1,0 +1,83 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Z20 正评验收</title>
+<script>
+const runId = new URLSearchParams(location.search).get('run');
+const store = { 'ai-grading-show-onboarding': false, 'ai-grading-hide-question-onboarding': true };
+window.GM_getValue = (key, fallback) => store[key] ?? fallback;
+window.GM_setValue = (key, value) => store[key] = value;
+window.GM_registerMenuCommand = window.GM_xmlhttpRequest = () => {};
+let checks = 0;
+function check(ok, label) {
+    if (!ok) throw Error(label);
+    checks++;
+}
+function report(data) {
+    const result = document.createElement('pre');
+    result.id = 'result';
+    result.textContent = btoa(unescape(encodeURIComponent(JSON.stringify({ runId, width: innerWidth, checks, ...data }))));
+    document.documentElement.appendChild(result);
+}
+addEventListener('load', async () => {
+    try {
+        const frame = document.querySelector('#mainFrame');
+        const script = document.createElement('script');
+        script.src = '/__fixture/ai_marker.user.js';
+        await new Promise(resolve => { script.onload = resolve; document.head.appendChild(script); });
+        const a = window.__AI_MARKER_ADAPTER__;
+        check(a?.id === 'z20esu' && !a.isMarkingPage(), '工作台等待正评');
+        const visit = path => new Promise(resolve => {
+            frame.onload = resolve;
+            frame.src = '/exam/teacher/' + path;
+        });
+        await visit('test_paper.jsp?paper_id=7');
+        const doc = frame.contentDocument;
+        const task = a.getTaskIdentifier(), paperId = a.getPaperIdentity();
+        check(task.includes(location.origin) && task.includes('第322题') && !!paperId, '本站试卷与题号');
+        check(a.getQuestionContext().units[0].maxScore === 6, '总分上限');
+        for (let i = 0; i < 100 && !document.querySelector('.ai-grade-btn'); i++) {
+            await new Promise(resolve => setTimeout(resolve, 50));
+        }
+        check(document.querySelector('.ai-grade-btn')?.getClientRects().length, '正评工作台显示批改操作');
+        const [url] = await a.gatherAnswerImages();
+        const img = new Image();
+        img.src = url;
+        await img.decode();
+        check(img.naturalWidth === 1486 && img.naturalHeight === 525, '缩放下读取原图');
+        const input = doc.querySelector('#sco'), auto = doc.querySelector('[name=zidongtijiao]');
+        for (const scores of [[-1], [7], [0.5], [NaN], [], [1, 2]]) check(!a.fillScores(scores), '拦截错误分值');
+        auto.checked = true;
+        check(!a.fillScores([2]) && !input.value, '自动提交保护');
+        auto.checked = false;
+        input.value = '3';
+        check(!a.fillScores([4]) && input.value === '3', '保留人工给分');
+        input.value = '';
+        check(a.fillScores([0]) && input.value === '0', '零分');
+        input.value = '1';
+        check(!await a.submitGrade(), '人工改分后暂停');
+        input.value = '';
+        check(a.fillScores([6]) && input.value === '6', '满分');
+        const serial = doc.querySelector('#serial');
+        serial.textContent = '试卷密号：999';
+        check(!await a.submitGrade() && !a.fillScores([4]), '换卷后拒绝提交与重填');
+        serial.textContent = '试卷密号：100';
+        input.value = '';
+        check(a.fillScores([4]) && doc.querySelector('#isco').value === '4', '原生计分');
+        let clicks = 0;
+        doc.querySelector('#Submit').addEventListener('click', () => clicks++);
+        const guard = { verify: async () => {}, isCurrent: () => paperId === a.getPaperIdentity() };
+        const sending = a.submitGrade(guard);
+        check(!await a.submitGrade(guard), '阻止并发提交');
+        check(await sending && clicks === 1, '原生表单只提交一次');
+        check(a.getTaskIdentifier() === task && a.getPaperIdentity() !== paperId, '同题换卷');
+        check(await a.waitForNextPaper(url, { paperId, taskId: task }), '核对已评数量和新卷');
+        check(!await a.waitForNextPaper(url, { paperId: a.getPaperIdentity() }), '旧回执不能用于新卷');
+        check(!await a.submitGrade() && !a.fillScores([1]), '新卷需重新取图');
+        await a.gatherAnswerImages();
+        check(a.fillScores([2]), '下一份给分');
+        await visit('hp.jsp?paper_id=7');
+        check(!a.isMarkingPage() && !await a.submitGrade() && !(await a.gatherAnswerImages()).length, '回评隔离');
+        report({ passed: true });
+    } catch (error) { report({ passed: false, error: String(error), stack: error.stack }); }
+}, { once: true });
+</script></head>
+<frameset rows="100%"><frame id="mainFrame" name="main" src="about:blank"></frameset></html>
