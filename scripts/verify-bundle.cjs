@@ -15,8 +15,12 @@ for (const route of ['/AMEQP/Webroot/mar/', '/ameqp/Webroot/mar/']) {
 }
 if (!matchingRules.includes('*://jtyjy.onlyets.com/mark/v6/view/*')) throw Error('缺少金太阳阅卷入口');
 if (!matchingRules.includes('*://ls.xiaoxianai.cn/*')) throw Error('缺少小闲站内跳转入口');
+if (!matchingRules.includes('*://smartedu.mydongtai.cn/dnpc/*')) throw Error('缺少东台智慧测评入口');
 const results = [];
-const cases = [...M.ADAPTERS, ...Q.deployments.map(form => ({ dir: 'qiguang', id: 'qiguang', label: form.label, own: form })),
+const cases = [...M.ADAPTERS,
+    { dir: 'jzsmartedu', id: 'dongtai', label: '东台智慧测评单评',
+        own: { ...M.ADAPTERS.find(item => item.id === 'jzsmartedu').own, host: 'smartedu.mydongtai.cn' } },
+    { dir: 'unknown', label: '东台登录', own: { host: 'smartedu.mydongtai.cn', path: '/dnpc/', hash: '#/login' } }, ...Q.deployments.map(form => ({ dir: 'qiguang', id: 'qiguang', label: form.label, own: form })),
     ...Q.rejections().map(form => ({ dir: 'unknown', label: form.label, own: form })),
     { dir: 'ruiya', name: '金太阳考试服务云平台', own: { host: 'jtyjy.onlyets.com', path: '/mark/v6/view/fixture' } },
     { dir: 'unknown', label: '金太阳考试中心', own: { host: 'jtyjy.onlyets.com', path: '/mark/' } },

@@ -9,10 +9,11 @@
 </div><pre id="result"></pre>
 <script>
 const params=new URLSearchParams(location.search),mode=params.get('mode'),runId=params.get('run');
+const dongtai=location.hostname==='smartedu.mydongtai.cn';
 const nice=location.hostname==='nicezhuanye.dongni100.com';
 const dongni=nice||location.hostname==='www.dongni100.com';
-const fullScore=nice?5:dongni?3:15, questionLabel=nice?'19':'17', blockId=dongni?params.get('readBlockId'):'block';
-const singleFlow=nice&&mode==='single-flow';
+const fullScore=nice||dongtai?5:dongni?3:15, questionLabel=nice||dongtai?'19':'17', blockId=dongni?params.get('readBlockId'):'block';
+const singleFlow=(nice||dongtai)&&mode==='single-flow';
 const store={'ai-grading-show-onboarding':false,'ai-grading-hide-question-onboarding':true};
 let gradingRequest;
 if(singleFlow){
@@ -120,7 +121,7 @@ if(mode==='late')platform.remove();
    }
    for(let i=0;i<120&&!document.querySelector('.ai-grade-btn');i++)await wait(50);
    const a=window.__AI_MARKER_ADAPTER__;
-   assert(a?.id===(dongni?'dongni':'jzsmartedu')&&a.isMarkingPage(),'完整脚本识别阅卷台');
+   assert(a?.id===(dongtai?'dongtai':dongni?'dongni':'jzsmartedu')&&a.isMarkingPage(),'完整脚本识别阅卷台');
    assert(document.querySelectorAll('.ai-grade-btn').length===1,'唯一批改入口');
    assert((await a.gatherAnswerImages()).length===1,'只读取当前答卷作答');
    const old=a.getPaperIdentity(),task=a.getTaskIdentifier();
