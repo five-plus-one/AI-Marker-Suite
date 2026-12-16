@@ -95,6 +95,7 @@ function loadMainInit({ session, panelCalls, buttonCalls } = {}) {
         isToolsPageMode: () => false,
         initToolsPageMode: async () => {},
         createHistoryOnlyButton: () => { buttons.history++; },
+        startConfigurationRefresh: () => {},
         createMainButton: () => { buttons.main++; },
         createSettingsPanel: () => { buttons.settings++; },
         updateMainButtonState: () => {},

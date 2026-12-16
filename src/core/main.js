@@ -921,6 +921,7 @@ async function runInitBody() {
 
     console.log('✅ [诊断] 检测到批改页面，开始初始化UI');
     createMainButton();
+    startConfigurationRefresh();
 
     // 首次启动或重置后显示新手引导
     const showOnboarding = GM_getValue('ai-grading-show-onboarding', true);
@@ -928,6 +929,9 @@ async function runInitBody() {
         // 先创建设置面板但不打开（避免空表单与 OOBE 竞争）
         createSettingsPanel({ deferOpen: true });
         setTimeout(() => showOnboardingDialog(true, 'first-launch'), 500);
+    } else if (adapter?.hasReopenedTask?.()) {
+        // 等待原站载入答卷期间，保留教师主动打开设置的操作。
+        createSettingsPanel({ deferOpen: true });
     } else {
         createSettingsPanel();
     }
@@ -957,6 +961,7 @@ async function runInitBody() {
         showToast(`配置已从备份恢复（备份于 v${restoredFrom}）`);
     }
 
+    adapter?.resumeReopenedTask?.().catch(() => showToast('请核对题目和评分方案后继续批改'));
     resumeGradingAfterReload();
 
     // 检查是否有回评任务（strict-a C.1）：读取即消费 + 页内门闩——

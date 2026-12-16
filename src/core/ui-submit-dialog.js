@@ -1079,6 +1079,11 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
                 try {
                     accepted = await adapter.submitGrade({
                         confirmedByUser,
+                        canReopenTask: () => !runContext.manual && isGradingContextCurrent(runContext)
+                            && mode === (PresetManager.getCurrentConfig()?.gradingMode || 'normal')
+                            && (mode !== 'trial' || confirmedByUser)
+                            && (typeof isGradingSettingsOpen !== 'function' || !isGradingSettingsOpen())
+                            && !window.aiGradingState.hasUnsavedChanges && PresetManager.data.active === runContext.presetName,
                         signal: runContext.controller.signal,
                         isCurrent: () => {
                             try { requireGradingContextTarget(runContext); return true; } catch (_) { return false; }
