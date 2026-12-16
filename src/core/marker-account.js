@@ -105,6 +105,98 @@ function installMarkerPresetTransfer() {
     });
 }
 
+const PRESET_SESSION = 'aimarker-presets-session-v1';
+const PRESET_CONNECT = 'aimarker-presets-pending-v1';
+const PRESET_SOURCE = 'aimarker-presets-source-v1:';
+const PRESET_ENDPOINT = '/v1/portal/presets';
+
+function markerShareKey(value) {
+    const input = String(value || '').trim();
+    const prefix = MARKER_TOOLS_ORIGIN + '/#presets=';
+    const key = input.startsWith(prefix) ? input.slice(prefix.length) : input;
+    if (/^[a-f0-9]{64}\.[a-f0-9]{48}$/.test(key)) return key;
+    const code = key.replace(/[\s-]/g, '').toUpperCase();
+    return /^[A-Z2-7]{16}$/.test(code) ? code : '';
+}
+
+function markerPresetSession() {
+    const auth = GM_getValue(PRESET_SESSION);
+    return /^mps_[0-9a-f]{64}$/.test(auth?.grant) && auth.expires * 1000 > Date.now() ? auth : null;
+}
+
+// Only a recent request from the script can link the signed-in teacher portal.
+async function finishPresetConnection() {
+    if (window !== window.top || location.origin !== MARKER_TOOLS_ORIGIN || location.pathname !== '/'
+        || location.hash !== '#presets') return;
+    const request = GM_getValue(PRESET_CONNECT);
+    if (!request || request.expires <= Date.now()) return;
+    try {
+        const response = await fetch(PRESET_ENDPOINT, { method: 'POST', credentials: 'same-origin', redirect: 'error',
+            headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'authorize' }) });
+        if (!response.ok) return;
+        const data = await response.json();
+        if (GM_getValue(PRESET_CONNECT)?.nonce !== request.nonce || Date.now() >= request.expires
+            || !/^mps_[a-f0-9]{64}$/.test(data.grant) || !Number.isSafeInteger(data.expires)) return;
+        GM_setValue(PRESET_SESSION, { grant: data.grant, expires: data.expires });
+        GM_deleteValue(PRESET_CONNECT);
+    } catch (_) { /* The grading tab keeps the sign-in action available. */ }
+}
+
+async function requestCloudPreset(command) {
+    const auth = markerPresetSession();
+    if (!auth) throw Error('sign_in_required');
+    try {
+        const result = await markerServiceRequest(PRESET_ENDPOINT, command, auth.grant, undefined, 'POST', 60000);
+        if (markerPresetSession()?.grant !== auth.grant) throw Error('sign_in_required');
+        return result;
+    } catch (err) {
+        if (err.status === 401) {
+            if (markerPresetSession()?.grant === auth.grant) GM_deleteValue(PRESET_SESSION);
+            throw Error('sign_in_required');
+        }
+        throw err;
+    }
+}
+
+function markerSource(name, value) {
+    const key = PRESET_SOURCE + name;
+    if (value === null) GM_deleteValue(key);
+    else if (value) GM_setValue(key, value);
+    else return GM_getValue(key, null);
+}
+
+function cloudPresetPath(entry, items) {
+    const names = [entry.name];
+    const seen = new Set([entry.id]);
+    while (entry.parent && !seen.has(entry.parent)) {
+        seen.add(entry.parent);
+        entry = items.find(item => item.id === entry.parent);
+        if (!entry) break;
+        names.unshift(entry.name);
+    }
+    return names.join(' / ');
+}
+
+async function publishMarkerPreset(document, link, share, command = requestCloudPreset) {
+    const list = await command({ action: 'list' });
+    let existing = link?.id ? list.items.find(item => item.id === link.id && !item.folder) : null;
+    if (link?.id && !existing) throw Error('missing_source');
+    if (existing && existing.revision !== link.revision) throw Error('changed');
+    const name = existing?.name || document.name;
+    const parent = existing?.parent || '';
+    const updated = await command({ action: 'save', name, parent, id: existing?.id,
+        revision: existing?.revision, preset: document.preset });
+    const item = updated.items.find(row => row.name === name && row.parent === parent && !row.folder);
+    if (!item) throw Error('changed');
+    markerSource(document.name, { id: item.id, revision: item.revision });
+    if (!share || (item.code && item.share)) return item;
+    const shared = await command({ action: 'share', id: item.id, revision: item.revision });
+    const result = shared.items.find(row => row.id === item.id);
+    if (!result?.code || !result.share) throw Error('changed');
+    markerSource(document.name, { id: result.id, revision: result.revision });
+    return result;
+}
+
 function markerManagedAccount() {
     try {
         const account = GM_getValue(MARKER_ACCOUNT_KEY, null);
@@ -119,7 +211,7 @@ function markerUploadCredential() {
 }
 
 function markerServiceRequest(path, body, token, signal, method = 'POST', timeoutMs) {
-    const url = (path === '/v1/portal/connection' ? MARKER_TOOLS_ORIGIN : MARKER_SERVICE_ORIGIN) + path;
+    const url = (path === '/v1/portal/connection' || path === '/v1/portal/presets' ? MARKER_TOOLS_ORIGIN : MARKER_SERVICE_ORIGIN) + path;
     return new Promise((resolve, reject) => {
         let request;
         const fail = error => {

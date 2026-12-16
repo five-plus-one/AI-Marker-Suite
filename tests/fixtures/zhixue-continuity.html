@@ -29,7 +29,8 @@ const storage = {
   'ai-grading-presets': JSON.stringify({
     active: 'Fixture', bindings: { [homework ? homeworkTask : examTask]: 'Fixture' },
     list: { Fixture: { question: '合成题', answer: '参考答案', rubric: '按步骤给分', workflowId: 'fixture',
-      gradingMode: homework ? 'unattended' : 'normal', retryPolicy: { unattendedRetries: 0 },
+      gradingMode: homework ? 'unattended' : 'normal',
+      retryPolicy: { maxRetries: 0, unattendedRetries: 0, autoResume: false },
       scoring: { maxScore: 10, roundStep: 1 }, blankDetection: { enabled: false } } }
   }),
   'ai-grading-providers-v2': JSON.stringify({ providers: {
@@ -141,6 +142,7 @@ if (homework) {
     }
     await clickGrade();
     await until(() => state.isPaused, '旧卷仍可见时保持暂停');
+    check(!state.pendingResume && button().textContent === '继续批改', '手动继续模式保留教师操作');
     check(effects.requests.length === 1 && effects.submits.join() === 'A', '旧卷只评分并提交一次');
     if (homework) {
       view.curTopicItem = topic;

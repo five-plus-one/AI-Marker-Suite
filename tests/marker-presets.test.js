@@ -7,6 +7,37 @@ const { webcrypto } = require('node:crypto');
 const source = fs.readFileSync(path.join(__dirname, '../src/core/marker-account.js'), 'utf8');
 const origin = 'https://tools.aimarking.five-plus-one.com';
 
+test('分享码、工具站链接和文件夹路径', () => {
+    const { ctx } = bridge();
+    const key = 'a'.repeat(64) + '.' + 'b'.repeat(48);
+    assert.equal(ctx.markerShareKey('abcd-efgh ijkl-mnop'), 'ABCDEFGHIJKLMNOP');
+    assert.equal(ctx.markerShareKey(origin + '/#presets=' + key), key);
+    assert.equal(ctx.markerShareKey('https://example.org/#presets=' + key), '');
+    assert.equal(ctx.markerShareKey('invalid'), '');
+    assert.equal(ctx.cloudPresetPath({ id:'a', parent:'b', name:'阅读' }, [{ id:'b', name:'语文' }]), '语文 / 阅读');
+});
+
+test('首次分享、后续更新沿用链接和分享码，远端先修改时停止写入', async () => {
+    const {ctx} = bridge();
+    const doc = { name:'方案', preset:{ answer:'A', rubric:'B' } };
+    const items = [];
+    const calls = [];
+    const cmd = async c => {
+        calls.push(c.action);
+        if (c.action === 'save') items[0] = { ...items[0], name:c.name, parent:c.parent, id:'id', revision:'saved' };
+        if (c.action === 'share') Object.assign(items[0], { revision:'shared', code:'ABCDEFGHIJKLMNOP', share:'link' });
+        return {items};
+    };
+    const created = await ctx.publishMarkerPreset(doc, null, true, cmd);
+    assert.equal(created.code, 'ABCDEFGHIJKLMNOP');
+    assert.equal(ctx.markerSource(doc.name).revision, 'shared');
+    const updated = await ctx.publishMarkerPreset(doc, ctx.markerSource(doc.name), true, cmd);
+    assert.equal(updated.share, created.share);
+    items[0].revision = 'other';
+    await assert.rejects(ctx.publishMarkerPreset(doc, ctx.markerSource(doc.name), false, cmd), /changed/);
+    assert.deepEqual(calls, ['list','save','share','list','save','list']);
+});
+
 function bridge() {
     const storage = new Map();
     const local = {
