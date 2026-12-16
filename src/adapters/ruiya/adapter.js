@@ -761,7 +761,6 @@ const OnlyEtsMarkviewAdapter = Object.assign(Object.create(RuiyaAdapter), {
             if (GM_getValue(JTYJY_RESUME)?.nonce !== nonce) return false;
             sessionStorage.setItem(JTYJY_RESUME, nonce);
             this._reopened = true;
-            this._savedSinceReopen = 0;
             this._collected = null;
             window.location.reload();
             return true;
@@ -783,7 +782,6 @@ const OnlyEtsMarkviewAdapter = Object.assign(Object.create(RuiyaAdapter), {
         if (ticket?.nonce !== nonce) return;
         GM_deleteValue(JTYJY_RESUME);
         this._reopened = true;
-        this._savedSinceReopen = 0;
         if (performance.getEntriesByType('navigation')[0]?.type !== 'reload') return;
         const state = window.aiGradingState;
         const idle = () => !state.isRunning && !state.isPaused && !state.isRegrading && !state.activeRun
@@ -828,7 +826,8 @@ const OnlyEtsMarkviewAdapter = Object.assign(Object.create(RuiyaAdapter), {
                 ? await jtyjyTaskDigest(this).catch(() => null) : null;
             if (guard.signal?.aborted || guard.isCurrent?.() === false || !this._matches(filled)) return false;
             if (!await this._save(filled, submit, guard, digest)) return false;
-            if (this._reopened && ++this._savedSinceReopen >= 3) this._reopened = false;
+            // 收到平台成功回执才允许下一次恢复，避免同一次失效反复刷新。
+            this._reopened = false;
             this._submitted = filled.paper;
             this.lastSubmitError = '';
             return true;
