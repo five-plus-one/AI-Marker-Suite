@@ -1082,10 +1082,8 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
                         canReopenTask: () => !runContext.manual && isGradingContextCurrent(runContext)
                             && mode === (PresetManager.getCurrentConfig()?.gradingMode || 'normal')
                             && (mode !== 'trial' || confirmedByUser)
-                            && getAutoResumePolicy(runContext.configuration).enabled
                             && (typeof isGradingSettingsOpen !== 'function' || !isGradingSettingsOpen())
-                            && !window.aiGradingState.hasUnsavedChanges && PresetManager.data.active === runContext.presetName
-                            && (mode !== 'unattended' || getUnattendedRetryLimit(runContext.configuration) > 0),
+                            && !window.aiGradingState.hasUnsavedChanges && PresetManager.data.active === runContext.presetName,
                         signal: runContext.controller.signal,
                         isCurrent: () => {
                             try { requireGradingContextTarget(runContext); return true; } catch (_) { return false; }

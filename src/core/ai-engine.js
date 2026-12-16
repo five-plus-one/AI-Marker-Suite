@@ -90,7 +90,15 @@ function refreshOfficialApiRoutes() {
     return officialApiRoutingRequest;
 }
 
-function requestPublicConfiguration(url, maxSize) {
+async function retryConfiguration(read) {
+    for (const delay of [0, 1000, 3000]) {
+        if (delay) await new Promise(resolve => setTimeout(resolve, delay));
+        const value = await read();
+        if (value !== undefined) return value;
+    }
+}
+
+function requestPublicConfiguration(url, maxSize, timeout = 3000) {
     return new Promise(resolve => {
         let request, settled = false;
         const finish = value => {
@@ -99,10 +107,10 @@ function requestPublicConfiguration(url, maxSize) {
             clearTimeout(timer);
             resolve(value);
         };
-        const timer = setTimeout(() => { finish(); request?.abort(); }, 3000);
+        const timer = setTimeout(() => { finish(); request?.abort?.(); }, timeout);
         try {
             request = GM_xmlhttpRequest({
-                method: 'GET', url, anonymous: true, redirect: 'error', nocache: true,
+                method: 'GET', url, anonymous: true, redirect: 'error', nocache: true, timeout,
                 onload(response) {
                     if (response.status !== 200 || (response.finalUrl && response.finalUrl !== url)
                         || typeof response.responseText !== 'string' || response.responseText.length > maxSize) {
@@ -184,14 +192,36 @@ function refreshOfficialModelCatalog() {
     if (!url || (officialModelCheckedAt !== null && Date.now() - officialModelCheckedAt < 300000)) return null;
     officialModelCheckedAt = Date.now();
     readOfficialModelCache();
-    officialModelRequest = requestPublicConfiguration(url, 16384).then(value => {
+    officialModelRequest = retryConfiguration(async () => {
+        const value = await requestPublicConfiguration(url, 16384, 15000);
         readOfficialModelCache();
         if (applyOfficialModelCatalog(value)) {
             try { GM_setValue(OFFICIAL_MODEL_CACHE, officialModelCatalog); }
             catch (_) { /* 本页仍可使用当前目录。 */ }
+            return true;
         }
+        if (officialModelCatalog.revision > 0 && value?.revision === officialModelCatalog.revision) return true;
     }).finally(() => { officialModelRequest = null; });
     return officialModelRequest;
+}
+
+let configurationRefreshStarted = false;
+function startConfigurationRefresh() {
+    if (configurationRefreshStarted) return;
+    configurationRefreshStarted = true;
+    const refresh = () => {
+        document.getElementById('ai-grading-settings')?.dispatchEvent(new Event('marker-quick-model-refresh'));
+        void refreshOfficialModelCatalog();
+        if (officialModelAccess) void refreshOfficialModelAccess();
+        void renderChangelog();
+    };
+    setInterval(refresh, 30 * 60 * 1000);
+    window.addEventListener('online', refresh);
+    window.addEventListener('pageshow', refresh);
+    document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) refresh();
+    });
+    void refreshOfficialModelCatalog();
 }
 
 function refreshOfficialModelAccess() {
@@ -215,15 +245,17 @@ function refreshOfficialModelAccess() {
     if (sameCredential && (previous.request || Date.now() - previous.checkedAt < 300000)) return previous.request;
     const access = { url, apiKey, checkedAt: Date.now(), ids: sameCredential ? previous.ids : undefined };
     officialModelAccess = access;
-    access.request = new Promise(resolve => {
+    access.request = retryConfiguration(() => new Promise(resolve => {
+        if (officialModelAccess !== access) return resolve(null);
         let timer, request;
         const finish = ids => { clearTimeout(timer); resolve(ids); };
-        timer = setTimeout(() => { finish(); request?.abort(); }, 3000);
+        timer = setTimeout(() => { finish(); request?.abort?.(); }, 15000);
         try {
             request = GM_xmlhttpRequest({
-                method: 'GET', url, anonymous: true, redirect: 'error', timeout: 3000,
+                method: 'GET', url, anonymous: true, redirect: 'error', timeout: 15000,
                 headers: { Authorization: `Bearer ${apiKey}` },
                 onload(response) {
+                    if (response.status >= 400 && response.status < 500 && response.status !== 408) return finish(null);
                     if (response.status !== 200 || (response.finalUrl && response.finalUrl !== url) ||
                         typeof response.responseText !== 'string' || response.responseText.length > 1048576) return finish();
                     try {
@@ -237,7 +269,7 @@ function refreshOfficialModelAccess() {
                 onerror: () => finish(), ontimeout: () => finish(), onabort: () => finish()
             });
         } catch (_) { finish(); }
-    }).then(ids => {
+    })).then(ids => {
         if (ids) access.ids = ids;
     }).finally(() => { access.request = null; });
     return access.request;

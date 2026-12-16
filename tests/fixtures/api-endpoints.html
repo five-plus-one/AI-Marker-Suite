@@ -420,11 +420,12 @@ window.GM_xmlhttpRequest = request => {
         handleProviderChange();
         check(get('official-endpoint-field').hidden && !custom.hidden && get('api-endpoint').value.includes('api.openai.com'), '自定义服务保持网关配置');
         check(get('manual-api-field').open && get('official-account-field').hidden, '自定义服务直接展示手填设置');
+        await officialModelRequest;
         const routingRequests = cloudRequests.filter(request => request.url === SCRIPT_CONFIG.API_ROUTING_URL);
         const modelRequests = cloudRequests.filter(request => request.url === SCRIPT_CONFIG.API_MODELS_URL);
-        check(routingRequests.length === 1 && modelRequests.length === 1 &&
+        check(routingRequests.length === 1 && modelRequests.length === 3 &&
             [...routingRequests, ...modelRequests].every(request => request.anonymous && !request.headers),
-            '线路和模型目录的读取独立于密钥与答卷');
+            '线路和模型目录的读取及两次重试均独立于密钥与答卷');
         const cloudMain = 'https://regional-fixture.ai.five-plus-one.com/v1/chat/completions';
         cloudPolicy = { revision: 2, official: { endpoint: cloudMain, backupEndpoint: shanghai } };
         officialApiRoutingChecked = 0;
