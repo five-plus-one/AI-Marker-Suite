@@ -75,6 +75,45 @@ test('小闲用括号显示末级题号时读取本题图片，并拒绝其他�
     assert.equal(other.a.fillScores([3]), false);
 });
 
+test('小闲联考用任务中的显示题号核对给分栏，按原题块读取图片', async () => {
+    const h = setup({ examId: 18000, number: '2.4', title: '18(1)' });
+    const task = h.a.getTaskIdentifier();
+    h.p.location.questionsInfo[0].ques_name = '18(1)';
+    assert.equal(h.a.getTaskIdentifier(), task);
+    assert.equal(h.a.getQuestionContext()?.question, '18(1)');
+    assert.equal(h.a.getScoreInputs()[0].label, '18(1)');
+    const [url] = await h.a.gatherAnswerImages();
+    assert.match(url, /\/2\.4_0_0\.png/);
+    assert.equal(await h.a.fetchImageAsBase64(url), 'cropped');
+    assert.equal(h.a.fillScores([3]), true);
+    h.p.location.questionsInfo[0].ques_name = '18(2)';
+    assert.equal(h.a.getPaperIdentity(), null);
+    assert.equal(await h.a.submitGrade(), false);
+    assert.equal(h.history.length, 0);
+});
+
+test('小闲显示题号只属于当前题，仍需核对满分和图片编号', async () => {
+    for (const change of [
+        h => { h.p.location.questionsInfo[0].ques_name = '18(2)'; },
+        h => { h.p.location.questionsInfo[0].ques_name = ''; },
+        h => { h.sb.document.querySelector('#dragDiv').textContent = '18(1)（5分）'; },
+        h => {
+            const image = h.row().images[0];
+            image.urls[0] = image.urls[0].replace('2.4_', '18(1)_');
+            h.canvas.__reactInternalInstance$fixture._currentElement._owner._instance.props.url = image.urls[0];
+            h.sync();
+        },
+    ]) {
+        const h = setup({ examId: 18000, number: '2.4', title: '18(1)' });
+        h.p.location.questionsInfo[0].ques_name = '18(1)';
+        h.p.location.questionsInfo.push({ number: '2.5', ques_name: '18(1)' });
+        change(h);
+        assert.equal((await h.a.gatherAnswerImages()).length, 0);
+        assert.equal(h.a.fillScores([3]), false);
+        assert.equal(h.input.writes, 0);
+    }
+});
+
 test('小闲零分、满分、半分遵循题目规则，非法分不写入', () => {
     const { a, input } = setup();
     for (const score of [null, '', true, NaN, Infinity, -1, 6.5, 2.25, '2x']) {

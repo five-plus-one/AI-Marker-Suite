@@ -14,9 +14,16 @@ for (const route of ['/AMEQP/Webroot/mar/', '/ameqp/Webroot/mar/']) {
     if (!matchingRules.includes(`*://*${route}*`)) throw new Error(`Missing AMEQP entry ${route}`);
 }
 if (!matchingRules.includes('*://jtyjy.onlyets.com/mark/v6/view/*')) throw Error('缺少金太阳阅卷入口');
+if (!matchingRules.includes('*://ls.xiaoxianai.cn/*')) throw Error('缺少小闲站内跳转入口');
 if (!matchingRules.includes('*://smartedu.mydongtai.cn/dnpc/*')) throw Error('缺少东台智慧测评入口');
+for (const host of ['z20esu.com', '*.z20esu.com']) {
+    if (!matchingRules.includes('*://' + host + '/exam/teacher/index.jsp*')) throw Error('缺少 Z20 教师入口');
+}
 const results = [];
 const cases = [...M.ADAPTERS,
+    ...['z20esu.com', 'campus.region.z20esu.com'].map(host => ({
+        dir: 'z20esu', id: 'z20esu', own: { host, path: '/exam/teacher/index.jsp' }
+    })),
     { dir: 'jzsmartedu', id: 'dongtai', label: '东台智慧测评单评',
         own: { ...M.ADAPTERS.find(item => item.id === 'jzsmartedu').own, host: 'smartedu.mydongtai.cn' } },
     { dir: 'unknown', label: '东台登录', own: { host: 'smartedu.mydongtai.cn', path: '/dnpc/', hash: '#/login' } }, ...Q.deployments.map(form => ({ dir: 'qiguang', id: 'qiguang', label: form.label, own: form })),
