@@ -53,7 +53,8 @@ function fixture() {
         saved.push(vm.answers[0].scoring);
         vm.answers[0].status = 1;
         topic.markedNum++;
-        if (topic.markedNum < topic.markingNum) show('B');
+        topic.markingNum--;
+        if (topic.markingNum > 0) show('B');
     }
     show('A');
     return { adapter, page, vm, image, layer, topic, show, saved, input, button, automatic, step };
@@ -101,6 +102,20 @@ test('数字校本考试读取原图，零分保存后核对换卷及末卷完�
     assert.equal(adapter.prepareGrading(), false);
 });
 
+test('数字校本考试按剩余份数核对首卷、过半和末卷', async () => {
+    for (const [marked, remaining] of [[0, 435], [220, 215], [434, 1], [435, 0]]) {
+        const { adapter, topic, saved } = fixture();
+        topic.markedNum = marked;
+        topic.markingNum = remaining;
+        const [url] = await adapter.gatherAnswerImages();
+        assert.equal(await adapter.fillScores([2]), true);
+        assert.equal(await adapter.submitGrade(), remaining > 0);
+        assert.deepEqual(saved, remaining ? [2] : []);
+        assert.equal(adapter.isGradingTaskComplete(), remaining === 1);
+        if (remaining > 1) assert.equal(await adapter.waitForNextPaper(url), true);
+    }
+});
+
 test('数字校本考试拒绝混卷、未加载画布、分步打分、问题卷、复评和仲裁', () => {
     for (const change of [
         f => f.image.imgUrl += '.old', f => f.layer.imgLoading = true, f => f.image.imgLoadingFailed = true,
@@ -132,7 +147,11 @@ test('数字校本考试在下载、填分和提交前核对同一份答卷及�
 });
 
 test('数字校本考试换图或进度单独变化时保留人工核对', async () => {
-    for (const change of [f => f.show('B'), f => f.topic.markedNum++, f => f.layer.answer.status = 1]) {
+    for (const change of [f => f.show('B'), f => f.topic.markedNum++, f => f.layer.answer.status = 1,
+        f => { f.topic.markedNum++; f.topic.markingNum--; },
+        f => { f.layer.answer.status = 1; f.topic.markedNum++; },
+        f => { f.layer.answer.status = 1; f.topic.markingNum--; },
+        f => { f.layer.answer.status = 1; f.layer.answer.scoring = 2; f.topic.markedNum++; f.topic.markingNum--; }]) {
         const f = fixture();
         f.adapter._gatheredPaperSnapshot = f.adapter._paperSnapshot();
         f.button.click = () => change(f);
