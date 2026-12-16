@@ -15,10 +15,19 @@ const Z20esuAdapter = {
         if (!this.shouldInitialize()) return null;
         const frame = document.querySelector('frame#mainFrame');
         const doc = frame?.contentDocument;
-        if (!doc || doc.readyState === 'loading' || !frame.getClientRects().length) return null;
+        if (!doc || !frame.getClientRects().length) return null;
         const url = new URL(doc.URL);
-        if (url.origin !== window.location.origin || url.pathname !== '/exam/teacher/test_paper.jsp') return null;
-        const exam = url.searchParams.get('paper_id');
+        const result = url.pathname === '/exam/teacher/score_OK.jsp';
+        if (url.origin !== window.location.origin || (!result && url.pathname !== '/exam/teacher/test_paper.jsp')) {
+            this._exam = null;
+            return null;
+        }
+        if (doc.readyState === 'loading') return null;
+        // POST 直接返回下一份正评表单，地址栏可能没有试卷参数。
+        const queryExam = url.searchParams.get('paper_id');
+        const formExam = doc.querySelector('#form3 input[name="paper_id"]')?.value;
+        if (queryExam && formExam && queryExam !== formExam) return null;
+        const exam = queryExam ?? formExam ?? (result && this._exam?.frame === frame ? this._exam.id : null);
         const question = doc.querySelector('#b select[name="que_id"]');
         const label = question?.selectedOptions[0]?.text.trim();
         const input = doc.querySelector('#b input#sco[name="score"]');
@@ -33,6 +42,7 @@ const Z20esuAdapter = {
             .filter(button => !button.disabled && /^\d+(?:\.\d+)?$/.test(button.value))
             .map(button => Number(button.value));
         if (!(maxScore > 0) || !marks.includes(0) || !marks.includes(maxScore)) return null;
+        this._exam = { frame, id: exam };
         const task = 'z20esu_' + JSON.stringify([url.origin, exam, question.value, label]);
         const labels = Array.from(doc.querySelectorAll('#b .H1'), el => el.textContent.trim());
         const read = pattern => labels.map(text => text.match(pattern)?.[1]).find(Boolean);
@@ -45,12 +55,23 @@ const Z20esuAdapter = {
             && src && src === image.src && new URL(src).origin === url.origin
             && new URL(src).pathname === '/exam/showimage' && new URL(src).searchParams.has('path');
         const id = ready ? JSON.stringify([task, serial, src]) : null;
-        return { doc, task, label, serial, count, image, src, id, input, submit, maxScore, marks };
+        return { frame, doc, task, label, serial, count, image, src, id, input, submit, maxScore, marks };
     },
 
-    isMarkingPage() { return !!this._page(); },
-    async detectMarkingPage() { return this.isMarkingPage(); },
-    getTaskIdentifier() { return this._page()?.task || ''; },
+    // 换卷期间只保留任务标识。取图、填分和确认回执仍需完整的新页面。
+    _transitionTask() {
+        const frame = document.querySelector('frame#mainFrame');
+        if (!this._transition || this._transition.frame !== frame || !this.shouldInitialize()) return '';
+        const doc = frame?.contentDocument;
+        if (!doc || !frame.getClientRects().length) return '';
+        const url = new URL(doc.URL);
+        return url.origin === window.location.origin && url.pathname === '/exam/teacher/score_OK.jsp'
+            ? this._transition.task : '';
+    },
+
+    isMarkingPage() { return !!this.getTaskIdentifier(); },
+    async detectMarkingPage() { return !!this._page(); },
+    getTaskIdentifier() { return this._page()?.task || this._transitionTask(); },
     getPaperIdentity() { return this._page()?.id || null; },
     getScoreInputs() {
         const page = this._page();
@@ -129,11 +150,12 @@ const Z20esuAdapter = {
             this._sent = pending.id;
             this._receipt = null;
             this.lastSubmitError = '请在进度查询或正评回评中核对本卷是否已保存。';
+            this._transition = { frame: pending.frame, task: pending.task };
             pending.submit.click();
-            for (let i = 0; i < 80; i++) {
+            for (let i = 0; i < 120; i++) {
                 if (guard?.signal?.aborted) return false;
                 const next = this._page();
-                if (next && next.task !== pending.task) return false;
+                if (next && (next.frame !== pending.frame || next.task !== pending.task)) return false;
                 if (next?.id && next.serial !== pending.serial && next.src !== pending.src
                     && next.count === pending.count + 1 && !next.input.value.trim()) {
                     this._receipt = { from: pending.id, to: next.id, task: next.task };
@@ -144,6 +166,7 @@ const Z20esuAdapter = {
             }
             return false;
         } finally {
+            this._transition = null;
             this._submitting = false;
         }
     },

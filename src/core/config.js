@@ -3,7 +3,7 @@
 
 const SCRIPT_CONFIG = {
     /** 当前脚本版本号，修改此处即可同步更新所有引用 */
-    VERSION: '1.21.57.0',
+    VERSION: '1.21.57.1',
 
     /** 轻量级更新检查 UL（优先使用，~1KB）—— stable 渠道默认值 */
     MANIFEST_URL: 'https://auto-update.aimarking.five-plus-one.com/ota/manifest.json',
@@ -47,6 +47,10 @@ const SCRIPT_CONFIG = {
      * 运行时从远端 manifest.json 加载，此处作为构建时的数据源
      */
     CHANGELOG: {
+        '1.21.57.1': [
+            '【修复】浙江省 Z20 联盟正评提交后可继续核对下一份答卷。',
+            '【优化】模型列表和更新日志加载较慢时自动重试，长时间阅卷时定期刷新。',
+        ],
         '1.21.57': [
             '【新平台】浙江省 Z20 联盟支持正评试卷，按题读取答卷原图、核对总分和已评进度。不同站点可分别绑定评分方案。',
         ],
