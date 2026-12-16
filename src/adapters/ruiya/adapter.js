@@ -626,7 +626,24 @@ const RuiyaAdapter = {
     },
 };
 
+const JTYJY_HOST = 'jtyjy.onlyets.com';
+const JTYJY_RESUME = 'ai-marker-jtyjy-reopen';
+const isJtyjyExpired = result => typeof result === 'string' && /^9验证失效啦[，,]请重新登录[！!。]?$/.test(result.trim());
+
+// 重新进入可能分配另一份卷。只保留任务与评分方案的摘要，恢复时从取图开始。
+async function jtyjyTaskDigest(adapter) {
+    const question = readGradingQuestionContext(adapter);
+    const task = adapter.getGradingTaskIdentifier();
+    const preset = PresetManager.getCurrentConfig();
+    if (!question || !task || !preset || !PresetManager.data.active) return null;
+    const key = JSON.stringify([task, question.key, document.querySelector('#lblSub')?.textContent.trim(),
+        PresetManager.data.active, preset]);
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key));
+    return Array.from(new Uint8Array(digest)).join('.');
+}
+
 const OnlyEtsMarkviewAdapter = Object.assign(Object.create(RuiyaAdapter), {
+    requiresSubmissionReceipt: window.location.hostname === JTYJY_HOST,
     questionContextOptional: false,
     useDetectedScoreStep: isOnlyEtsV6Host(window.location.hostname),
     getGradingTaskIdentifier() { return this.isMarkingPage() ? this.getTaskIdentifier() : ''; },
@@ -736,6 +753,65 @@ const OnlyEtsMarkviewAdapter = Object.assign(Object.create(RuiyaAdapter), {
                 && Number(element.value) === filled.scores[index]
                 && (!allowedScores || allowedScores.includes(filled.scores[index])));
     },
+    _reopenTask(digest) {
+        if (!digest || this._reopened || window.location.hostname !== JTYJY_HOST) return false;
+        try {
+            const nonce = crypto.randomUUID();
+            GM_setValue(JTYJY_RESUME, { nonce, digest, until: Date.now() + 60000 });
+            if (GM_getValue(JTYJY_RESUME)?.nonce !== nonce) return false;
+            sessionStorage.setItem(JTYJY_RESUME, nonce);
+            this._reopened = true;
+            this._savedSinceReopen = 0;
+            this._collected = null;
+            window.location.reload();
+            return true;
+        } catch (_) {
+            return false;
+        }
+    },
+    hasReopenedTask() {
+        try {
+            return window.location.hostname === JTYJY_HOST && !!sessionStorage.getItem(JTYJY_RESUME);
+        } catch (_) { return false; }
+    },
+    async resumeReopenedTask() {
+        if (window.location.hostname !== JTYJY_HOST) return;
+        const nonce = sessionStorage.getItem(JTYJY_RESUME);
+        if (!nonce) return;
+        sessionStorage.removeItem(JTYJY_RESUME);
+        const ticket = GM_getValue(JTYJY_RESUME);
+        if (ticket?.nonce !== nonce) return;
+        GM_deleteValue(JTYJY_RESUME);
+        this._reopened = true;
+        this._savedSinceReopen = 0;
+        if (performance.getEntriesByType('navigation')[0]?.type !== 'reload') return;
+        const state = window.aiGradingState;
+        const idle = () => !state.isRunning && !state.isPaused && !state.isRegrading && !state.activeRun
+            && !state.hasUnsavedChanges && !isGradingSettingsOpen() && !(state.batchProgress?.reached && !state.batchProgress.limitExempt)
+            && !sessionStorage.getItem('ai-grading-regrade')
+            && !sessionStorage.getItem('ai-grading-auto-resume') && this === window.__AI_MARKER_ADAPTER__;
+        for (let n = 0; n < 40 && idle() && !this._paper(); n++) {
+            await new Promise(resolve => setTimeout(resolve, RUIYA_TIMING.IMAGE_POLL_MS));
+        }
+        if (!idle()) return;
+        const paperId = this.getPaperIdentity();
+        this._visible('#tipsModal .close')?.click();
+        if (this._visible(RUIYA_SELECTORS.TIPS_MODAL)) {
+            await new Promise(resolve => setTimeout(resolve, 500));
+        }
+        const digest = await jtyjyTaskDigest(this);
+        if (!idle()) return;
+        if (!digest || digest !== ticket.digest || !(Date.now() < ticket.until)
+            || !paperId || this.getPaperIdentity() !== paperId || this._visible(RUIYA_SELECTORS.TIPS_MODAL)
+            || !document.querySelector(RUIYA_SELECTORS.MODE_KEYBOARD)?.checked
+            || this._visible(RUIYA_SELECTORS.ZERO_MODAL) || this._visible(RUIYA_SELECTORS.TIPS_DP_MODAL)
+            || this._visible(RUIYA_SELECTORS.DIST_MODAL) || this.getScoreInputs(true).some(i => i.element.value !== '')) {
+            showToast('阅卷页已重新打开，请核对题目和评分方案后继续');
+            return;
+        }
+        showToast('已重新进入金太阳，正在重新读取答卷');
+        toggleAutoGrading();
+    },
     async submitGrade(guard = {}) {
         const filled = this._filled;
         this._filled = null;
@@ -748,14 +824,18 @@ const OnlyEtsMarkviewAdapter = Object.assign(Object.create(RuiyaAdapter), {
             const submit = this._visible(RUIYA_SELECTORS.SUBMIT_BUTTON);
             if (guard.signal?.aborted || guard.isCurrent?.() === false || !this._matches(filled)
                 || this._visible(RUIYA_SELECTORS.ZERO_MODAL) || !submit || submit.disabled) return false;
-            if (!await this._save(filled, submit, guard)) return false;
+            const digest = window.location.hostname === JTYJY_HOST && !this._reopened && guard.canReopenTask?.()
+                ? await jtyjyTaskDigest(this).catch(() => null) : null;
+            if (guard.signal?.aborted || guard.isCurrent?.() === false || !this._matches(filled)) return false;
+            if (!await this._save(filled, submit, guard, digest)) return false;
+            if (this._reopened && ++this._savedSinceReopen >= 3) this._reopened = false;
             this._submitted = filled.paper;
             this.lastSubmitError = '';
             return true;
         } catch (_) { return false; }
         finally { this._saving = false; }
     },
-    _save(filled, submit, guard) {
+    _save(filled, submit, guard, digest) {
         const adapter = this, page = typeof unsafeWindow === 'undefined' ? window : unsafeWindow;
         const proto = page.XMLHttpRequest.prototype, originalOpen = proto.open, originalSend = proto.send;
         const candidates = new WeakSet(), total = filled.scores.reduce((sum, score) => sum + score, 0);
@@ -780,9 +860,37 @@ const OnlyEtsMarkviewAdapter = Object.assign(Object.create(RuiyaAdapter), {
                 resolve(ok);
             };
             const cancel = () => finish(false);
+            // 原站在 success 内直接弹窗并跳转，loadend 只能在弹窗关闭后收到。
+            // 仅包裹本次原生点击发起的保存。其他响应继续由原站处理。
+            const click = button => {
+                const jq = digest && page.jQuery;
+                const ajax = jq?.ajax;
+                if (typeof ajax !== 'function') return button.click();
+                function save(options, ...args) {
+                    if (options?.url !== '/api/markview/mark/' || options.type !== 'POST'
+                        || typeof options.success !== 'function') return ajax.call(this, options, ...args);
+                    const success = options.success;
+                    return ajax.call(this, { ...options, success(data, ...rest) {
+                        try {
+                            if (!finished && request?.status === 200 && isJtyjyExpired(data?.result)
+                                && guard.canReopenTask() && active() && adapter._reopenTask(digest)) {
+                                adapter.lastSubmitError = '金太阳未保存本次评分，正在重新进入阅卷页';
+                                cancel();
+                                return;
+                            }
+                        } catch (_) { /* 由原站提示并返回考试中心 */ }
+                        return success.call(this, data, ...rest);
+                    } }, ...args);
+                }
+                try { jq.ajax = save; button.click(); }
+                finally { if (jq.ajax === save) jq.ajax = ajax; }
+            };
             const received = () => {
                 try {
                     const data = request.responseType === 'json' ? request.response : JSON.parse(request.responseText);
+                    if (window.location.hostname === JTYJY_HOST && isJtyjyExpired(data?.result)) {
+                        adapter.lastSubmitError = '金太阳阅卷验证已失效，请从考试中心重新进入并核对已阅记录';
+                    }
                     finish(!guard.signal?.aborted && adapter.getGradingTaskIdentifier() === filled.paper.task
                         && request.status >= 200 && request.status < 300 && typeof data?.result === 'string' && data.result.startsWith('0'));
                 } catch (_) { cancel(); }
@@ -832,11 +940,11 @@ const OnlyEtsMarkviewAdapter = Object.assign(Object.create(RuiyaAdapter), {
                 try {
                     await guard.verify?.();
                     if (finished || !active() || adapter._visible(RUIYA_SELECTORS.ZERO_MODAL_OK) !== button) cancel();
-                    else button.click();
+                    else click(button);
                 } catch (_) { cancel(); }
             }, RUIYA_TIMING.MODAL_WATCH_POLL_MS);
             guard.signal?.addEventListener('abort', cancel, { once: true });
-            try { proto.open = open; proto.send = send; submit.click(); }
+            try { proto.open = open; proto.send = send; click(submit); }
             catch (_) { cancel(); }
         });
     },

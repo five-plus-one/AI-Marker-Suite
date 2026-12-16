@@ -111,6 +111,7 @@
                     sent++;
                     this.status = 200;
                     this.responseText = JSON.stringify({ result: response });
+                    this.success?.(JSON.parse(this.responseText));
                     this.dispatchEvent(new Event('loadend'));
                     if (!response.startsWith('0')) return;
                     if (completed) {
@@ -152,6 +153,49 @@
             wrongPaper = true;
             check(adapter.fillScores([0, 7]) && !await adapter.submitGrade() && sent === 1, '身份不符的保存请求被拒绝');
             wrongPaper = false;
+            if (jtyjy) {
+                const previous = button.onclick, reopen = adapter._reopenTask;
+                let reopens = 0, nativeErrors = 0;
+                const ajax = options => {
+                    const xhr = new XMLHttpRequest();
+                    xhr.open(options.type, options.url);
+                    xhr.success = options.success;
+                    xhr.send(options.data);
+                };
+                window.jQuery = { ajax };
+                button.onclick = () => window.jQuery.ajax({
+                    type: 'POST', url: '/api/markview/mark/',
+                    data: JSON.stringify({
+                        mtid: '练习卷 A', inum: 2,
+                        mark: { key: 'practice', stu: 'fixture-a', score: 7,
+                            items: inputs.map(({element}) => ({key: element.id.slice(3), score: Number(element.value)})) }
+                    }),
+                    success() { nativeErrors++; }
+                });
+                adapter._reopenTask = digest => {
+                    if (!digest) return false;
+                    reopens++;
+                    adapter._reopened = true;
+                    return true;
+                };
+                const rejected = async (result, enabled = true) => {
+                    response = result;
+                    const before = sent;
+                    return adapter.fillScores([0,7]) && !await adapter.submitGrade({canReopenTask: () => enabled})
+                        && sent === before + 1 && window.jQuery.ajax === ajax && !adapter._submitted;
+                };
+                const expired = '9验证失效啦，请重新登录';
+                check(await rejected('9当前任务已结束') && await rejected(expired, false)
+                    && nativeErrors === 2 && !reopens, '其他拒绝及手动核对交由原站处理');
+                check(await rejected(expired) && reopens === 1 && nativeErrors === 2,
+                    '明确验证失效后仅重新进入一次，原分数不计入已阅');
+                check(await rejected(expired) && nativeErrors === 3 && reopens === 1,
+                    '再次失效时暂停，保留原站登录提示');
+                adapter._reopenTask = reopen;
+                delete window.jQuery;
+                button.onclick = previous;
+                sent = 1;
+            }
             response = '0';
             check(adapter.fillScores([0, 0]) && await adapter.submitGrade(), '核对全零分确认和成功回执');
             check(await adapter.waitForNextPaper(image, { paperId, taskId }) && sent === 2 && confirmed === 1, '保存成功后识别同题新答卷');
