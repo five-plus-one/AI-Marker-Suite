@@ -100,16 +100,17 @@ async function downloadAsset(ctx,asset) {
   C.invariant(Number.isSafeInteger(asset.size) && asset.size>=0 && asset.size<=20*1024*1024,'Unexpected attachment size');
   const token=process.env.MARKER_RELEASE_READ_TOKEN;
   C.invariant(token,'Core release attachment reader is required');
-  const response=await fetch(url,{redirect:'error',signal:AbortSignal.timeout(60000),headers:{Authorization:'token '+token}});
-  C.invariant(response.ok && response.body,'Release attachment download failed (HTTP '+response.status+')');
-  const chunks=[];let size=0;
-  for await(const chunk of response.body) {
-    size+=chunk.length;
-    C.invariant(size<=asset.size,'Attachment exceeds its recorded size');
-    chunks.push(chunk);
-  }
-  C.invariant(size===asset.size,'Attachment size differs');
-  return Buffer.concat(chunks);
+  return C.fetchAndRead(url,{headers:{Authorization:'token '+token}},async response=>{
+    C.invariant(response.ok && response.body,'Release attachment download failed (HTTP '+response.status+')');
+    const chunks=[];let size=0;
+    for await(const chunk of response.body) {
+      size+=chunk.length;
+      C.invariant(size<=asset.size,'Attachment exceeds its recorded size');
+      chunks.push(chunk);
+    }
+    C.invariant(size===asset.size,'Attachment size differs');
+    return Buffer.concat(chunks);
+  });
 }
 async function publish(ctx,metadata,files,notes,io={}) {
   const api=io.api||C.api,json=io.json||C.apiJson,download=io.download||downloadAsset;
