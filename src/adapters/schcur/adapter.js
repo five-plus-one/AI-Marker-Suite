@@ -473,6 +473,16 @@ const SchcurExamAdapter = {
         return true;
     },
 
+    _confirmSave({ vm, topic, answer, identity, task }, score, before, remaining) {
+        // 平台同时更新已阅和剩余份数，原卷得分与两项进度都吻合才确认保存。
+        if (vm.isSubmiting || answer.status !== 1 || answer.isProblem !== 0 || answer.scoring !== score ||
+            topic.markedNum !== before + 1 || topic.markingNum !== remaining - 1) return false;
+        this._submitted = { identity, student: answer.studentId, task: task.key };
+        this._completed = topic.markingNum === 0;
+        this.lastSubmitError = '';
+        return true;
+    },
+
     async submitGrade(guard = {}) {
         const filled = this._filled;
         this._filled = null;
@@ -481,10 +491,10 @@ const SchcurExamAdapter = {
         await guard.verify?.();
         const paper = this._paper();
         if (!this._matches(paper, filled) || guard.signal?.aborted || guard.isCurrent?.() === false) return false;
-        const { vm, topic, answer, input, task, automatic, panel, identity } = paper;
-        const before = topic.markedNum, total = topic.markingNum;
+        const { vm, topic, input, task, automatic, panel } = paper;
+        const before = topic.markedNum, remaining = topic.markingNum;
         const button = panel.querySelector('button.correct-submit.is-jdt');
-        if (!Number.isInteger(before) || !Number.isInteger(total) || before < 0 || before >= total ||
+        if (!Number.isInteger(before) || !Number.isInteger(remaining) || before < 0 || remaining <= 0 ||
             (!automatic.checked && (!MarkingPaper.visible(button) || button.disabled ||
                 button.getAttribute('aria-disabled') === 'true' || button.textContent.trim() !== '提交'))) return false;
         this.lastSubmitError = '平台尚未确认保存，请先核对这份答卷的得分。';
@@ -494,16 +504,9 @@ const SchcurExamAdapter = {
             if (automatic.checked) input.dispatchEvent(new (this._page().KeyboardEvent)('keydown',
                 { bubbles: true, cancelable: true, key: 'Enter', code: 'Enter', keyCode: 13, which: 13 }));
             else button.click();
-            // 原站保存成功后更新原答卷状态和已阅份数，再切换下一份。换图本身不能作为回执。
             for (let i = 0; i < 120; i++) {
                 if (guard.signal?.aborted || task.key !== this.getTaskIdentifier()) return false;
-                if (answer.status === 1 && answer.isProblem === 0 && answer.scoring === filled.score &&
-                    topic.markedNum === before + 1 && topic.markingNum === total && !vm.isSubmiting) {
-                    this._submitted = { identity, student: answer.studentId, task: task.key };
-                    this._completed = topic.markedNum === total;
-                    this.lastSubmitError = '';
-                    return true;
-                }
+                if (this._confirmSave(paper, filled.score, before, remaining)) return true;
                 if (!vm.isSubmiting && i > 2) break;
                 await abortableGradingDelay(100, guard.signal);
             }
