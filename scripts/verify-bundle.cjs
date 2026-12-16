@@ -13,9 +13,12 @@ if (matchingRules.length === 0 || matchingRules.some(rule => !rule.startsWith('*
 for (const route of ['/AMEQP/Webroot/mar/', '/ameqp/Webroot/mar/']) {
     if (!matchingRules.includes(`*://*${route}*`)) throw new Error(`Missing AMEQP entry ${route}`);
 }
+if (!matchingRules.includes('*://jtyjy.onlyets.com/mark/v6/view/*')) throw Error('缺少金太阳阅卷入口');
 const results = [];
 const cases = [...M.ADAPTERS, ...Q.deployments.map(form => ({ dir: 'qiguang', id: 'qiguang', label: form.label, own: form })),
     ...Q.rejections().map(form => ({ dir: 'unknown', label: form.label, own: form })),
+    { dir: 'ruiya', name: '金太阳考试服务云平台', own: { host: 'jtyjy.onlyets.com', path: '/mark/v6/view/fixture' } },
+    { dir: 'unknown', label: '金太阳考试中心', own: { host: 'jtyjy.onlyets.com', path: '/mark/' } },
     { dir: 'leascent', id: 'leascent', label: '湖北丽升阅卷页',
         own: { host: 'hb.leascent.com', port: '84', protocol: 'http:', path: '/home/index' } },
     { dir: 'unknown', label: '湖北丽升登录页',

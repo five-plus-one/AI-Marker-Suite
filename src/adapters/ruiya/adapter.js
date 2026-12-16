@@ -27,22 +27,26 @@ const RUIYA_TIMING = {
     ALLOW_RESOURCE_FALLBACK: false,
 };
 
-const MXLM_MARKVIEW_HOST = 'mxlm.onlyets.com';
-const MXLM_MARKVIEW_PATH = /^\/mark\/v6\/view\/[^/]+\/?$/;
+const ONLYETS_V6_TENANTS = [
+    ['mxlm.onlyets.com', '辽宁名校联盟阅卷服务平台'],
+    ['jtyjy.onlyets.com', '金太阳考试服务云平台'],
+];
+const isOnlyEtsV6Host = host => ONLYETS_V6_TENANTS.some(([domain]) => domain === host);
+const ONLYETS_V6_PATH = /^\/mark\/v6\/view\/[^/]+\/?$/;
 
 const RUIYA_TENANTS = [
     ['ruiya.onlyets.com', '睿芽阅卷'],
     ['yuejuan51.com', '恒佳阅卷'],
     ['yuejuantong.com', '悦卷通阅卷'],
     ['bfzks.com', '百分智考试服务'],
-    [MXLM_MARKVIEW_HOST, '辽宁名校联盟阅卷服务平台'],
+    ...ONLYETS_V6_TENANTS,
 ];
 
 function getRuiyaTenant() {
     const hostname = (window.location.hostname || '').toLowerCase();
     return RUIYA_TENANTS.find(([domain]) => {
         if (hostname === domain) return true;
-        if (domain === MXLM_MARKVIEW_HOST) return false;
+        if (isOnlyEtsV6Host(domain)) return false;
         if (domain === 'bfzks.com') return hostname === 'www.bfzks.com';
         return hostname.endsWith(`.${domain}`);
     });
@@ -53,13 +57,14 @@ const RuiyaAdapter = {
     id: 'ruiya',
     urlPatterns: ['*://ruiya.onlyets.com/*', '*://*.yuejuan51.com/*', '*://yuejuan51.com/*',
         '*://*.yuejuantong.com/*', '*://yuejuantong.com/*',
-        '*://www.bfzks.com/*', '*://bfzks.com/*', '*://mxlm.onlyets.com/mark/v6/view/*'],
+        '*://www.bfzks.com/*', '*://bfzks.com/*', '*://mxlm.onlyets.com/mark/v6/view/*',
+        '*://jtyjy.onlyets.com/mark/v6/view/*'],
     iconUrl: '',
 
     // ---------- 宿主判定 ----------
     shouldInitialize() {
         const tenant = getRuiyaTenant();
-        if (tenant?.[0] === MXLM_MARKVIEW_HOST) {
+        if (isOnlyEtsV6Host(tenant?.[0])) {
             return window.location.protocol === 'https:' && this.isMarkingPage();
         }
         return Boolean(tenant);
@@ -67,8 +72,8 @@ const RuiyaAdapter = {
 
     // 快速页面检查（不等待 DOM），供 URL 变化监听器使用
     isMarkingPage() {
-        if (window.location.hostname === MXLM_MARKVIEW_HOST) {
-            return MXLM_MARKVIEW_PATH.test(window.location.pathname);
+        if (isOnlyEtsV6Host(window.location.hostname)) {
+            return ONLYETS_V6_PATH.test(window.location.pathname);
         }
         return /\/mark\/v\d+\/view\//i.test(window.location.pathname);
     },
@@ -623,7 +628,7 @@ const RuiyaAdapter = {
 
 const OnlyEtsMarkviewAdapter = Object.assign(Object.create(RuiyaAdapter), {
     questionContextOptional: false,
-    useDetectedScoreStep: window.location.hostname === MXLM_MARKVIEW_HOST,
+    useDetectedScoreStep: isOnlyEtsV6Host(window.location.hostname),
     getGradingTaskIdentifier() { return this.isMarkingPage() ? this.getTaskIdentifier() : ''; },
     _currentQuestion() {
         const label = document.querySelector(RUIYA_SELECTORS.QUESTION_LABEL)?.textContent.trim();
@@ -857,7 +862,7 @@ const OnlyEtsMarkviewAdapter = Object.assign(Object.create(RuiyaAdapter), {
 if (RuiyaAdapter.shouldInitialize()) {
     const [domain, tenantName] = getRuiyaTenant();
     RuiyaAdapter.name = tenantName;
-    window.__AI_MARKER_ADAPTER__ = ['yuejuantong.com', 'bfzks.com', MXLM_MARKVIEW_HOST].includes(domain)
+    window.__AI_MARKER_ADAPTER__ = isOnlyEtsV6Host(domain) || ['yuejuantong.com', 'bfzks.com'].includes(domain)
         ? OnlyEtsMarkviewAdapter : RuiyaAdapter;
     try {
         RuiyaAdapter._installZIndexStyle();

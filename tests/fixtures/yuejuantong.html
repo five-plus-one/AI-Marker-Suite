@@ -34,16 +34,17 @@
     window.GM_xmlhttpRequest = options => { queueMicrotask(() => options.onerror?.()); return { abort() {} }; };
     window.unsafeWindow = window;
     const bfzks = location.hostname === 'www.bfzks.com';
-    const mxlm = location.hostname === 'mxlm.onlyets.com';
+    const jtyjy = location.hostname === 'jtyjy.onlyets.com';
+    const v6 = jtyjy || location.hostname === 'mxlm.onlyets.com';
     const markviewLegacyMap = function () {};
     markviewLegacyMap.prototype.get = () => undefined;
     markviewLegacyMap.prototype.put = () => {};
-    if (bfzks || mxlm) window.Map = markviewLegacyMap;
+    if (bfzks || v6) window.Map = markviewLegacyMap;
 
-    function scoreChoices(maxScore) {
-        return Array.from({ length: maxScore * 2 + 1 }, (_, index) => '<li data-value="' + index / 2 + '"></li>').join('');
+    function scoreChoices(maxScore, step = 0.5) {
+        return Array.from({ length: maxScore / step + 1 }, (_, index) => '<li data-value="' + index * step + '"></li>').join('');
     }
-    if (mxlm) {
+    if (v6) {
         document.querySelector('#td-rpe-title').insertAdjacentHTML('afterend',
             '<label id="lblTSub">题号：</label><div class="btn-group"><button class="dropdown-toggle">19.1（一评）</button></div>');
         document.querySelector('#score1').id = 'txtfixtureA';
@@ -63,15 +64,15 @@
         };
         try {
             const adapter = window.__AI_MARKER_ADAPTER__;
-            const platformName = mxlm ? '辽宁名校联盟阅卷服务平台' : bfzks ? '百分智考试服务' : '悦卷通阅卷';
+            const platformName = jtyjy ? '金太阳考试服务云平台' : v6 ? '辽宁名校联盟阅卷服务平台' : bfzks ? '百分智考试服务' : '悦卷通阅卷';
             check(adapter?.id === 'ruiya' && adapter.name === platformName, '阅卷入口与平台名称');
             if (bfzks) {
                 check(adapter.getQuestionContext()?.question === '第56-65题', '识别百分智原生题块名称');
             }
-            if (mxlm) {
-                check(adapter.getQuestionContext()?.question === '19.1（一评）', '读取辽宁名校联盟的当前题号');
+            if (v6) {
+                check(adapter.getQuestionContext()?.question === '19.1（一评）', '读取当前题号');
             }
-            if (bfzks || mxlm) {
+            if (bfzks || v6) {
                 check(window.Map === markviewLegacyMap, '保留阅卷页面的原生脚本行为');
                 if (document.readyState === 'loading') {
                     await new Promise(resolve => document.addEventListener('DOMContentLoaded', resolve, { once: true }));
@@ -86,7 +87,7 @@
             check(inputs.map(input => input.maxScore).join(',') === '6,7', '提取两问各自满分');
             check(inputs.map(input => input.label).join(',') === '第（1）问,第（2）问', '按页面顺序识别小题');
             check(!adapter.fillScores([1]) && !adapter.fillScores([6.5, 7]) && !adapter.fillScores([0, null]), '缺项和越界分数拒绝写入');
-            if (mxlm) {
+            if (v6) {
                 check(adapter.useDetectedScoreStep && inputs.every(input => input.roundStep === 0.5), '读取原站半分档位');
                 check(!adapter.fillScores([1.25, 7]), '拒绝录入原站评分档位之外的分数');
                 const hiddenPaper = document.querySelector('#hdMarkPic');
@@ -154,7 +155,7 @@
             response = '0';
             check(adapter.fillScores([0, 0]) && await adapter.submitGrade(), '核对全零分确认和成功回执');
             check(await adapter.waitForNextPaper(image, { paperId, taskId }) && sent === 2 && confirmed === 1, '保存成功后识别同题新答卷');
-            if (bfzks || mxlm) {
+            if (bfzks || v6) {
                 const imageB = document.querySelector('#imageFullScreen');
                 const dataUrl = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jMC8AAAAASUVORK5CYII=';
                 imageB.src = dataUrl;
@@ -162,22 +163,29 @@
                 const input = inputs[0].element;
                 input.id = 'txtfixture';
                 inputs[1].element.closest('.panel-item-input').remove();
-                const maxScore = mxlm ? 10 : 15;
-                const score = mxlm ? 8.5 : 13.5;
+                const maxScore = jtyjy ? 17 : v6 ? 10 : 15;
+                const score = jtyjy ? 12 : v6 ? 8.5 : 13.5;
                 document.querySelector('font span').textContent = String(maxScore);
-                if (mxlm) {
-                    document.querySelector('#lblTSub + .btn-group button').textContent = '17（一评）';
+                if (v6) {
+                    const title = jtyjy ? '18（一评）' : '17（一评）';
+                    document.querySelector('#lblTSub + .btn-group button').textContent = title;
                     const palette = document.querySelector('#ulfixtureA');
                     palette.id = 'ulfixture';
-                    palette.innerHTML = scoreChoices(maxScore);
+                    palette.innerHTML = scoreChoices(maxScore, jtyjy ? 1 : 0.5);
                     const question = adapter.getQuestionContext();
-                    check(question?.question === '17（一评）' && question.units[0]?.label === question.question
-                        && question.units[0]?.maxScore === 10, '单题评分项与页面题号、满分一致');
+                    check(question?.question === title && question.units[0]?.label === question.question
+                        && question.units[0]?.maxScore === maxScore, '单题评分项与页面题号、满分一致');
+                    if (jtyjy) {
+                        check(adapter.getScoreInputs()[0].roundStep === 1, '识别金太阳整数档位');
+                    }
                 }
                 check((await adapter.gatherAnswerImages())[0] === dataUrl
                     && await adapter.fetchImageAsBase64(dataUrl) === dataUrl.split(',')[1], '读取内嵌答卷图');
                 const lastId = adapter.getPaperIdentity();
-                check(adapter.fillScores([score]) && input.value === String(score) && sent === 2, '单题填入半分，等候提交');
+                if (jtyjy) {
+                    check(!adapter.fillScores([12.5]) && !adapter.fillScores([18]) && sent === 2, '整数题拒绝半分及超出满分的分数');
+                }
+                check(adapter.fillScores([score]) && input.value === String(score) && sent === 2, '按单题分值填分，等候提交');
                 completed = true;
                 button.onclick = () => {
                     const xhr = new XMLHttpRequest();
