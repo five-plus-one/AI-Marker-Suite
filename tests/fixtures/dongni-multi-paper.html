@@ -75,8 +75,8 @@ const storage = {
             scoring: { maxScore: 0, roundStep: 1 }, workflowId: 'fixture', gradingMode,
             humanPacing: keyboard ? { enabled: true, normalDelay: { min: 1, max: 1 } } : undefined,
             retryPolicy: retry ? { unattendedRetries: 1, retryOnTimeout: true, backoffBaseMs: 30 } :
-                recovery ? { maxRetries: 2, unattendedRetries: 2, backoffBaseMs: 650 } :
-                    transportErrors || imageErrors ? {maxRetries:0} : undefined,
+                recovery ? { maxRetries: 2, unattendedRetries: 2, backoffBaseMs: 650, autoResume: !exhaustRecovery } :
+                    transportErrors || imageErrors ? { maxRetries: 0, autoResume: false } : undefined,
             blankDetection: { enabled: false }, answerStatusCheck: recovery, answerReview: { enabled: reviewExpected, maxPending: 5 }
         } }, bindings: {}
     }),
@@ -476,8 +476,11 @@ if (spa) {
         if (selectConflict) {
             await until(() => dialog().innerText.includes('取消全选'), '多选提示未显示');
             assert(!modelRequests.length && parent.batchListChecked.length === 15, '已有多选时等待教师取消全选');
+            assert(action('pause-cancel-btn').textContent === '取消自动继续' && !writes.length,
+                '全选冲突期间允许取消自动继续，保持原有选中状态和分数');
             document.getElementById('cancel').click();
-            resume();
+            await until(() => modelRequests.length > 0, '取消全选后未自动恢复评分', 12000);
+            assert(!writes.length, '自动恢复先评分，等待确认后再提交');
         }
         if (retry) {
             await until(() => action('asd-batch-unlock-previous') && sessionStorage.getItem('ai-multi-paper-pending:' + window.__AI_MARKER_ADAPTER__.getTaskIdentifier()) === null, '旧待确认记录未迁移');

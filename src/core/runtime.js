@@ -116,6 +116,7 @@ function destroySubmitDialog(dialog) {
 
 function invalidateGradingRun() {
     const state = window.aiGradingState;
+    cancelGradingResume();
     state.abortController?.abort();
     state.activeRun = null;
     destroySubmitDialog(document.getElementById('auto-submit-dialog'));
@@ -160,6 +161,7 @@ function requireGradingRequestSettings(config) {
 
 function notifyGradingSettingsSaved() {
     const state = window.aiGradingState;
+    cancelGradingResume();
     state.settingsRevision = gradingSettingsRevision() + 1;
     const batch = typeof activeMultiPaperReview === 'undefined' ? null : activeMultiPaperReview;
     if (batch) batch.refreshSettings();
@@ -283,6 +285,95 @@ function getRetryPolicy(config) {
     };
 }
 
+function getAutoResumePolicy(config) {
+    const policy = config?.retryPolicy || {};
+    const positive = (value, max) => Number.isInteger(value) && value > 0 ? Math.min(value, max) : 5;
+    return {
+        enabled: policy.autoResume !== false,
+        seconds: positive(policy.resumeSeconds, 300),
+        limit: positive(policy.resumeLimit, 30)
+    };
+}
+
+function cancelGradingResume() {
+    const state = window.aiGradingState;
+    if (!state.pendingResume) return false;
+    clearTimeout(state.pendingResume.timer);
+    state.pendingResume = null;
+    const button = document.querySelector('.ai-grade-btn');
+    if (button && state.isPaused) button.textContent = '继续批改';
+    return true;
+}
+
+function canRetryGradingFailure(error, config) {
+    if (error?.code === 'DUAL_MODEL_FAILURE') return error.errors.every(item => canRetryGradingFailure(item, config));
+    if (['GRADING_CONTEXT_CHANGED', 'GRADING_QUESTION_CHANGED', 'GRADING_SETTINGS_CHANGED',
+        'BILLING_LIMIT', 'AI_MODEL_ACCESS', 'AI_MODEL_UNAVAILABLE'].includes(error?.code)) return false;
+    if (error?.code === 'AI_TIMEOUT' && !getRetryPolicy(config).retryOnTimeout) return false;
+    if (error?.code === 'AI_CONTENT_FILTER') return true;
+    return ![401, 402, 403].includes(error?.status);
+}
+
+// 每次重新取卷都创建新上下文，只有同一次异常的恢复次数跨轮次保留。
+function pauseAfterGradingFailure(context, message, error, nextPaper = false) {
+    if (!isGradingContextCurrent(context)) return;
+    const state = window.aiGradingState;
+    const policy = getAutoResumePolicy(context.configuration);
+    const attempt = (context.resumeAttempts || 0) + 1;
+    const retry = !context.manual && policy.enabled && attempt <= policy.limit
+        && canRetryGradingFailure(error, context.configuration)
+        && !(error?.code === 'GRADING_EVIDENCE_REVIEW' && (context.gradingMode === 'trial'
+            || getUnattendedAnswerFailure(context.configuration) === 'pause'
+            || (error.answerStatus === 'unreadable' && isAnswerReviewEnabled(context.configuration))));
+    state.isRunning = false;
+    state.isPaused = true;
+    const button = document.querySelector('.ai-grade-btn');
+    if (button) {
+        button.classList.remove('running', 'unattended', 'trial');
+        button.classList.add('paused');
+        button.textContent = retry ? '取消自动继续' : '继续批改';
+    }
+    if (!retry) {
+        showToast(message, 'error');
+        return;
+    }
+    const pending = state.pendingResume = { context };
+    showToast(`${message}。将在 ${policy.seconds} 秒后自动继续（${attempt}/${policy.limit}）`, 'error');
+    pending.timer = setTimeout(async () => {
+        if (state.pendingResume !== pending) return;
+        cancelGradingResume();
+        const adapter = context.adapter;
+        if (state.activeRun !== context || context.controller.signal.aborted || !state.isPaused || state.isRunning
+            || state.hasUnsavedChanges || (typeof isGradingSettingsOpen === 'function' && isGradingSettingsOpen())
+            || adapter !== window.__AI_MARKER_ADAPTER__ || PresetManager.data.active !== context.presetName
+            || (state.batchProgress?.reached && !state.batchProgress.limitExempt)
+            || !getAutoResumePolicy(PresetManager.getCurrentConfig()).enabled) return;
+        state.isRunning = true;
+        state.isPaused = false;
+        context.resumeAttempts = attempt;
+        try {
+            requireGradingContextTarget(context, false, !nextPaper);
+            if (context.taskId && !readGradingTaskIdentifier()) throw gradingStepRetry('正在等待题目加载');
+            if (context.questionBaseline) requireGradingQuestionContext(context);
+            if (adapter?.isUnsupportedMarkingMode?.() || adapter?.isMultiPaperMode?.()
+                || adapter?.isGradingTaskComplete?.() || await confirmLeftMarkingPage(adapter)) {
+                throw gradingContextError('请核对当前批改页面后继续');
+            }
+            if (!nextPaper && context.imageUrls?.length) await checkGradingRetryTarget(context);
+            requireGradingContextTarget(context, false, !nextPaper);
+            if (button) {
+                button.classList.remove('paused');
+                button.classList.add('running');
+                if (state.gradingMode !== 'normal') button.classList.add(state.gradingMode);
+                button.textContent = state.gradingMode === 'unattended' ? '自动批改中…' : state.gradingMode === 'trial' ? '试改中…' : '暂停';
+            }
+            await startAutoGrading(attempt);
+        } catch (problem) {
+            if (isGradingContextCurrent(context)) pauseAfterGradingFailure(context, problem.message, problem, nextPaper);
+        }
+    }, policy.seconds * 1000);
+}
+
 function gradingAnswerFailureAction(config, mode, error) {
     if (error?.code === 'GRADING_SCORE_INVALID') return 'retry';
     if (error?.code !== 'GRADING_EVIDENCE_REVIEW' || mode === 'trial') return 'review';
@@ -320,6 +411,7 @@ async function checkOriginalForBlank(confirmStatus, signal) {
     try {
         return (await confirmStatus()) === 'blank' && !signal.aborted;
     } catch (error) {
+        if (error?.code === 'AI_CONTENT_FILTER') throw error;
         if (!signal.aborted) console.warn('[答卷复查] 无法确认作答状态:', error);
         return false;
     }
@@ -330,7 +422,8 @@ function isUnattendedRun(context) {
 }
 
 function createUnattendedRetryBudget(context, stage, verify = checkGradingRetryTarget) {
-    let remaining = isUnattendedRun(context) ? getUnattendedRetryLimit(context.configuration) : 0;
+    let remaining = isUnattendedRun(context) ? getUnattendedRetryLimit(context.configuration)
+        : context.manual || stage === 'submission-receipt' ? 0 : getRetryPolicy(context.configuration).maxRetries;
     let attempt = 0;
     return {
         get remaining() { return remaining; },
@@ -414,12 +507,15 @@ function withGradingModel(error, config) {
     return error;
 }
 
+const AI_CONTENT_FILTER_MESSAGE = '已触发内容过滤，可能包含涉政内容。请检查题目、答案和评分标准中的敏感词';
+
 function gradingFailureMessage(error, fallback = '评分失败，请重试或手动给分') {
     if (error?.code === 'DUAL_MODEL_FAILURE') return error.errors.map(item => gradingFailureMessage(item,
         item.code === 'GRADING_EVIDENCE_REVIEW' ? item.message : undefined)).join('；');
     let reason;
     const status = error?.status;
     switch (error?.code) {
+        case 'AI_CONTENT_FILTER': return error.modelRole ? error.modelRole + '：' + AI_CONTENT_FILTER_MESSAGE : AI_CONTENT_FILTER_MESSAGE;
         case 'AI_MODEL_ACCESS': reason = '当前令牌无权使用此模型，请切换模型'; break;
         case 'BILLING_LIMIT': reason = '账户余额不足，请充值后重试'; break;
         case 'AI_TIMEOUT': reason = '请求超时，请稍后重试'; break;
@@ -472,10 +568,10 @@ async function fillGradingScoreValues(context, total, units, label) {
 }
 
 
-function rememberPendingGradingPaper(context, submitted = false) {
+function rememberPendingGradingPaper(context, submitted = false, force = false) {
     const protectSubmittedPaper = submitted && !context.manual
         && (context.adapter?.id === 'zhixue' || context.adapter?.requiresSubmissionReceipt);
-    if (!protectSubmittedPaper && !isUnattendedRun(context)) return;
+    if (!force && !protectSubmittedPaper && !isUnattendedRun(context)) return;
     window.aiGradingState.pendingGradingPaper = {
         adapter: context.adapter, taskId: context.taskId, presetName: context.presetName,
         paperId: context.paperId, imageUrls: context.imageUrls, protectSubmittedPaper
@@ -591,7 +687,7 @@ async function requestGradingWithAnswerRecovery(context, request, recoverAnswerS
                 checkedOriginal = true;
                 await verifyGradingContext(context);
                 requireGradingContextTarget(context);
-                const blank = await checkOriginalForBlank(recoverAnswerStatus, context.controller.signal);
+                const blank = await checkOriginalForBlank(() => recoverAnswerStatus(budget), context.controller.signal);
                 requireCurrentGradingContext(context);
                 await verifyGradingContext(context);
                 requireGradingContextTarget(context);

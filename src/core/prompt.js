@@ -891,7 +891,7 @@ async function confirmStudentAnswerStatus(images, config) {
 所有答题区域都完整清晰且没有任何作答痕迹，回复“空白”。能确认有作答痕迹，回复“有作答”。图片模糊、区域不完整或无法确定时，回复“不确定”。只回复一个词。`;
     const response = await callAIWithRetry(prompt, images, {
         ...config, gradingRequest: true, outputObservation: null, outputLimitKey: null,
-        requestBudget: { remaining: 1 }
+        requestBudget: { remaining: Infinity }
     }, null, []);
     const status = response.trim();
     if (status === '空白') return 'blank';
