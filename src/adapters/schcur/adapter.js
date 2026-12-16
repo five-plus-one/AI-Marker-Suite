@@ -335,3 +335,196 @@ if (SchcurAdapter.shouldInitialize() && !window.__AI_MARKER_ADAPTER__) {
     window.__AI_MARKER_ADAPTER__ = SchcurAdapter;
     SchcurAdapter.initializePage();
 }
+
+// 精准教学的考试阅卷由独立教师站点承载，答卷在跨域画布中显示。
+const SchcurExamAdapter = {
+    id: SchcurAdapter.id,
+    name: SchcurAdapter.name,
+    iconUrl: '',
+    urlPatterns: ['*://znjxtec.zhixinhuixue.com/*'],
+    useDetectedScoreStep: true,
+    scoreDetectionLabel: SchcurAdapter.scoreDetectionLabel,
+    _page: SchcurAdapter._page,
+    detectMarkingPage: SchcurAdapter.detectMarkingPage,
+    getQuestionContext: SchcurAdapter.getQuestionContext,
+    getGradingTaskIdentifier: SchcurAdapter.getGradingTaskIdentifier,
+    getPaperIdentity: SchcurAdapter.getPaperIdentity,
+    getSelectedPaperIdentity: SchcurAdapter.getSelectedPaperIdentity,
+    getPaperWaitKeys: SchcurAdapter.getPaperWaitKeys,
+    _paperSnapshot: SchcurAdapter._paperSnapshot,
+    gatherAnswerImages: SchcurAdapter.gatherAnswerImages,
+    prepareGrading: SchcurAdapter.prepareGrading,
+
+    shouldInitialize() { return location.hostname === 'znjxtec.zhixinhuixue.com'; },
+
+    _task() {
+        if (!this.shouldInitialize()) return null;
+        const match = /^#\/marking\/taskv2\/([1-9]\d*)\?(.+)$/.exec(location.hash);
+        if (!match) return null;
+        const params = new URLSearchParams(match[2]);
+        const exam = params.get('examGroupId'), group = params.get('markingGroupId'), topic = match[1];
+        if (!/^\d+$/.test(exam) || !/^\d+$/.test(group) || params.get('topicType') !== '7') return null;
+        return { exam, group, topic, key: ['schcur', 'exam', exam, group, topic].join('_') };
+    },
+
+    isMarkingPage() { return !!this._task(); },
+    getTaskIdentifier() { return this._task()?.key || ''; },
+
+    _board() {
+        const task = this._task();
+        if (!task) return null;
+        const roots = [...this._page().document.querySelectorAll('.correct-wrap')].filter(MarkingPaper.visible);
+        if (roots.length !== 1) return null;
+        const root = roots[0], vm = root.__vue__, topic = vm?.topic;
+        if (!vm?.isJdt || vm.isFullScreen || vm.isStepScore || vm.isArbitration || !topic ||
+            topic.hasQuestion !== 0 || topic.isMarkingStop !== 0 || topic.topicType !== 7 ||
+            String(topic.topicId) !== task.topic || topic.examGroupId !== task.exam ||
+            topic.markingGroupId !== task.group || vm.query?.examGroupId !== task.exam ||
+            vm.query.markingGroupId !== task.group) return null;
+        const question = root.querySelector('.correct-select input')?.value;
+        const panel = root.querySelector('.correct-jdtanswer-right-main');
+        if (!topic.topicNoText || question !== '第' + topic.topicNoText + '题' || !MarkingPaper.visible(panel)) return null;
+        const inputs = [...panel.querySelectorAll('.correct-jdtinput input')].filter(MarkingPaper.visible);
+        const input = inputs[0];
+        const step = Number(panel.querySelector('.correct-jdtanswer-right-head .el-select input')?.value);
+        const max = Number(panel.querySelector('.correct-jdtinput')?.textContent.match(/分值\s*[：:]\s*(\d+(?:\.\d+)?)\s*分/)?.[1]);
+        const automatic = panel.querySelector('.correct-jdtanswer-right-head input[type="checkbox"]');
+        if (inputs.length !== 1 || input.disabled || input.readOnly || !automatic || automatic.disabled ||
+            automatic.checked !== vm.jdtAutoSubmit || !(max > 0) || max !== topic.topicScore ||
+            ![0.5, 1].includes(step)) return null;
+        return { task, root, panel, vm, topic, question, input, max, step, automatic };
+    },
+
+    getScoreInputs() {
+        const board = this._board();
+        return board ? [{ label: board.question, maxScore: board.max, roundStep: board.step, element: board.input, index: 0 }] : [];
+    },
+
+    _paper() {
+        const board = this._board();
+        if (!board) return null;
+        const { vm, root, task, max } = board;
+        if (vm.loading || vm.isSubmiting || vm.answerImgLoading || vm.isShowSubmitScore || vm.answers?.length !== 1 ||
+            [...document.querySelectorAll('.el-dialog__wrapper, .el-message-box__wrapper, .v-modal')].some(MarkingPaper.visible)) return null;
+        const answer = vm.answers[0];
+        const canvases = [...root.querySelectorAll('.correct-jdtanswer-canvas .rotateimg-wrap canvas')].filter(MarkingPaper.visible);
+        const image = canvases[0]?.parentElement.__vue__, layer = image?.$parent;
+        if (canvases.length !== 1 || !answer?.studentId || !answer.sptrId || answer.isArbitration !== 0 ||
+            answer.isProblem !== 0 || ![0, 1].includes(answer.status) || answer.score !== max ||
+            String(answer.topicId) !== task.topic || answer.examGroupId !== task.exam ||
+            !layer || layer.answer !== answer || layer.studentId !== answer.studentId || layer.imgLoading ||
+            image.imgLoadingFailed || !image.originImgWidth || !image.originImgHeight || image.imgUrl !== answer.answerUrl) return null;
+        const key = MarkingPaper.imageKey(image.imgUrl);
+        if (!/^https?:\/\/cdnm\.zhixinhuixue\.net\/PP\/CScut\//.test(key)) return null;
+        const url = image.imgUrl.replace(/^http:/, 'https:');
+        const fingerprint = JSON.stringify([task.key, answer.sptrId, answer.studentId, key]);
+        if (this._fingerprint !== fingerprint) {
+            this._fingerprint = fingerprint;
+            this._index = (this._index || 0) + 1;
+        }
+        const identity = task.key + ':paper:' + this._index;
+        return { ...board, answer, identity, graded: answer.status === 1 || identity === this._submitted?.identity,
+            images: { ready: true, urls: [url], keys: MarkingPaper.imageKeys([url]) } };
+    },
+
+    getGradingStartError() {
+        if (!this._board()) return '请打开解答题阅卷页，使用单题总分打分。';
+        const paper = this._paper();
+        if (paper?.graded) return '这份答卷已经批阅，请选择未阅答卷。';
+        if (paper?.input.value.trim()) return '当前答卷已有得分，请先核对。';
+        return '';
+    },
+
+    async fetchImageAsBase64(url, signal) {
+        const current = () => {
+            const paper = this._paper();
+            return paper && !paper.graded && paper.identity === this._gatheredPaperSnapshot?.identity && paper.images.urls[0] === url;
+        };
+        if (!current()) throw new Error('答卷已切换，请重新读取。');
+        const data = await fetchImageAsBase64(url, signal);
+        if (!current()) throw new Error('答卷已切换，请重新读取。');
+        return data;
+    },
+
+    _matches(paper, filled) {
+        return paper && !paper.graded && paper.identity === filled.identity && paper.input === filled.input &&
+            paper.answer === filled.answer && paper.max === filled.max && paper.step === filled.step &&
+            paper.input.value.trim() !== '' && Number(paper.input.value) === filled.score &&
+            paper.answer.scoring === filled.score;
+    },
+
+    async fillScores(scores) {
+        this._filled = null;
+        this.lastFillError = '请核对当前答卷和分数，确认后再批改。';
+        const paper = this._paper(), score = scores?.[0];
+        if (!paper || paper.graded || this._saving || this._gatheredPaperSnapshot?.identity !== paper.identity ||
+            paper.input.value.trim() || paper.answer.scoring !== '' || scores?.length !== 1 ||
+            !Number.isFinite(score) || score < 0 || score > paper.max || !Number.isInteger(score / paper.step)) return false;
+        const { identity, input, answer, max, step } = paper;
+        const filled = { identity, input, answer, max, step, score };
+        // 分值按钮可能触发自动提交。通过原站输入框同步总分，回读成功后才可提交。
+        const page = this._page();
+        Object.getOwnPropertyDescriptor(page.HTMLInputElement.prototype, 'value').set.call(input, String(score));
+        input.dispatchEvent(new page.Event('input', { bubbles: true }));
+        await abortableGradingDelay(80, window.aiGradingState?.abortController?.signal);
+        if (!this._matches(this._paper(), filled)) return false;
+        this._filled = filled;
+        this.lastFillError = '';
+        return true;
+    },
+
+    async submitGrade(guard = {}) {
+        const filled = this._filled;
+        this._filled = null;
+        this.lastSubmitError = '请核对当前答卷和得分后再提交。';
+        if (!filled || this._saving || guard.signal?.aborted) return false;
+        await guard.verify?.();
+        const paper = this._paper();
+        if (!this._matches(paper, filled) || guard.signal?.aborted || guard.isCurrent?.() === false) return false;
+        const { vm, topic, answer, input, task, automatic, panel, identity } = paper;
+        const before = topic.markedNum, total = topic.markingNum;
+        const button = panel.querySelector('button.correct-submit.is-jdt');
+        if (!Number.isInteger(before) || !Number.isInteger(total) || before < 0 || before >= total ||
+            (!automatic.checked && (!MarkingPaper.visible(button) || button.disabled ||
+                button.getAttribute('aria-disabled') === 'true' || button.textContent.trim() !== '提交'))) return false;
+        this.lastSubmitError = '平台尚未确认保存，请先核对这份答卷的得分。';
+        this._saving = true;
+        this._completed = false;
+        try {
+            if (automatic.checked) input.dispatchEvent(new (this._page().KeyboardEvent)('keydown',
+                { bubbles: true, cancelable: true, key: 'Enter', code: 'Enter', keyCode: 13, which: 13 }));
+            else button.click();
+            // 原站保存成功后更新原答卷状态和已阅份数，再切换下一份。换图本身不能作为回执。
+            for (let i = 0; i < 120; i++) {
+                if (guard.signal?.aborted || task.key !== this.getTaskIdentifier()) return false;
+                if (answer.status === 1 && answer.isProblem === 0 && answer.scoring === filled.score &&
+                    topic.markedNum === before + 1 && topic.markingNum === total && !vm.isSubmiting) {
+                    this._submitted = { identity, student: answer.studentId, task: task.key };
+                    this._completed = topic.markedNum === total;
+                    this.lastSubmitError = '';
+                    return true;
+                }
+                if (!vm.isSubmiting && i > 2) break;
+                await abortableGradingDelay(100, guard.signal);
+            }
+            return false;
+        } finally { this._saving = false; }
+    },
+
+    isGradingTaskComplete: SchcurAdapter.isGradingTaskComplete,
+
+    async waitForNextPaper(oldUrl, context = {}) {
+        const old = this._submitted;
+        if (!old || this._completed || old.task !== this.getTaskIdentifier()) return false;
+        return MarkingPaper.waitForChange(this, () => {
+            const paper = this._paper();
+            if (!paper || paper.graded || paper.identity === old.identity || paper.answer.studentId === old.student ||
+                paper.input.value.trim() || paper.answer.scoring !== '') return [];
+            return paper.images.keys;
+        }, context.paperWaitKeys || MarkingPaper.imageKeys([oldUrl]), context, 200, 12000);
+    }
+};
+
+if (SchcurExamAdapter.shouldInitialize() && !window.__AI_MARKER_ADAPTER__) {
+    window.__AI_MARKER_ADAPTER__ = SchcurExamAdapter;
+}
