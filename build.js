@@ -260,6 +260,8 @@ const BUILD_CONFIGS = [
                 '*://jzjx.jzsmartedu.cn/dnpc/*',
                 '*://z20esu.com/exam/teacher/index.jsp*',
                 '*://*.z20esu.com/exam/teacher/index.jsp*',
+                '*://z20esu.com/exam/monitor_group/index.jsp*',
+                '*://*.z20esu.com/exam/monitor_group/index.jsp*',
                 '*://smartedu.mydongtai.cn/dnpc/*',
                 '*://www.wtjy.com/*',
                 '*://wtjy.com/*',

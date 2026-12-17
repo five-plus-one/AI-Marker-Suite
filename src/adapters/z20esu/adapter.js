@@ -1,19 +1,27 @@
-// Z20 教师工作台在同源 mainFrame 中切换正评、回评和进度页。
+// 教师和监控小组长工作台在同源主框架中切换正评、回评和管理页。
 const Z20esuAdapter = {
     id: 'z20esu',
     name: '浙江省 Z20 联盟',
-    urlPatterns: ['*://z20esu.com/exam/teacher/index.jsp*', '*://*.z20esu.com/exam/teacher/index.jsp*'],
+    urlPatterns: [
+        '*://z20esu.com/exam/teacher/index.jsp*', '*://*.z20esu.com/exam/teacher/index.jsp*',
+        '*://z20esu.com/exam/monitor_group/index.jsp*', '*://*.z20esu.com/exam/monitor_group/index.jsp*'
+    ],
     requiresSubmissionReceipt: true,
 
     shouldInitialize() {
         const { protocol, hostname, pathname } = window.location;
         return /^https?:$/.test(protocol) && /(^|\.)z20esu\.com$/i.test(hostname)
-            && pathname === '/exam/teacher/index.jsp';
+            && (pathname === '/exam/teacher/index.jsp' || pathname === '/exam/monitor_group/index.jsp');
+    },
+
+    _mainFrame() {
+        const frames = document.querySelectorAll('frame#mainFrame, frame[name="main"]');
+        return frames.length === 1 ? frames[0] : null;
     },
 
     _page() {
         if (!this.shouldInitialize()) return null;
-        const frame = document.querySelector('frame#mainFrame');
+        const frame = this._mainFrame();
         const doc = frame?.contentDocument;
         if (!doc || !frame.getClientRects().length) return null;
         const url = new URL(doc.URL);
@@ -60,7 +68,7 @@ const Z20esuAdapter = {
 
     // 换卷期间只保留任务标识。取图、填分和确认回执仍需完整的新页面。
     _transitionTask() {
-        const frame = document.querySelector('frame#mainFrame');
+        const frame = this._mainFrame();
         if (!this._transition || this._transition.frame !== frame || !this.shouldInitialize()) return '';
         const doc = frame?.contentDocument;
         if (!doc || !frame.getClientRects().length) return '';

@@ -167,7 +167,7 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
             'ameqp-multi', 'ameqp-fill-palette', 'ameqp-fill-keyboard', 'ameqp-fill-single', 'ameqp-unknown', 'ameqp-prefixed', 'ameqp-query', 'ameqp-unknown-multi', 'ameqp-mixed', 'qiguang-zhenxue-deployment',
             'qiguang-zhenxue-late', 'qiguang-zhenxue-module-negative',
             'dongtai-scoreboard', 'dongtai-single-flow', 'dongtai-spa', 'dongtai-late', 'dongtai-foreign-route',
-            'z20esu', 'jzsmartedu-ready', 'jzsmartedu-scoreboard', 'jzsmartedu-late', 'jzsmartedu-spa', 'jzsmartedu-foreign-route',
+            'z20esu', 'z20esu-group', 'jzsmartedu-ready', 'jzsmartedu-scoreboard', 'jzsmartedu-late', 'jzsmartedu-spa', 'jzsmartedu-foreign-route',
             'dongni-scoreboard', 'dongni-keyboard', 'dongni-spa', 'dongni-foreign-route',
             'dongni-nice-scoreboard', 'dongni-nice-keyboard', 'dongni-nice-adjust', 'dongni-nice-single-flow',
             'dongni-multi-paper', 'dongni-multi-paper-keyboard', 'dongni-multi-paper-trial', 'dongni-multi-paper-unattended',
@@ -496,9 +496,12 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
                     || /^\/answers\/生物地理_\d+\.svg$/.test(decodeURIComponent(url.pathname)) || url.pathname === '/answers/image.ashx') {
                     body = '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="100"><text x="10" y="40">answer ' + url.pathname + '</text></svg>';
                     type = 'image/svg+xml'; status = 200;
-                } else if (url.hostname === 'campus.region.z20esu.com' && url.pathname.startsWith('/exam/')) {
+                } else if (['campus.region.z20esu.com', 'group.z20esu.com'].includes(url.hostname) && url.pathname.startsWith('/exam/')) {
                     type = 'text/html; charset=utf-8'; status = 200;
+                    const group = url.hostname === 'group.z20esu.com';
+                    const paper = z20esuPaper.replaceAll('MAX_SCORE', group ? '12' : '6').replace('QUESTION', group ? '19' : '322');
                     if (url.pathname === '/exam/teacher/index.jsp') body = z20esuHtml;
+                    else if (url.pathname === '/exam/monitor_group/index.jsp') body = z20esuHtml.replace('id="mainFrame" ', '');
                     else if (url.pathname === '/exam/showimage') {
                         body = '<svg xmlns="http://www.w3.org/2000/svg" width="1486" height="525"><text x="20" y="50">合成作答 ' + url.searchParams.get('path') + '</text></svg>';
                         type = 'image/svg+xml';
@@ -506,11 +509,11 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
                         const fields = new URLSearchParams(event.params.request.postData);
                         const count = { '4': 1, '2': 2 }[fields.get('score')];
                         const saved = event.params.request.method === 'POST' && fields.get('que_id') === '5' && count;
-                        body = saved ? z20esuPaper.replaceAll('SERIAL', String(100 + count)).replace('COUNT', String(count)) : '校验失败';
+                        body = saved ? paper.replaceAll('SERIAL', String(100 + count)).replace('COUNT', String(count)) : '校验失败';
                         if (saved && count === 1) body += '<script>const panel = document.querySelector("#b"); panel.id = "loading"; setTimeout(() => panel.id = "b", 1900)</script>';
                     } else {
                         const next = url.searchParams.has('next');
-                        body = z20esuPaper.replaceAll('SERIAL', next ? '101' : '100').replace('COUNT', next ? '1' : '0');
+                        body = paper.replaceAll('SERIAL', next ? '101' : '100').replace('COUNT', next ? '1' : '0');
                     }
                 } else if (url.pathname === '/__fixture/ai_marker.user.js') {
                     body = bundle; type = 'text/javascript; charset=utf-8'; status = 200;
@@ -609,7 +612,7 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
             const aitanjiu = fixture.startsWith('aitanjiu-');
             const xiaoleyouyue = fixture.startsWith('xiaoleyouyue-');
             let url = pathToFileURL(path.join(root, `tests/fixtures/${startup ? 'startup' : fixture}.html`)).href + '?run=' + runId + '&mode=' + mode;
-            if (fixture === 'z20esu' || deployment || ameqp || fuulea || congyi || jzsmartedu || dongni || dameijia || kaow || txdat || bolexue || jiukexing || zhixue || zhixueHomework || haofenshu || wzedu || xiaoxianai || huixue || youfen || aitanjiu || xiaoleyouyue || xiangshangxue || yuandingbang || qitian || hanhan || xinjiaoyu || schcur || taowei || xinkao || markview || baishi || xkwCloud || wentongyun || eiduo || dcesa || markingOss || yunhen || willclass) {
+            if (fixture === 'z20esu' || fixture === 'z20esu-group' || deployment || ameqp || fuulea || congyi || jzsmartedu || dongni || dameijia || kaow || txdat || bolexue || jiukexing || zhixue || zhixueHomework || haofenshu || wzedu || xiaoxianai || huixue || youfen || aitanjiu || xiaoleyouyue || xiangshangxue || yuandingbang || qitian || hanhan || xinjiaoyu || schcur || taowei || xinkao || markview || baishi || xkwCloud || wentongyun || eiduo || dcesa || markingOss || yunhen || willclass) {
                 if (!interceptionEnabled) { await client.send('Fetch.enable', { patterns: [{ urlPattern: '*', requestStage: 'Request' }] }); interceptionEnabled = true; }
                 const origin = zhixue ? 'https://www.zhixue.com' : fixture.startsWith('qiguang-zhenxue-') ? 'https://crock.51zhenxue.com'
                     : fixture === 'qiguang-original-deployment' ? 'http://120.78.5.37:8091'
@@ -640,6 +643,7 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
                 if (bolexue) url = 'http://117.35.200.198:8090/OMS/Checking/NewMarking.aspx?run=' + runId
                     + '&multi=' + (fixture === 'bolexue-multi' ? '1' : '0') + '&trial=' + (fixture === 'bolexue-trial' ? '1' : '0')
                     + '&review=' + (fixture === 'bolexue-review' ? '1' : '0');
+                if (fixture === 'z20esu-group') url = 'https://group.z20esu.com/exam/monitor_group/index.jsp?run=' + runId;
                 if (fixture === 'z20esu') url = 'https://campus.region.z20esu.com/exam/teacher/index.jsp?run=' + runId;
                 if (jzsmartedu) {
                     const jzMode = fixture.slice(fixture.indexOf('-') + 1);

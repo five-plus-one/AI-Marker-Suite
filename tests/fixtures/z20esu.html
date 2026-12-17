@@ -19,7 +19,10 @@ function report(data) {
 }
 addEventListener('load', async () => {
     try {
-        const frame = document.querySelector('#mainFrame');
+        const group = location.pathname === '/exam/monitor_group/index.jsp';
+        const frame = document.querySelector('frame[name="main"]');
+        const maxScore = group ? 12 : 6;
+        check(frame && frame.id === (group ? '' : 'mainFrame'), '工作台主框架');
         const script = document.createElement('script');
         script.src = '/__fixture/ai_marker.user.js';
         await new Promise(resolve => { script.onload = resolve; document.head.appendChild(script); });
@@ -27,13 +30,19 @@ addEventListener('load', async () => {
         check(a?.id === 'z20esu' && !a.isMarkingPage(), '工作台等待正评');
         const visit = path => new Promise(resolve => {
             frame.onload = resolve;
-            frame.src = '/exam/teacher/' + path;
+            frame.src = new URL(path, location.origin + '/exam/teacher/').href;
         });
+        if (group) {
+            for (const page of ['/exam/monitor_group/chart/index.jsp', '/exam/arbitrator/arbitrator.jsp']) {
+                await visit(page + '?paper_id=7');
+                check(!a.isMarkingPage() && !a.fillScores([1]) && !(await a.gatherAnswerImages()).length, '监控和仲裁隔离');
+            }
+        }
         await visit('test_paper.jsp?paper_id=7');
         const doc = frame.contentDocument;
         const task = a.getTaskIdentifier(), paperId = a.getPaperIdentity();
-        check(task.includes(location.origin) && task.includes('第322题') && !!paperId, '本站试卷与题号');
-        check(a.getQuestionContext().units[0].maxScore === 6, '总分上限');
+        check(task.includes(location.origin) && task.includes(group ? '第19题' : '第322题') && !!paperId, '本站试卷与题号');
+        check(a.getQuestionContext().units[0].maxScore === maxScore, '总分上限');
         for (let i = 0; i < 100 && !document.querySelector('.ai-grade-btn'); i++) {
             await new Promise(resolve => setTimeout(resolve, 50));
         }
@@ -44,7 +53,7 @@ addEventListener('load', async () => {
         await img.decode();
         check(img.naturalWidth === 1486 && img.naturalHeight === 525, '缩放下读取原图');
         const input = doc.querySelector('#sco'), auto = doc.querySelector('[name=zidongtijiao]');
-        for (const scores of [[-1], [7], [0.5], [NaN], [], [1, 2]]) check(!a.fillScores(scores), '拦截错误分值');
+        for (const scores of [[-1], [maxScore + 1], [0.5], [NaN], [], [1, 2]]) check(!a.fillScores(scores), '拦截错误分值');
         auto.checked = true;
         check(!a.fillScores([2]) && !input.value, '自动提交保护');
         auto.checked = false;
@@ -55,7 +64,7 @@ addEventListener('load', async () => {
         input.value = '1';
         check(!await a.submitGrade(), '人工改分后暂停');
         input.value = '';
-        check(a.fillScores([6]) && input.value === '6', '满分');
+        check(a.fillScores([maxScore]) && input.value === String(maxScore), '满分');
         const serial = doc.querySelector('#serial');
         serial.textContent = '试卷密号：999';
         check(!await a.submitGrade() && !a.fillScores([4]), '换卷后拒绝提交与重填');
@@ -91,4 +100,4 @@ addEventListener('load', async () => {
     } catch (error) { report({ passed: false, error: String(error), stack: error.stack }); }
 }, { once: true });
 </script></head>
-<frameset rows="100%"><frame id="mainFrame" name="main" src="about:blank"></frameset></html>
+<frameset rows="24,*,0"><frame name="top" src="about:blank"><frame id="mainFrame" name="main" src="about:blank"><frame name="message" src="about:blank"></frameset></html>
