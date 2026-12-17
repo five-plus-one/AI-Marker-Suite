@@ -221,7 +221,8 @@ const ADAPTERS = [
       own: { host: 'gy.z20esu.com', path: '/exam/teacher/index.jsp' },
       near: ['z20esu.com.example.org', 'otherz20esu.com'].map(host => ({
           label: host, form: { host, path: '/exam/teacher/index.jsp' }
-      })).concat(['/exam/login.jsp', '/exam/teacher/hp.jsp', '/exam/teacher/index.jspx'].map(path => ({
+      })).concat(['/exam/login.jsp', '/exam/teacher/hp.jsp', '/exam/teacher/index.jspx',
+          '/exam/monitor_group/index.jspx', '/exam/monitor_group/chart/index.jsp', '/exam/arbitrator/arbitrator.jsp'].map(path => ({
           label: path, form: { host: 'gy.z20esu.com', path }
       }))) },
     { dir: 'xiangshangxue', id: 'xiangshangxue', name: '享尚学阅卷',
