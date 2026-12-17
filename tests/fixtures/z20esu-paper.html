@@ -2,16 +2,16 @@
 <div id="divimage"><img id="ClickImage1" width="85" height="30" src="/exam/showimage?path=SERIAL"></div>
 <form id="form3" action="score_OK.jsp" method="post">
 <div id="b">
-<select name="que_id"><option value="5">第322题</option></select>
+<select name="que_id"><option value="5">第QUESTION题</option></select>
 <span class="H1" id="serial">试卷密号：SERIAL</span>
 <span class="H1">您已评阅：COUNT</span>
 <input type="checkbox" name="zidongtijiao">
-<label>总分<input id="sco" name="score" type="text" onchange="document.querySelector('#isco').value=this.value"> &lt;=6</label>
+<label>总分<input id="sco" name="score" type="text" onchange="document.querySelector('#isco').value=this.value"> &lt;=MAX_SCORE</label>
 <input id="isco" readonly>
 <input type="submit" id="Submit" value="提交">
 </div></form>
 <script>
-for (let n = 0; n <= 6; n++) {
+for (let n = 0; n <= MAX_SCORE; n++) {
     const el = document.createElement('input');
     el.type = 'button';
     el.name = 'zongfen';
