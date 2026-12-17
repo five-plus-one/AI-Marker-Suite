@@ -3,7 +3,7 @@
 
 const SCRIPT_CONFIG = {
     /** 当前脚本版本号，修改此处即可同步更新所有引用 */
-    VERSION: '1.21.66.0',
+    VERSION: '1.21.67.0',
 
     /** 轻量级更新检查 UL（优先使用，~1KB）—— stable 渠道默认值 */
     MANIFEST_URL: 'https://auto-update.aimarking.five-plus-one.com/ota/manifest.json',
@@ -47,6 +47,9 @@ const SCRIPT_CONFIG = {
      * 运行时从远端 manifest.json 加载，此处作为构建时的数据源
      */
     CHANGELOG: {
+        '1.21.67': [
+            '【修复】浙江省 Z20 联盟监控小组长进入“正评试卷”后，可使用批改助手连续阅卷。'
+        ],
         '1.21.66': [
             '【新功能】可直接分享当前方案。输入分享码或打开分享链接即可导入并切换，云端修改后原分享仍可使用。',
             '【新功能】可在工具站按文件夹整理方案，在脚本中拉取方案，确认后同步最新修改。',
