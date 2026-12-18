@@ -3,7 +3,7 @@
 
 const SCRIPT_CONFIG = {
     /** 当前脚本版本号，修改此处即可同步更新所有引用 */
-    VERSION: '1.21.69.0',
+    VERSION: '1.21.70.0',
 
     /** 轻量级更新检查 UL（优先使用，~1KB）—— stable 渠道默认值 */
     MANIFEST_URL: 'https://auto-update.aimarking.five-plus-one.com/ota/manifest.json',
@@ -47,6 +47,9 @@ const SCRIPT_CONFIG = {
      * 运行时从远端 manifest.json 加载，此处作为构建时的数据源
      */
     CHANGELOG: {
+        '1.21.70': [
+            '【新平台】启鸣达人大数据精准教学系统支持单份评阅与批量批改，按题读取答卷切图，核对满分和分数间隔，确认保存后继续。'
+        ],
         '1.21.69': [
             '【修复】小闲 AI 网上阅卷合并题组现在可正常识别答卷图片、打分输入框并完成批改与自动切卷。'
         ],
