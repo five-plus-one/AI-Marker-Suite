@@ -191,7 +191,7 @@ test('启鸣达人读取答卷切图，零分保存后核对下一份，末份�
 test('启鸣达人拒绝合并题、步骤分、批量、回评、横向、弹窗和未就绪的答卷', async () => {
     for (const change of [
         f => { f.vmApp.isCut = 2; }, f => { f.question.isStep = 1; }, f => { f.question.pointScale = 1; }, f => { f.vmApp.scoreMode = 2; },
-        f => { f.vmApp.isCrosswise = true; }, f => { f.vmApp.pageSize = 4; }, f => { f.vmApp.pageType = 3; }, f => { f.vmApp.pageType = 2; },
+        f => { f.vmApp.isCrosswise = true; }, f => { f.vmApp.pageType = 3; }, f => { f.vmApp.pageType = 2; },
         f => { f.dialogs.push({ getClientRects: () => [{}] }); }, f => { f.vmApp.nowQuestions = null; }, f => { f.vmApp.nowQuestions = []; },
         f => { f.input.value = '3'; }, f => { f.vmApp.scoreMine = 3; }, f => { f.image.complete = false; }, f => { f.image.naturalWidth = 0; },
         f => { f.image.src = IMAGE('other') + '&v=' + f.vmApp.timeV; }, f => { f.vmApp.timeV++; },
@@ -426,4 +426,71 @@ test('启鸣达人按原站 .cut 的 clip:rect 裁切取图，保留页面实际
     const out = await f.adapter.fetchImageAsBase64(url);
     assert.equal(out, 'cropped');
     assert.deepEqual(drawn[0].slice(1), [8, 0, 837, 112, 0, 0, 837, 112]);
+});
+
+test('启鸣达人支持批量批改（pageSize > 1）：按同分值分组勾选并提交，全部提交后拉取下一批', async () => {
+    const f = fixture();
+    f.vmApp.pageSize = 2;
+    f.vmApp.scoreMode = 0;
+    const cards = [1160710, 1160686].map(id => {
+        const classes = new Set(['item', 'batch']);
+        const img = { ...{ getClientRects: () => [{}] }, complete: true, naturalWidth: 1355, naturalHeight: 254,
+            src: IMAGE(id) + '&v=' + f.vmApp.timeV, getAttribute(name) { return name === 'src' ? this.src : null; } };
+        const card = {
+            getClientRects: () => [{}],
+            classList: { contains: c => classes.has(c), add: c => classes.add(c), remove: c => classes.delete(c) },
+            querySelector: sel => sel === '.selected' ? { click: () => classes.has('active') ? classes.delete('active') : classes.add('active') } : null,
+            querySelectorAll: sel => sel === '.papers-img img' ? [img] : [],
+        };
+        return card;
+    });
+    f.vmApp.nowQuestions = [1160710, 1160686].map(id => ({
+        examStudentSubjectiveId: id, examPaperQuestionItemId: 337425, scoreValue: 4, show: true, selected: false,
+        readScore: '', files: [{ blockId: id, fileUrl: IMAGE(id) }],
+    }));
+    const origQSA = f.page.document.querySelectorAll;
+    f.page.document.querySelectorAll = sel => sel === '#paperContent .item' ? cards : origQSA(sel);
+    const input = origQSA('#scoreMine')[0];
+    const submitBtn = input.form.querySelector('button[type="submit"]');
+    submitBtn.click = () => {
+        const selectedIdx = cards.map((c, i) => c.classList.contains('active') ? i : -1).filter(i => i >= 0);
+        const selectedRows = selectedIdx.map(i => f.vmApp.nowQuestions[i]);
+        const req = new f.page.XMLHttpRequest();
+        req.open('POST', '/api/marking/mark');
+        req.send('examId=101102&examPaperId=205122&markType=0&v=3&questionScores=' + encodeURIComponent(JSON.stringify(
+            selectedRows.map(a => ({ examPaperQuestionItemId: 337425, examStudentSubjectiveId: a.examStudentSubjectiveId, readScore: f.vmApp.scoreMine }))
+        )));
+        queueMicrotask(() => {
+            req.respond(200, JSON.stringify({ code: 200, msg: 'ok', data: { meFinish: false, totalFinish: false } }));
+            for (let i = selectedIdx.length - 1; i >= 0; i--) {
+                cards.splice(selectedIdx[i], 1);
+                f.vmApp.nowQuestions.splice(selectedIdx[i], 1);
+            }
+            input.value = '';
+            f.vmApp.scoreMine = '';
+        });
+    };
+
+    assert.equal(f.adapter.isMultiPaperMode(), true);
+    assert.equal(f.adapter.getGradingStartError(), '');
+    assert.equal(f.adapter.prepareMultiPaper(), '');
+    const snap = f.adapter.readMultiPaperSnapshot();
+    assert.equal(snap.papers.length, 2);
+    assert.deepEqual([...snap.allowedScores], [0, 1, 2, 3, 4]);
+
+    const res = await f.adapter.submitMultiPaperGroup({
+        taskKey: snap.taskKey,
+        isCurrent: () => true,
+        signal: new AbortController().signal,
+        papers: [
+            { key: '1160710', revision: snap.papers[0].revision, scores: [4] },
+            { key: '1160686', revision: snap.papers[1].revision, scores: [2] },
+        ],
+    });
+    assert.equal(res, 'submitted');
+    assert.equal(f.requests.length, 2);
+    const p1 = JSON.parse(new URLSearchParams(f.requests[0].body).get('questionScores'));
+    const p2 = JSON.parse(new URLSearchParams(f.requests[1].body).get('questionScores'));
+    assert.deepEqual([p1[0].examStudentSubjectiveId, p1[0].readScore], [1160710, '4']);
+    assert.deepEqual([p2[0].examStudentSubjectiveId, p2[0].readScore], [1160686, '2']);
 });
