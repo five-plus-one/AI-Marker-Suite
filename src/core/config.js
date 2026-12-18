@@ -3,7 +3,7 @@
 
 const SCRIPT_CONFIG = {
     /** 当前脚本版本号，修改此处即可同步更新所有引用 */
-    VERSION: '1.21.71.0',
+    VERSION: '1.21.72.0',
 
     /** 轻量级更新检查 UL（优先使用，~1KB）—— stable 渠道默认值 */
     MANIFEST_URL: 'https://auto-update.aimarking.five-plus-one.com/ota/manifest.json',
@@ -47,6 +47,9 @@ const SCRIPT_CONFIG = {
      * 运行时从远端 manifest.json 加载，此处作为构建时的数据源
      */
     CHANGELOG: {
+        '1.21.72': [
+            '【修复】启鸣达人在「批量批改」中切回每页 1 份后不再误报提示，单份评阅与批量批改均可正常启动。'
+        ],
         '1.21.71': [
             '【新平台】浩恒教育云阅卷（jsedutech.com，红河州智慧教育平台）支持在线阅卷，自动切换键盘打分模式、读取答卷切图、核对合计分值并提交换卷。'
         ],
