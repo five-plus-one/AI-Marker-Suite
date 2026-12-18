@@ -581,7 +581,6 @@ function generateHeader(config, version) {
     for (const g of h.grant) lines.push(`// @grant        ${g}`);
     for (const c of h.connect) lines.push(`// @connect      ${c}`);
     if (h.runAt) lines.push(`// @run-at       ${h.runAt}`);
-    lines.push('// @noframes');
     lines.push('// ==/UserScript==');
     return lines.join('\n') + '\n';
 }
@@ -666,9 +665,8 @@ ${bootstrap}
     })();
 ${modulesContent}
     }
-    // 小闲从登录页、首页进入阅卷时复用同一文档。进入阅卷模块后再启动助手。
+    // 小闲从登录页、首页进入阅卷时复用同一文档（含嵌入 ejt.xkw.com/yuejuan/wsyj 的 iframe）。进入阅卷模块后再启动助手。
     if (window.location.hostname === 'ls.xiaoxianai.cn') {
-        if (window !== window.top) return;
         const inWebPaper = () => /^\\/webPaper(?:\\/|$)/.test(window.location.pathname);
         if (!inWebPaper()) {
             const timer = setInterval(() => {

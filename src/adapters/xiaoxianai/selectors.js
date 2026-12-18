@@ -2,6 +2,7 @@
 const XIAOXIANAI_SELECTORS = {
     INPUT: 'input[class*="styles__scoreInput___"]',
     TITLE: '#dragDiv',
+    GROUP_TITLE: 'span[class*="styles__problemTitle___"]',
     SUBMIT: '#submitDiv > div[class*="styles__submit___"]',
     CANVAS: '.canvasW canvas',
 };
