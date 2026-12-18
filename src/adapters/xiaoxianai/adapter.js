@@ -39,14 +39,15 @@ const XiaoxianaiAdapter = {
         const l = p?.location, q = l?.questionsInfo?.find(q => q.number === p.state.questionNum), c = q?.question_config;
         const examId = l?.exam_id ? this._number(l.exam_id) : null;
         if (l?.exam_id && (!Number.isSafeInteger(examId) || examId <= 0)) return null;
-        if (!l?.paperInfo?.paper_uuid || !l.ruleId || !q || !c || c.mode !== 1 || q.isGroup
+        const isGroup = q?.isGroup === 1 && Array.isArray(q.ques_group) && q.ques_group.length > 0;
+        if (!l?.paperInfo?.paper_uuid || !l.ruleId || !q || !c || c.mode !== 1 || (q.isGroup && !isGroup)
             || l.oh_id || !(this._number(q.score) > 0)
             || !Array.isArray(c.valid_scores) || !c.valid_scores.length
             || c.valid_scores.some(v => this._number(v) === null) || !(this._number(c.valid_step) > 0)) return null;
         const identity = [l.paperInfo.paper_uuid, l.ruleId, q.number, q.score, c.valid_scores, c.valid_step,
             c.lowScoreWarning, c.lowScore, p.state.student_category];
         if (examId !== null) identity.push(examId);
-        return { q, c, examId, key: JSON.stringify(identity) };
+        return { q, c, examId, isGroup, key: JSON.stringify(identity) };
     },
     getTaskIdentifier() { return this._task()?.key || null; },
     isMarkingPage() {
@@ -61,6 +62,27 @@ const XiaoxianaiAdapter = {
         }
         return false;
     },
+    _parseImageUrl(rawUrl, paperId, examId, imageUuid, prefix) {
+        try {
+            const url = new URL(rawUrl);
+            const parts = url.pathname.split('/');
+            // 联考对象的目录编号与任务 exam_id 分开分配，试卷 UUID 在下一段。
+            const samePaper = examId !== null
+                ? parts[1] === 'exams' && parts[2] === 'answers' && /^\d+$/.test(parts[3]) && parts[4] === paperId
+                : parts[1] === 'papers' && parts[3] === paperId && parts[4] === 'answers';
+            if (url.protocol !== 'https:' || url.hostname !== 'i3rx-registry.oss-cn-shanghai.aliyuncs.com'
+                || url.port || url.username || url.password || parts.length !== 7 || !samePaper
+                || parts[5] !== String(imageUuid) || !parts[6].startsWith(prefix)) return null;
+            for (const key of ['OSSAccessKeyId', 'Expires', 'Signature', 'random']) url.searchParams.delete(key);
+            const mediaType = /\.png$/i.test(parts[6]) ? 'image/png' : 'image/jpeg';
+            return { key: url.href, mediaType };
+        } catch (_) { return null; }
+    },
+    _validRanges(effect, subject) {
+        return Array.isArray(effect) && effect.length === 4 && Array.isArray(subject) && subject.length === 5
+            && [...effect, ...subject].every(Number.isFinite)
+            && effect[0] >= 0 && effect[1] >= 0 && effect[2] >= 1 && effect[3] >= 1;
+    },
     _state() {
         const p = this._page(), task = this._task(p), st = p?.state, w = this._window();
         if (!task || !st || st.loading || st.showMask || st.showNext || st.showModal || st.showStepModal
@@ -71,11 +93,18 @@ const XiaoxianaiAdapter = {
         if (rows?.length !== 1 || !row?.uuid || !row.id || !row.image_uuid || row.number !== task.q.number
             || String(row.rule_id) !== String(p.location.ruleId) || row.mark_status !== 0 || row.abnormal
             || row.sub_scores_config?.length || this._number(row.total_score) !== this._number(task.q.score)
-            || st.currentUuid !== row.uuid || !Array.isArray(row.images) || row.images.length !== 1) return null;
+            || st.currentUuid !== row.uuid || !Array.isArray(row.images)
+            || (!task.isGroup && row.images.length !== 1)
+            || (task.isGroup && row.images.length > 1)) return null;
         const inputs = Array.from(w.document.querySelectorAll(XIAOXIANAI_SELECTORS.INPUT));
-        const input = inputs[0], title = w.document.querySelector(XIAOXIANAI_SELECTORS.TITLE)?.textContent;
-        // 联考给分栏可使用本题的卷面题号（如 18(1)），原图与任务仍按题块编号（如 2.4）核对。
-        const alias = typeof task.q.ques_name === 'string' ? task.q.ques_name.replace(/\s/g, '') : '';
+        const input = inputs[0];
+        const titleEl = w.document.querySelector(XIAOXIANAI_SELECTORS.TITLE)
+            || (task.isGroup ? w.document.querySelector(XIAOXIANAI_SELECTORS.GROUP_TITLE) : null);
+        const title = titleEl?.textContent;
+        // 联考给分栏可使用本题的卷面题号（如 18(1)），合并题组使用题组名称（如 23），原图与任务仍按题块编号核对。
+        const aliasSource = typeof task.q.ques_name === 'string' ? task.q.ques_name
+            : (task.isGroup && typeof task.q.name === 'string' ? task.q.name : '');
+        const alias = aliasSource.replace(/\s/g, '');
         const displayedNumber = String(row.number).replace(/^(\d+(?:\.\d+)+)\.(\d+)$/, '$1($2)');
         const displayedTitle = title?.replace(/\s/g, '');
         const scoreLabel = `（${row.total_score}分）`;
@@ -84,37 +113,41 @@ const XiaoxianaiAdapter = {
         if (inputs.length !== 1 || !this._visible(input) || input.disabled || input.readOnly
             || this._owner(input, v => v === p) !== p
             || !(matchesTitle(label) || matchesTitle(displayedNumber))) return null;
+        const paperId = String(p.location.paperInfo.paper_uuid);
+        const canvases = Array.from(w.document.querySelectorAll(XIAOXIANAI_SELECTORS.CANVAS));
         const images = [];
-        for (const image of row.images) {
-            if (image.number !== row.number || !Array.isArray(image.urls) || !image.urls.length
-                || image.effect_range?.length !== image.urls.length * 4 || image.subject_range?.length !== image.urls.length * 5) return null;
-            for (let i = 0; i < image.urls.length; i++) {
-                try {
-                    const url = new URL(image.urls[i]);
-                    const parts = url.pathname.split('/');
-                    const paperId = String(p.location.paperInfo.paper_uuid);
-                    // 联考对象的目录编号与任务 exam_id 分开分配，试卷 UUID 在下一段。
-                    const samePaper = task.examId !== null
-                        ? parts[1] === 'exams' && parts[2] === 'answers' && /^\d+$/.test(parts[3]) && parts[4] === paperId
-                        : parts[1] === 'papers' && parts[3] === paperId && parts[4] === 'answers';
-                    if (url.protocol !== 'https:' || url.hostname !== 'i3rx-registry.oss-cn-shanghai.aliyuncs.com' || url.port || url.username || url.password
-                        || parts.length !== 7 || !samePaper || parts[5] !== String(row.image_uuid)
-                        || !parts[6].startsWith(`${row.number}_`)) return null;
+        if (row.images.length) {
+            for (const image of row.images) {
+                if (image.number !== row.number || !Array.isArray(image.urls) || !image.urls.length
+                    || image.effect_range?.length !== image.urls.length * 4 || image.subject_range?.length !== image.urls.length * 5) return null;
+                for (let i = 0; i < image.urls.length; i++) {
+                    const parsed = this._parseImageUrl(image.urls[i], paperId, task.examId, row.image_uuid, `${row.number}_`);
                     const effect = image.effect_range.slice(i * 4, i * 4 + 4), subject = image.subject_range.slice(i * 5, i * 5 + 5);
-                    if (![...effect, ...subject].every(Number.isFinite) || effect[0] < 0 || effect[1] < 0 || effect[2] < 1 || effect[3] < 1) return null;
-                    for (const key of ['OSSAccessKeyId', 'Expires', 'Signature', 'random']) url.searchParams.delete(key);
-                    const mediaType = /\.png$/i.test(parts[6]) ? 'image/png' : 'image/jpeg';
-                    images.push({ url: image.urls[i], key: url.href, effect, subject, mediaType });
-                } catch (_) { return null; }
+                    if (!parsed || !this._validRanges(effect, subject)) return null;
+                    images.push({ url: image.urls[i], key: parsed.key, effect, subject, mediaType: parsed.mediaType });
+                }
+            }
+            if (canvases.length !== images.length || canvases.some((canvas, i) => {
+                const component = this._owner(canvas, v => typeof v.initCanvas === 'function');
+                return !this._visible(canvas) || component?.props.uuid !== row.uuid || component.props.url !== images[i].url
+                    || component.props.index !== i || component.props.questionNum !== 0 || component.props.rotate !== 0
+                    || component.props.clipValue !== 0 || component.props.handleClip !== 0;
+            })) return null;
+        } else {
+            // 合并题组的答卷数据中 images 为空，原图地址与裁切范围直接由 Canvas 组件 props 持有。
+            if (!canvases.length) return null;
+            const prefix = `${task.q.ques_group.join('_')}_`;
+            for (let i = 0; i < canvases.length; i++) {
+                const canvas = canvases[i], component = this._owner(canvas, v => typeof v.initCanvas === 'function');
+                if (!this._visible(canvas) || component?.props.uuid !== row.image_uuid
+                    || component.props.index !== i || component.props.questionNum !== 0 || component.props.rotate !== 0
+                    || component.props.clipValue !== 0 || component.props.handleClip !== 0) return null;
+                const parsed = this._parseImageUrl(component.props.url, paperId, task.examId, row.image_uuid, prefix);
+                const effect = this._plain(component.props.effectRange), subject = this._plain(component.props.subjectRange);
+                if (!parsed || !this._validRanges(effect, subject)) return null;
+                images.push({ url: component.props.url, key: parsed.key, effect: effect.slice(), subject: subject.slice(), mediaType: parsed.mediaType });
             }
         }
-        const canvases = Array.from(w.document.querySelectorAll(XIAOXIANAI_SELECTORS.CANVAS));
-        if (canvases.length !== images.length || canvases.some((canvas, i) => {
-            const component = this._owner(canvas, v => typeof v.initCanvas === 'function');
-            return !this._visible(canvas) || component?.props.uuid !== row.uuid || component.props.url !== images[i].url
-                || component.props.index !== i || component.props.questionNum !== 0 || component.props.rotate !== 0
-                || component.props.clipValue !== 0 || component.props.handleClip !== 0;
-        })) return null;
         const paper = JSON.stringify([row.id, row.uuid, row.image_uuid, row.update_time]);
         const identity = JSON.stringify([task.key, paper, images.map(i => [i.key, i.effect, i.subject])]);
         return { p, w, row, label, task: task.key, paper, identity, input, images, maxScore: Number(row.total_score), config: task.c };
