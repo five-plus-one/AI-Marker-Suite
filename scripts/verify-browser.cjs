@@ -181,7 +181,7 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
             'dameijia', 'kaow', 'txdat', 'txdat-trial', 'bolexue', 'bolexue-multi', 'bolexue-trial', 'bolexue-review',
             'jiukexing-ready', 'jiukexing-multi', 'jiukexing-late', 'jiukexing-spa', 'zhixue', 'zhixue-homework',
             'zhixue-continuity-exam', 'zhixue-continuity-homework', 'zhixue-multi-paper', 'zhixue-multi-paper-container', 'haofenshu', 'yuandingbang',
-            'hanhan', 'xinjiaoyu', 'schcur', 'wzedu-ready', 'wzedu-keyboard', 'wzedu-late', 'wzedu-spa', 'wzedu-bound', 'wzedu-review', 'youfen-ready', 'aitanjiu-single', 'aitanjiu-trial', 'aitanjiu-units', 'aitanjiu-batch', 'xiaoleyouyue-ready', 'xiaoleyouyue-multi', 'xiaoleyouyue-late', 'xiaoxianai-ready', 'xiaoxianai-late', 'xiaoxianai-spa', 'xiaoxianai-exam', 'huixue-ready', 'huixue-late', 'huixue-spa', 'huizhou-ready', 'huizhou-late', 'huizhou-spa', 'xiangshangxue-ready', 'xiangshangxue-multi', 'xiangshangxue-late']
+            'hanhan', 'xinjiaoyu', 'schcur', 'wzedu-ready', 'wzedu-keyboard', 'wzedu-late', 'wzedu-spa', 'wzedu-bound', 'wzedu-review', 'youfen-ready', 'aitanjiu-single', 'aitanjiu-trial', 'aitanjiu-units', 'aitanjiu-batch', 'xiaoleyouyue-ready', 'xiaoleyouyue-multi', 'xiaoleyouyue-late', 'xiaoxianai-ready', 'xiaoxianai-late', 'xiaoxianai-spa', 'xiaoxianai-exam', 'huixue-ready', 'huixue-late', 'huixue-spa', 'huizhou-ready', 'huizhou-late', 'huizhou-spa', 'xiangshangxue-ready', 'xiangshangxue-multi', 'xiangshangxue-late', 'qimingdaren']
             .filter(fixture => !selected || fixture === selected || (!exact && fixture.startsWith(selected + '-')));
         if (!fixtures.length) throw Error('Unknown browser fixture');
         let consoleMessages = [];
@@ -190,6 +190,7 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
         const deploymentHtml = fs.readFileSync(path.join(root, 'tests/fixtures/qiguang-deployment.html'), 'utf8');
         const ameqpHtml = fs.readFileSync(path.join(root, 'tests/fixtures/ameqp.html'), 'utf8');
         const z20esuHtml = fs.readFileSync(path.join(root, 'tests/fixtures/z20esu.html'), 'utf8');
+        const qimingdarenHtml = fs.readFileSync(path.join(root, 'tests/fixtures/qimingdaren.html'), 'utf8');
         const z20esuPaper = fs.readFileSync(path.join(root, 'tests/fixtures/z20esu-paper.html'), 'utf8');
         const jzsmarteduHtml = fs.readFileSync(path.join(root, 'tests/fixtures/jzsmartedu.html'), 'utf8');
         const fuuleaHtml = fs.readFileSync(path.join(root, 'tests/fixtures/fuulea.html'), 'utf8');
@@ -496,6 +497,23 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
                     || /^\/answers\/生物地理_\d+\.svg$/.test(decodeURIComponent(url.pathname)) || url.pathname === '/answers/image.ashx') {
                     body = '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="100"><text x="10" y="40">answer ' + url.pathname + '</text></svg>';
                     type = 'image/svg+xml'; status = 200;
+                } else if (url.hostname === 'tlhxx.oss-cn-chengdu.aliyuncs.com' && url.pathname.startsWith('/srcImgOK/')) {
+                    body = '<svg xmlns="http://www.w3.org/2000/svg" width="1357" height="254"><text x="20" y="50">合成作答 ' + url.pathname + '</text></svg>';
+                    type = 'image/svg+xml'; status = 200;
+                } else if (url.hostname === 'ks.qimingdaren.com') {
+                    type = 'text/html; charset=utf-8'; status = 200;
+                    if (url.pathname === '/readpaper/center') body = qimingdarenHtml;
+                    else if (url.pathname === '/dist/ai_marker.user.js') { body = bundle; type = 'application/javascript'; }
+                    else if (url.pathname === '/api/marking/mark' && event.params.request.method === 'POST') {
+                        const fields = new URLSearchParams(event.params.request.postData);
+                        const [row] = JSON.parse(fields.get('questionScores') || '[]');
+                        const saved = fields.get('markType') === '0' && row && row.readScore !== '';
+                        // 三份合成答卷依次保存，最后一份保存后我的任务完成。
+                        body = JSON.stringify(saved ? { msg: '成绩保存成功！', code: 200,
+                            data: { v: 3, meFinish: row.examStudentSubjectiveId === 2630933, totalFinish: false, next: { 1158482: 1160596, 1160596: 2630933 }[row.examStudentSubjectiveId] } }
+                            : { msg: '校验失败', code: 500, data: null });
+                        type = 'application/json; charset=utf-8';
+                    } else status = 404;
                 } else if (['campus.region.z20esu.com', 'group.z20esu.com'].includes(url.hostname) && url.pathname.startsWith('/exam/')) {
                     type = 'text/html; charset=utf-8'; status = 200;
                     const group = url.hostname === 'group.z20esu.com';
@@ -612,7 +630,8 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
             const aitanjiu = fixture.startsWith('aitanjiu-');
             const xiaoleyouyue = fixture.startsWith('xiaoleyouyue-');
             let url = pathToFileURL(path.join(root, `tests/fixtures/${startup ? 'startup' : fixture}.html`)).href + '?run=' + runId + '&mode=' + mode;
-            if (fixture === 'z20esu' || fixture === 'z20esu-group' || deployment || ameqp || fuulea || congyi || jzsmartedu || dongni || dameijia || kaow || txdat || bolexue || jiukexing || zhixue || zhixueHomework || haofenshu || wzedu || xiaoxianai || huixue || youfen || aitanjiu || xiaoleyouyue || xiangshangxue || yuandingbang || qitian || hanhan || xinjiaoyu || schcur || taowei || xinkao || markview || baishi || xkwCloud || wentongyun || eiduo || dcesa || markingOss || yunhen || willclass) {
+            const qimingdaren = fixture === 'qimingdaren';
+            if (fixture === 'z20esu' || fixture === 'z20esu-group' || qimingdaren || deployment || ameqp || fuulea || congyi || jzsmartedu || dongni || dameijia || kaow || txdat || bolexue || jiukexing || zhixue || zhixueHomework || haofenshu || wzedu || xiaoxianai || huixue || youfen || aitanjiu || xiaoleyouyue || xiangshangxue || yuandingbang || qitian || hanhan || xinjiaoyu || schcur || taowei || xinkao || markview || baishi || xkwCloud || wentongyun || eiduo || dcesa || markingOss || yunhen || willclass) {
                 if (!interceptionEnabled) { await client.send('Fetch.enable', { patterns: [{ urlPattern: '*', requestStage: 'Request' }] }); interceptionEnabled = true; }
                 const origin = zhixue ? 'https://www.zhixue.com' : fixture.startsWith('qiguang-zhenxue-') ? 'https://crock.51zhenxue.com'
                     : fixture === 'qiguang-original-deployment' ? 'http://120.78.5.37:8091'
@@ -645,6 +664,7 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
                     + '&review=' + (fixture === 'bolexue-review' ? '1' : '0');
                 if (fixture === 'z20esu-group') url = 'https://group.z20esu.com/exam/monitor_group/index.jsp?run=' + runId;
                 if (fixture === 'z20esu') url = 'https://campus.region.z20esu.com/exam/teacher/index.jsp?run=' + runId;
+                if (qimingdaren) url = 'https://ks.qimingdaren.com/readpaper/center?run=' + runId;
                 if (jzsmartedu) {
                     const jzMode = fixture.slice(fixture.indexOf('-') + 1);
                     const route = jzMode === 'spa' ? '/home' : jzMode === 'foreign-route' ? '/v2/read-paper/question-block' : '/v2/read-paper';
@@ -709,7 +729,7 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
             await client.send('Page.navigate', { url });
             let result;
             for (let count = 0; count < (ameqp || zhixue || schcur || fixture.startsWith('dongni-multi-paper') ? 650
-                : startup || eiduo || fixture === 'fuulea-trial' || fixture === 'congyi-trial' || fixture.startsWith('congyi-batch-') ? 400 : 200); count++) {
+                : startup || eiduo || qimingdaren || fixture === 'fuulea-trial' || fixture === 'congyi-trial' || fixture.startsWith('congyi-batch-') ? 400 : 200); count++) {
                 if (interceptionError) throw interceptionError;
                 if (captureDir) await captureFixture(runId, touch);
                 const reply = await client.send('Runtime.evaluate', { expression: "document.getElementById('result')?.textContent || ''", returnByValue: true });
