@@ -166,12 +166,18 @@ function notifyGradingSettingsSaved() {
     const batch = typeof activeMultiPaperReview === 'undefined' ? null : activeMultiPaperReview;
     if (batch) batch.refreshSettings();
     const context = state.activeRun;
-    if (context?.presetName === PresetManager.data.active &&
-        (!context.taskId || context.taskId === readGradingTaskIdentifier())) {
-        const mode = PresetManager.getCurrentConfig().gradingMode;
-        if (Object.hasOwn(GRADING_MODE_LABELS, mode) && !context.adapter?.requiresGradingConfirmation?.()) {
-            state.gradingMode = mode;
-            document.getElementById('auto-submit-dialog')?.refreshGradingSettings?.(mode);
+    const adapter = context?.adapter || window.__AI_MARKER_ADAPTER__;
+    const mode = PresetManager.getCurrentConfig().gradingMode;
+    const sameContext = !context || (context.presetName === PresetManager.data.active
+        && (!context.taskId || context.taskId === readGradingTaskIdentifier()));
+    if (sameContext && Object.hasOwn(GRADING_MODE_LABELS, mode) && !adapter?.requiresGradingConfirmation?.()) {
+        state.gradingMode = mode;
+        document.getElementById('auto-submit-dialog')?.refreshGradingSettings?.(mode);
+        const button = document.querySelector('.ai-grade-btn');
+        if (button && state.isRunning && !state.isPaused) {
+            button.classList.remove('trial', 'unattended');
+            if (mode !== 'normal') button.classList.add(mode);
+            button.textContent = { normal: '暂停', trial: '试改中…', unattended: '自动批改中…' }[mode];
         }
     }
     return Boolean(batch || context || state.isRunning || state.isPaused);
@@ -197,6 +203,7 @@ function applyNextGradingMode(mode, presetName, adapter, taskId) {
         return false;
     }
     window.aiGradingState.gradingMode = mode;
+    if (typeof syncGradingModeControl === 'function') syncGradingModeControl(mode);
     const button = document.querySelector('.ai-grade-btn');
     if (button && window.aiGradingState.isRunning && !window.aiGradingState.isPaused) {
         button.classList.remove('trial', 'unattended');

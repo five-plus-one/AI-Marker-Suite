@@ -2213,6 +2213,20 @@ async function renderChangelog() {
 let settingsReturnFocus;
 const settingsCoveredDialogs = new Set();
 
+function syncGradingModeControl(mode) {
+    const gradingMode = Object.hasOwn(GRADING_MODE_LABELS, mode) ? mode : 'normal';
+    const modeRadio = document.querySelector(`input[name="grading-mode"][value="${gradingMode}"]`);
+    if (modeRadio) modeRadio.checked = true;
+    const modeDescs = {
+        normal: '每批改一份，5秒自动提交或手动确认。支持分数纠错。',
+        trial: '试改模式：每次批改后暂停，教师确认分数后才提交。支持分数纠错和提示词优化。',
+        unattended: '无人值守：错误时自动重试，静默运行，分析完成后1秒自动跳转提交。'
+    };
+    const modeDescClasses = { normal: '', trial: 'trial-desc', unattended: 'unattended-desc' };
+    const desc = document.getElementById('mode-desc');
+    if (desc) { desc.textContent = modeDescs[gradingMode]; desc.className = 'mode-desc ' + (modeDescClasses[gradingMode] || ''); }
+}
+
 function isGradingSettingsOpen() {
     return document.getElementById('ai-settings-overlay')?.style.pointerEvents === 'auto';
 }
@@ -2234,6 +2248,10 @@ function openSettingsPanel() {
         document.documentElement.setAttribute('data-marker-settings-open', '');
         document.querySelectorAll('#auto-submit-dialog, #asd-minimized-bar, #correction-panel').forEach(coverGradingDialog);
         syncZhixueQuotaSetting();
+        if (!window.aiGradingState?.hasUnsavedChanges) {
+            const activeMode = window.aiGradingState?.activeRun?.nextGradingMode || PresetManager.getCurrentConfig().gradingMode;
+            syncGradingModeControl(activeMode);
+        }
         if (typeof HomeworkAnalysis !== 'undefined') HomeworkAnalysis.mountSettings(panel);
         panel.style.setProperty('display', 'flex', 'important');
         settingsViewportCleanup ??= FivePlusOneEmbeddedUI.fitVisualViewport(panel, dockFloatingButtons);
@@ -2504,17 +2522,7 @@ function fillFormFromActivePreset() {
     }
     if (blankConfigGroup) blankConfigGroup.style.display = blankDetection.enabled ? 'block' : 'none';
 
-    const gradingMode = config.gradingMode || 'normal';
-    const modeRadio = document.querySelector(`input[name="grading-mode"][value="${gradingMode}"]`);
-    if (modeRadio) modeRadio.checked = true;
-    const modeDescs = {
-        normal: '每批改一份，5秒自动提交或手动确认。支持分数纠错。',
-        trial: '试改模式：每次批改后暂停，教师确认分数后才提交。支持分数纠错和提示词优化。',
-        unattended: '无人值守：错误时自动重试，静默运行，分析完成后1秒自动跳转提交。'
-    };
-    const modeDescClasses = { normal: '', trial: 'trial-desc', unattended: 'unattended-desc' };
-    const desc = document.getElementById('mode-desc');
-    if (desc) { desc.textContent = modeDescs[gradingMode]; desc.className = 'mode-desc ' + (modeDescClasses[gradingMode] || ''); }
+    syncGradingModeControl(config.gradingMode || 'normal');
 
     // 答卷校验（实验性开关）
     const paperGuardCfg = config.paperGuard || {};
