@@ -89,7 +89,7 @@ const QimingdarenAdapter = {
         const keys = MarkingPaper.imageKeys(urls);
         if (keys.length !== urls.length) return null;
         const identity = JSON.stringify([task.key, String(answer.examStudentSubjectiveId), keys]);
-        return { ...board, answer, identity, urls, keys };
+        return { ...board, answer, identity, urls, keys, images };
     },
 
     _paperSnapshot() {
@@ -170,15 +170,56 @@ const QimingdarenAdapter = {
         return MarkingPaper.gather(this);
     },
 
+    _clipRect(image) {
+        const container = image?.closest?.('.cut') || image?.parentElement;
+        if (!container) return null;
+        const raw = container.style?.clip || getComputedStyle(container).clip || '';
+        const match = /^rect\(\s*([-\d.]+)px[\s,]+([-\d.]+)px[\s,]+([-\d.]+)px[\s,]+([-\d.]+)px\s*\)$/i.exec(raw.trim());
+        if (!match) return null;
+        const [, top, right, bottom, left] = match.map(Number);
+        const w = image.offsetWidth || image.clientWidth, h = image.offsetHeight || image.clientHeight;
+        if (!(w > 0) || !(h > 0) || !(right > left) || !(bottom > top)) return null;
+        const sx = Math.max(0, Math.round(left * image.naturalWidth / w));
+        const sy = Math.max(0, Math.round(top * image.naturalHeight / h));
+        const sw = Math.min(image.naturalWidth - sx, Math.round((right - left) * image.naturalWidth / w));
+        const sh = Math.min(image.naturalHeight - sy, Math.round((bottom - top) * image.naturalHeight / h));
+        if (!(sw > 0) || !(sh > 0) || (sx === 0 && sy === 0 && sw >= image.naturalWidth && sh >= image.naturalHeight)) return null;
+        return { sx, sy, sw, sh };
+    },
+
+    async _cropBase64(data, rect, signal) {
+        const page = this._page();
+        const img = new page.Image();
+        await new Promise((resolve, reject) => {
+            img.onload = resolve;
+            img.onerror = () => reject(new Error('答卷切图解码失败。'));
+            img.src = 'data:image/png;base64,' + data;
+        });
+        if (signal?.aborted) throw new Error('用户主动暂停');
+        const canvas = document.createElement('canvas');
+        canvas.width = rect.sw;
+        canvas.height = rect.sh;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return data;
+        ctx.drawImage(img, rect.sx, rect.sy, rect.sw, rect.sh, 0, 0, rect.sw, rect.sh);
+        return canvas.toDataURL('image/png').split(',')[1];
+    },
+
     async fetchImageAsBase64(url, signal) {
         const current = () => {
             const paper = this._paper();
-            return paper && paper.identity === this._gatheredPaperSnapshot?.identity && paper.urls.includes(url);
+            return paper && paper.identity === this._gatheredPaperSnapshot?.identity && paper.urls.includes(url) ? paper : null;
         };
-        if (!current()) throw new Error('答卷已切换，请重新读取。');
+        const before = current();
+        if (!before) throw new Error('答卷已切换，请重新读取。');
+        const index = before.urls.indexOf(url);
+        const rect = this._clipRect(before.images?.[index]);
         const data = await fetchImageAsBase64(url, signal);
         if (!current()) throw new Error('答卷已切换，请重新读取。');
-        return data;
+        if (!rect) return data;
+        const cropped = await this._cropBase64(data, rect, signal);
+        if (!current()) throw new Error('答卷已切换，请重新读取。');
+        return cropped;
     },
 
     _fits(score, step) {
