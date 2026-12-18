@@ -39,14 +39,14 @@ const QimingdarenAdapter = {
     getTaskIdentifier() { return this._task()?.key || ''; },
     getGradingTaskIdentifier() { return this.getTaskIdentifier(); },
 
-    // 平台的提示和确认框由教师处理，助手不代为确认。保存中的加载提示不阻断观察。
+    // 平台的提示和确认框由教师处理，助手不代为确认。保存中的加载提示与短暂 toast 不阻断观察。
     _dialogOpen() {
-        return [...document.querySelectorAll('.modal.in, .layui-layer:not(.layui-layer-loading)')]
+        return [...document.querySelectorAll('.modal.in, .layui-layer:not(.layui-layer-loading):not(.layui-layer-msg)')]
             .some(MarkingPaper.visible);
     },
 
     _idleDialog() {
-        return [...document.querySelectorAll('.modal.in, .layui-layer:not(.layui-layer-loading)')]
+        return [...document.querySelectorAll('.modal.in, .layui-layer:not(.layui-layer-loading):not(.layui-layer-msg)')]
             .find(el => MarkingPaper.visible(el) && /三分钟未进行打分操作|继续阅卷/.test(el.textContent || ''));
     },
 
@@ -154,7 +154,7 @@ const QimingdarenAdapter = {
             allowedScores: batch.allowedScores,
             papers: batch.papers.map(({ key, revision, imageUrls, element }) => ({ key, revision, imageUrls, element })),
             submissionReady: ready,
-            submitTogether: true,
+            submitTogether: false,
         };
     },
 
@@ -457,76 +457,82 @@ const QimingdarenAdapter = {
 
     async submitMultiPaperGroup(group) {
         const batch = this._batch();
+        const score = group.scores?.[0] ?? group.score;
         if (!batch || this._saving || group.signal?.aborted || !group.isCurrent()
-            || group.taskKey !== batch.task.key || group.papers.length !== batch.papers.length) return 'blocked';
-        const byKey = new Map(group.papers.map(paper => [paper.key, paper]));
-        const groups = new Map();
-        for (const paper of batch.papers) {
-            const target = byKey.get(paper.key), score = target?.scores?.[0];
-            if (!target || target.revision !== paper.revision || target.scores?.length !== 1
-                || !batch.allowedScores.includes(score)) return 'blocked';
-            if (batch.question.lowScoreWarn > 0 && score < Number(batch.question.lowScoreWarn)) return 'blocked';
-            if (!groups.has(score)) groups.set(score, []);
-            groups.get(score).push(paper.key);
-        }
+            || group.taskKey !== batch.task.key || !Array.isArray(group.papers) || !group.papers.length
+            || !Number.isFinite(score) || !batch.allowedScores.includes(score)) return 'blocked';
+        if (batch.question.lowScoreWarn > 0 && score < Number(batch.question.lowScoreWarn)) return 'blocked';
         if (String(batch.vm.scoreMine).trim() !== '' || batch.board.input.value.trim() !== '') return 'blocked';
+        const byKey = new Map(batch.papers.map(paper => [paper.key, paper]));
+        const keys = [];
+        for (const target of group.papers) {
+            const paper = byKey.get(target.key);
+            if (!paper || paper.revision !== target.revision) return 'blocked';
+            keys.push(paper.key);
+        }
         const page = this._page();
         this._completed = false;
         this._notice = '';
         this._saving = true;
+        let dispatched = false;
         try {
-            for (const [score, keys] of groups.entries()) {
-                const current = this._batch();
-                if (!current || group.signal?.aborted || !group.isCurrent() || current.task.key !== group.taskKey) return 'blocked';
-                for (const paper of current.papers) {
-                    const want = keys.includes(paper.key);
-                    const active = paper.element.classList.contains('active');
-                    if (want !== active) paper.element.querySelector('.selected')?.click();
-                }
-                await abortableGradingDelay(40, group.signal);
-                const afterSelect = this._batch();
-                if (!afterSelect || afterSelect.papers.some(p => p.element.classList.contains('active') !== keys.includes(p.key))) return 'blocked';
-                Object.getOwnPropertyDescriptor(page.HTMLInputElement.prototype, 'value').set.call(afterSelect.board.input, String(score));
-                afterSelect.board.input.dispatchEvent(new page.Event('input', { bubbles: true }));
-                await abortableGradingDelay(80, group.signal);
-                if (afterSelect.board.input.value.trim() !== String(score) || String(afterSelect.vm.scoreMine).trim() !== String(score)) return 'blocked';
-                const receipt = this._receipt = {
-                    pending: true, task: group.taskKey, requested: false, sent: false, saved: false, error: '',
-                    students: keys, item: String(afterSelect.question.examPaperQuestionItemId), score,
-                };
-                afterSelect.board.submit.click();
-                for (let i = 0; i < 40 && !receipt.requested && !afterSelect.vm.markSaveSubmit; i++) {
-                    if (group.signal?.aborted || group.taskKey !== this.getTaskIdentifier()) return 'failed';
-                    await abortableGradingDelay(50, group.signal);
-                }
-                if (!receipt.requested && !afterSelect.vm.markSaveSubmit) return 'blocked';
-                for (let i = 0; i < 240; i++) {
-                    if (group.signal?.aborted || group.taskKey !== this.getTaskIdentifier()) return 'failed';
-                    if (receipt.error) return 'failed';
-                    if (receipt.saved) {
-                        const finish = receipt.finish || {};
-                        if (finish.meFinish || finish.totalFinish) {
-                            this._finish(receipt, finish.totalFinish ? '本题阅卷进度已全部完成。'
-                                : '本题分配的答卷已批完，可在平台上选择下一题或帮阅。');
-                            return 'submitted';
-                        }
-                        break;
-                    }
-                    await abortableGradingDelay(125, group.signal);
-                }
-                if (!receipt.saved) return 'failed';
-                receipt.pending = false;
-                // 等待当前提交的答卷从页面移除，再继续下一分值组或下一批。
-                for (let i = 0; i < 40; i++) {
-                    const rest = this._vm()?.nowQuestions;
-                    if (!Array.isArray(rest) || !rest.some(item => keys.includes(String(item.examStudentSubjectiveId)))) break;
-                    await abortableGradingDelay(50, group.signal);
-                }
+            for (const paper of batch.papers) {
+                const want = keys.includes(paper.key);
+                const active = paper.element.classList.contains('active');
+                if (want !== active) paper.element.querySelector('.selected')?.click();
             }
-            return 'submitted';
+            await abortableGradingDelay(40, group.signal);
+            const afterSelect = this._batch();
+            if (!afterSelect || afterSelect.task.key !== group.taskKey
+                || afterSelect.papers.some(p => p.element.classList.contains('active') !== keys.includes(p.key))) return 'blocked';
+            Object.getOwnPropertyDescriptor(page.HTMLInputElement.prototype, 'value').set.call(afterSelect.board.input, String(score));
+            afterSelect.board.input.dispatchEvent(new page.Event('input', { bubbles: true }));
+            await abortableGradingDelay(80, group.signal);
+            if (afterSelect.board.input.value.trim() !== String(score) || String(afterSelect.vm.scoreMine).trim() !== String(score)) return 'blocked';
+            const receipt = this._receipt = {
+                pending: true, task: group.taskKey, requested: false, sent: false, saved: false, error: '',
+                students: keys, item: String(afterSelect.question.examPaperQuestionItemId), score,
+            };
+            group.onDispatch?.();
+            dispatched = true;
+            afterSelect.board.submit.click();
+            for (let i = 0; i < 40 && !receipt.requested && !afterSelect.vm.markSaveSubmit; i++) {
+                if (group.signal?.aborted || group.taskKey !== this.getTaskIdentifier()) return 'unknown';
+                await abortableGradingDelay(50, group.signal);
+            }
+            if (!receipt.requested && !afterSelect.vm.markSaveSubmit) return 'blocked';
+            for (let i = 0; i < 240; i++) {
+                if (group.signal?.aborted || group.taskKey !== this.getTaskIdentifier()) return 'unknown';
+                if (receipt.error) return 'unknown';
+                if (receipt.saved) {
+                    const finish = receipt.finish || {};
+                    if (finish.meFinish || finish.totalFinish) {
+                        this._finish(receipt, finish.totalFinish ? '本题阅卷进度已全部完成。'
+                            : '本题分配的答卷已批完，可在平台上选择下一题或帮阅。');
+                        return 'saved';
+                    }
+                    break;
+                }
+                await abortableGradingDelay(125, group.signal);
+            }
+            if (!receipt.saved) return 'unknown';
+            receipt.pending = false;
+            // 等待原站移除已提交答卷、清空分数框并完成 DOM 更新，确保下一分值组可立即继续。
+            for (let i = 0; i < 80; i++) {
+                const vm = this._vm();
+                const rest = vm?.nowQuestions;
+                const removed = !Array.isArray(rest) || !rest.some(item => keys.includes(String(item.examStudentSubjectiveId)));
+                if (removed && !vm?.markSaveSubmit) {
+                    if (!Array.isArray(rest) || !rest.length) break;
+                    const snap = this.readMultiPaperSnapshot();
+                    if (snap?.submissionReady) break;
+                }
+                await abortableGradingDelay(50, group.signal);
+            }
+            return 'saved';
         } catch (error) {
             if (!group.signal?.aborted) throw error;
-            return 'failed';
+            return dispatched ? 'unknown' : 'blocked';
         } finally {
             if (this._receipt) this._receipt.pending = false;
             this._saving = false;
