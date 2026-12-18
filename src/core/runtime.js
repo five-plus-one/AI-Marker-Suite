@@ -203,6 +203,7 @@ function applyNextGradingMode(mode, presetName, adapter, taskId) {
         return false;
     }
     window.aiGradingState.gradingMode = mode;
+    if (typeof syncGradingModeControl === 'function') syncGradingModeControl(mode);
     const button = document.querySelector('.ai-grade-btn');
     if (button && window.aiGradingState.isRunning && !window.aiGradingState.isPaused) {
         button.classList.remove('trial', 'unattended');
