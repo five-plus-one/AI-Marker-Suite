@@ -41,6 +41,10 @@ const XkwAdapter = {
     // 纯判定谓词（P3 规格）：绝不带副作用；API 拦截安装在注册 IIFE / initializePage
     shouldInitialize() {
         const h = window.location.hostname;
+        // ejt.xkw.com/yuejuan/wsyj 仅作为外层门户壳嵌入 ls.xiaoxianai.cn 阅卷 iframe，避免在外层重复注入历史按钮
+        if (h === 'ejt.xkw.com' && /^\/yuejuan\/wsyj(?:\/|$)/.test(window.location.pathname || '')) {
+            return false;
+        }
         return h === 'ejt.xkw.com' || h.endsWith('.ejt.xkw.com')
             || h === 'yuejuan.xkw.com' || h.endsWith('.yuejuan.xkw.com');
     },

@@ -195,4 +195,13 @@ test('小闲其他答卷历史、任务切换及等待中取消不能确认本�
     g.onSubmit(() => c.abort()); assert.equal(await g.a.submitGrade({ signal: c.signal }), false);
     assert.equal(await g.a.waitForNextPaper(), false);
 });
+test('小闲允许嵌入 iframe 运行，且 main 帧门卫仅放行显式声明的适配器', () => {
+    const h = setup();
+    assert.equal(h.a.allowEmbeddedFrame, true);
+    const fs = require('fs'), path = require('path');
+    const mainSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'core', 'main.js'), 'utf8');
+    const buildSrc = fs.readFileSync(path.join(__dirname, '..', 'build.js'), 'utf8');
+    assert.equal(buildSrc.includes('// @noframes'), false, 'build.js 不得注入 @noframes，否则无法进入嵌入 iframe');
+    assert.match(mainSrc, /allowEmbeddedFrame !== true/);
+});
 module.exports = { setup };
