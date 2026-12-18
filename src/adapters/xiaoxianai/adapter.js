@@ -2,6 +2,7 @@
 const XiaoxianaiAdapter = {
     name: '小闲 AI 网上阅卷', id: 'xiaoxianai', iconUrl: '',
     urlPatterns: ['*://ls.xiaoxianai.cn/*'],
+    allowEmbeddedFrame: true,
     shouldInitialize() {
         return window.location.hostname === 'ls.xiaoxianai.cn'
             && /^\/webPaper(?:\/|$)/.test(window.location.pathname);
