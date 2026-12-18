@@ -1,0 +1,193 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>启鸣达人单份评阅验收</title>
+<style>
+body{margin:0;font:14px/1.5 sans-serif}
+#paperContent{width:432px;margin:16px 108px}
+.papers-img img{display:block;width:680px;max-width:100%}
+.papers-right{position:fixed;top:60px;right:0;width:300px;padding:12px;box-sizing:border-box}
+.input-group{display:flex;gap:6px;margin-bottom:10px}
+#scoreMine{flex:1;min-width:0;font:inherit;padding:6px}
+.layui-layer{position:fixed;left:40px;top:40px;padding:12px;background:#fff;border:1px solid #999}
+</style></head>
+<body>
+<div class="papers-top">黄公望高级中学阶段性测试【地理】 <span>阅卷进度 <b id="progress">0/371</b></span></div>
+<div class="papers-left">
+<div id="paperContent"><div class="item"><div class="papers-img"><div class="clear"><img alt=""></div></div></div></div>
+</div>
+<div class="subject-name"><div class="name">【共3题】题号:1</div></div>
+<div class="papers-right">
+<div id="timer">请尽快阅卷：<span class="text-red">--</span>秒后将关闭当前试题</div>
+<form><div class="input-group"><input type="number" min="0.00" step="0.01" id="scoreMine" placeholder="输入你的评分 (0-4)">
+<span class="input-group-btn"><button class="btn btn-blue-all" type="submit">提交分数</button></span></div></form>
+<div id="scoreBtns"><span class="score">0</span> <span class="score">1</span> <span class="score">2</span> <span class="score">3</span> <span class="score">4</span></div>
+</div>
+<script>
+// 原站页面的合成版本：Vue 实例保存答卷和进度，分数框同步答卷得分，表单提交经原站接口保存。
+const runId = new URLSearchParams(location.search).get('run');
+const sent = [];
+const send = XMLHttpRequest.prototype.send;
+XMLHttpRequest.prototype.send = function (body) { sent.push(String(body)); return send.call(this, body); };
+const store = { 'ai-grading-show-onboarding': false, 'ai-grading-hide-question-onboarding': true };
+window.GM_getValue = (key, fallback) => store[key] ?? fallback;
+window.GM_setValue = (key, value) => store[key] = value;
+window.GM_registerMenuCommand = window.GM_xmlhttpRequest = () => {};
+const input = document.querySelector('#scoreMine'), image = document.querySelector('#paperContent img');
+const layers = [];
+const layer = {
+    msg: text => { const el = document.createElement('div'); el.className = 'layui-layer layui-layer-loading'; el.textContent = text; document.body.appendChild(el); setTimeout(() => el.remove(), 400); },
+    alert: text => { const el = document.createElement('div'); el.className = 'layui-layer layui-layer-dialog'; el.textContent = text; document.body.appendChild(el); layers.push(el); }
+};
+const vmApp = window.vmApp = {
+    examId: 101102, examPaperId: 205122, pageType: 1, pageSize: 1, isCut: 0, scoreMode: 1, scoreMineReadonly: false,
+    isCrosswise: false, markSaveSubmit: false, minReadTime: { full: 0, time: 0 }, ifScoreStep: 1, scoreFull: 4, scoreMine: '',
+    timeV: Date.now(), batchIntervalTime: 180, questionsIndex: 0, nowQuestions: null,
+    questions: [{ id: 337425, examPaperQuestionItemId: 337425, structureNumber: '1', score: 4, isStep: 0, pointScale: 0, lowScoreWarn: 0 }],
+    topProgress: [{ accountId: 3585215, me: true, hasReadNum: 0, readNum: 371 }], totalProgress: { total: 371, hasRead: 0 }
+};
+const fileUrl = student => 'https://tlhxx.oss-cn-chengdu.aliyuncs.com/srcImgOK/101102/205122/' + student
+    + '/srcImgOK.png?x-oss-process=image/crop,x_68,y_675,w_1357,h_254';
+window.showPaper = student => {
+    vmApp.nowQuestions = [{ examStudentSubjectiveId: student, examPaperQuestionItemId: 337425, scoreValue: 4, show: true, selected: true, readScore: '',
+        files: [{ blockId: student, fileUrl: fileUrl(student) }] }];
+    vmApp.scoreMine = '';
+    input.value = '';
+    image.src = fileUrl(student) + '&v=' + vmApp.timeV;
+    vmApp.batchIntervalTime = 180;
+};
+// v-model 与 @input：输入框同步答卷得分，不支持自动提交。
+input.addEventListener('input', () => {
+    vmApp.scoreMine = input.value;
+    for (const answer of vmApp.nowQuestions || []) if (answer.selected) answer.readScore = vmApp.scoreMine;
+});
+const showLayer = text => layer.alert(text);
+document.querySelector('form').addEventListener('submit', event => {
+    event.preventDefault();
+    if (vmApp.scoreMine === '') { layer.msg('请先打分！'); return; }
+    if (vmApp.markSaveSubmit) return;
+    vmApp.markSaveSubmit = true;
+    layer.msg('分数保存中！请稍等...');
+    const answer = vmApp.nowQuestions[0];
+    const request = new XMLHttpRequest();
+    request.open('POST', '/api/marking/mark');
+    request.setRequestHeader('Content-Type', 'application/x-www-form-urlencoded; charset=UTF-8');
+    request.send('examId=101102&examPaperId=205122&markType=0&makingSettingId=147431&v=3&questionScores=' + encodeURIComponent(JSON.stringify([{
+        structureNumber: '1', examPaperQuestionItemId: 337425, examStudentSubjectiveId: answer.examStudentSubjectiveId, readScore: answer.readScore }])));
+    request.addEventListener('loadend', () => {
+        const reply = JSON.parse(request.responseText);
+        vmApp.markSaveSubmit = false;
+        if (String(reply.code) !== '200') { showLayer(reply.msg); return; }
+        vmApp.topProgress[0].hasReadNum++;
+        vmApp.totalProgress.hasRead++;
+        document.querySelector('#progress').textContent = vmApp.topProgress[0].hasReadNum + '/371';
+        // 保存后加载下一份；我的任务完成时清空答卷并提示。
+        vmApp.nowQuestions = null;
+        if (reply.data.meFinish || reply.data.totalFinish) showLayer('你的阅卷任务已完成！！！');
+        else setTimeout(() => window.showPaper(reply.data.next), 300);
+    });
+});
+// 原站对每份答卷计时三分钟，到点收回并等待教师确认。
+setInterval(() => {
+    if (!vmApp.nowQuestions || vmApp.markSaveSubmit || vmApp.batchIntervalTime <= 0) return;
+    vmApp.batchIntervalTime--;
+    document.querySelector('#timer .text-red').textContent = vmApp.batchIntervalTime;
+    if (vmApp.batchIntervalTime === 0) { vmApp.nowQuestions = null; showLayer('你已经三分钟未进行打分操作，请确认是否继续阅卷？'); }
+}, 1000);
+let checks = 0;
+function check(ok, label) {
+    if (!ok) throw Error(label);
+    checks++;
+}
+function report(data) {
+    const result = document.createElement('pre');
+    result.id = 'result';
+    result.textContent = btoa(unescape(encodeURIComponent(JSON.stringify({ runId, width: innerWidth, checks, ...data }))));
+    document.documentElement.appendChild(result);
+}
+const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+async function until(read, label) {
+    for (let i = 0; i < 100 && !read(); i++) await pause(50);
+    check(read(), label);
+}
+const answer = () => vmApp.nowQuestions?.[0];
+addEventListener('load', async () => {
+    try {
+        const params = '?examId=101102&uniqueId=865ab1758f5440243e3a1c9668b57ef8&examPaperId=205122';
+        history.replaceState(null, '', '/readpaper/center' + params + location.search.replace('?', '&'));
+        window.showPaper(1158482);
+        const script = document.createElement('script');
+        script.src = '/dist/ai_marker.user.js';
+        await new Promise(resolve => { script.onload = resolve; document.head.appendChild(script); });
+        const a = window.__AI_MARKER_ADAPTER__;
+        check(a?.id === 'qimingdaren' && a.isMarkingPage(), '登记启鸣达人阅卷页');
+        const task = a.getTaskIdentifier();
+        check(task.includes('101102') && task.includes('205122') && task.includes('337425') && a.getGradingTaskIdentifier() === task, '任务按考试、科目和小题区分');
+        check(a.getQuestionContext().units[0].label === '第1题' && a.getQuestionContext().units[0].maxScore === 4, '题号与满分');
+        await until(() => a.getPaperIdentity() && a.detectMarkingPage(), '答卷图片加载完成');
+        check(a.prepareGrading() && !a.getGradingStartError(), '可以开始批改');
+        const [unit] = a.getScoreInputs();
+        check(unit.element === input && unit.maxScore === 4 && unit.roundStep === 1, '读取分数框和分数间隔');
+        const [url] = await a.gatherAnswerImages();
+        check(url === fileUrl(1158482) + '&v=' + vmApp.timeV, '读取答卷切图');
+        const img = new Image();
+        img.src = url;
+        await img.decode();
+        check(img.naturalWidth === 1357 && img.naturalHeight === 254, '切图原始尺寸');
+        for (const scores of [[-1], [5], [0.5], [NaN], [], [1, 2]]) check(!await a.fillScores(scores), '拦截错误分值');
+        check(!await a.submitGrade() && sent.length === 0, '没有填分时不提交');
+        check(await a.fillScores([0]) && input.value === '0' && vmApp.scoreMine === '0' && answer().readScore === '0', '零分经原站分数框同步');
+        showLayer('平台提示');
+        check(!a.prepareGrading() && !await a.submitGrade() && sent.length === 0, '平台弹窗时不提交');
+        layers.pop().remove();
+        input.value = '1';
+        input.dispatchEvent(new Event('input'));
+        check(!await a.submitGrade() && !await a.fillScores([2]) && sent.length === 0, '教师改分后保留人工给分');
+        input.value = '0';
+        input.dispatchEvent(new Event('input'));
+        check(await a.fillScores([2]) && answer().readScore === '2', '同卷重新填分');
+        const first = a.getPaperIdentity();
+        const sending = a.submitGrade({ verify: async () => {} });
+        check(!await a.submitGrade(), '阻止并发提交');
+        check(await sending && sent.length === 1, '原站只提交一次');
+        const body = new URLSearchParams(sent[0]);
+        check(body.get('markType') === '0' && JSON.parse(body.get('questionScores'))[0].examStudentSubjectiveId === 1158482
+            && JSON.parse(body.get('questionScores'))[0].readScore === '2', '保存这份答卷的得分');
+        check(a.getTaskIdentifier() === task && a.getPaperIdentity() !== first, '同题换卷');
+        check(await a.waitForNextPaper(url, { paperId: first, taskId: task }), '核对保存回执和新卷');
+        check(!await a.waitForNextPaper(url, { paperId: a.getPaperIdentity() }), '旧回执不能用于新卷');
+        check(!await a.fillScores([1]), '新卷需重新取图');
+        await a.gatherAnswerImages();
+        check(!await a.fillScores([2.5]) && answer().readScore === '', '按分数间隔拒绝 2.5');
+        check(await a.fillScores([3]), '下一份给分');
+        const second = a.getPaperIdentity();
+        check(await a.submitGrade() && await a.waitForNextPaper(url, { paperId: second, taskId: task }), '连续提交并换卷');
+        check(sent.length === 2 && document.querySelector('#progress').textContent === '2/371', '已阅份数');
+        await a.gatherAnswerImages();
+        check(await a.fillScores([4]), '末份给分');
+        check(await a.submitGrade() && a.isGradingTaskComplete(), '我的任务完成时结束');
+        check(/本题分配的答卷已批完/.test(a.getPostSubmitNotice()) && !a.prepareGrading(), '完成后提示并不再批改');
+        await until(() => document.querySelector('.ai-grade-btn')?.getClientRects().length, '阅卷页显示批改操作');
+        layers.splice(0).forEach(el => el.remove());
+        window.showPaper(2631205);
+        await until(() => a.getPaperIdentity(), '重新显示答卷');
+        window.aiGradingState.isRunning = true;
+        vmApp.batchIntervalTime = 30;
+        a._holdPaper();
+        check(vmApp.batchIntervalTime === 180, '处理答卷期间为原站计时续时');
+        window.aiGradingState.isPaused = true;
+        vmApp.batchIntervalTime = 30;
+        a._holdPaper();
+        check(vmApp.batchIntervalTime === 30, '暂停后交还原站计时');
+        window.aiGradingState.isRunning = false;
+        window.aiGradingState.isPaused = false;
+        vmApp.batchIntervalTime = 0;
+        vmApp.nowQuestions = null;
+        showLayer('你已经三分钟未进行打分操作，请确认是否继续阅卷？');
+        check(!a.prepareGrading() && (await a.gatherAnswerImages()).length === 0 && !await a.submitGrade(), '到点收回后等待教师确认');
+        layers.pop().remove();
+        history.pushState(null, '', '/readpaper/arbitrators' + params);
+        check(!a.isMarkingPage() && a.getTaskIdentifier() === '' && !(await a.gatherAnswerImages()).length, '仲裁页不自动给分');
+        history.pushState(null, '', '/readpaper/center' + params);
+        report({ passed: true });
+    } catch (error) { report({ passed: false, error: String(error), stack: error.stack }); }
+}, { once: true });
+</script></body></html>
