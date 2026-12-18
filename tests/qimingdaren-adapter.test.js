@@ -517,3 +517,12 @@ test('启鸣达人支持批量批改（pageSize > 1）：按同分值分组勾�
     assert.deepEqual([p1[0].examStudentSubjectiveId, p1[0].readScore], [1160710, '4']);
     assert.deepEqual([p2[0].examStudentSubjectiveId, p2[0].readScore], [1160686, '2']);
 });
+
+test('启鸣达人在批量设置切回字符串 "1" 时仍按单份评阅正常工作', async () => {
+    const f = fixture();
+    f.vmApp.pageSize = '1';
+    assert.equal(f.adapter.isMultiPaperMode(), false);
+    assert.equal(f.adapter.getGradingStartError(), '');
+    assert.equal(f.adapter.prepareGrading(), true);
+    assert.equal((await f.adapter.gatherAnswerImages()).length, 1);
+});

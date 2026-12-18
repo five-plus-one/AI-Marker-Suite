@@ -82,7 +82,7 @@ const QimingdarenAdapter = {
         if (!board || this._dialogOpen()) return null;
         const { task, question, vm, max } = board;
         const [answer] = vm.nowQuestions || [];
-        if (vm.pageType !== 1 || vm.pageSize !== 1 || vm.isCut === 2 || question.isStep === 1 || question.pointScale === 1
+        if (vm.pageType !== 1 || Number(vm.pageSize) !== 1 || vm.isCut === 2 || question.isStep === 1 || question.pointScale === 1
             || vm.scoreMode !== 1 || vm.scoreMineReadonly || vm.isCrosswise || vm.markSaveSubmit || vm.minReadTime?.time > 0
             || !answer || answer.show !== true || answer.selected !== true || answer.examStudentSubjectiveId == null
             || !board.submit || board.submit.disabled || !MarkingPaper.visible(board.submit)) return null;
@@ -207,9 +207,9 @@ const QimingdarenAdapter = {
         if (vm.isCut === 2) return { code: 'question', message: '合并题需要逐空给分，请在平台上手动批改。' };
         const question = vm.questions[vm.questionsIndex];
         if (question?.isStep === 1 || question?.pointScale === 1) return { code: 'question', message: '步骤分题目请在平台上手动批改。' };
-        if (!allowBatch && vm.pageSize === 1 && vm.scoreMode !== 1) return { code: 'mode', message: '请点击试卷右侧的「打分」，切回输入分数的模式。' };
+        if (!allowBatch && Number(vm.pageSize) === 1 && vm.scoreMode !== 1) return { code: 'mode', message: '请点击试卷右侧的「打分」，切回输入分数的模式。' };
         if (vm.isCrosswise) return { code: 'mode', message: '请先关闭答卷的横向排列。' };
-        if (!allowBatch && vm.pageSize !== 1) return { code: 'batch', message: '请在「批量批改」中改为每页 1 份后再使用批改助手。' };
+        if (!allowBatch && Number(vm.pageSize) !== 1) return { code: 'batch', message: '请在「批量批改」中改为每页 1 份后再使用批改助手。' };
         if (this._dialogOpen()) return { code: 'dialog', message: '请先处理平台上的提示或弹窗。' };
         if (!Array.isArray(vm.nowQuestions)) return { code: 'loading', message: '答卷尚未就绪，请等待加载，或点击平台上的「继续」阅卷。' };
         if (!vm.nowQuestions.length) return { code: 'empty', message: '当前没有可以批改的答卷。' };
