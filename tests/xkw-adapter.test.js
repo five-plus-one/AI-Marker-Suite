@@ -342,3 +342,12 @@ test('P2-2 注册即安装（初始化钩子）+ initializePage 幂等不重复�
     a.initializePage();
     assert.strictEqual(a._testSandbox.fetch, f1, 'initializePage 幂等：不得重复包装 fetch');
 });
+
+test('ejt.xkw.com/yuejuan/wsyj 外层门户壳不初始化 xkw，避免与嵌入小闲 iframe 重复注入', () => {
+    const a = loadAdapter();
+    a._testSandbox.location.hostname = 'ejt.xkw.com';
+    a._testSandbox.location.pathname = '/yuejuan/wsyj';
+    assert.strictEqual(a.shouldInitialize(), false);
+    a._testSandbox.location.pathname = '/exam/marking/task/mark/123';
+    assert.strictEqual(a.shouldInitialize(), true);
+});
