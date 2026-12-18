@@ -44,7 +44,8 @@ function fixture() {
     const image = { ...visible, complete: true, naturalWidth: 1355, naturalHeight: 254, src: '', getAttribute(name) { return name === 'src' ? this.src : null; } };
     const dialogs = [];
     page.document.querySelectorAll = selector => ({ '#scoreMine': [input], '#paperContent .papers-img img': [image],
-        '.modal.in, .layui-layer:not(.layui-layer-loading)': dialogs })[selector] || [];
+        '.modal.in, .layui-layer:not(.layui-layer-loading)': dialogs,
+        '.modal.in, .layui-layer:not(.layui-layer-loading):not(.layui-layer-msg)': dialogs })[selector] || [];
     page.Event = class { constructor(type) { this.type = type; } };
     page.abortableGradingDelay = async (ms, signal) => {
         if (signal?.aborted) throw new Error('用户主动暂停');
@@ -476,18 +477,36 @@ test('启鸣达人支持批量批改（pageSize > 1）：按同分值分组勾�
     assert.equal(f.adapter.prepareMultiPaper(), '');
     const snap = f.adapter.readMultiPaperSnapshot();
     assert.equal(snap.papers.length, 2);
+    assert.equal(snap.submitTogether, false);
     assert.deepEqual([...snap.allowedScores], [0, 1, 2, 3, 4]);
 
-    const res = await f.adapter.submitMultiPaperGroup({
+    let dispatched = 0;
+    const res1 = await f.adapter.submitMultiPaperGroup({
         taskKey: snap.taskKey,
+        score: 4,
+        scores: [4],
         isCurrent: () => true,
         signal: new AbortController().signal,
-        papers: [
-            { key: '1160710', revision: snap.papers[0].revision, scores: [4] },
-            { key: '1160686', revision: snap.papers[1].revision, scores: [2] },
-        ],
+        onDispatch: () => dispatched++,
+        papers: [{ key: '1160710', revision: snap.papers[0].revision }],
     });
-    assert.equal(res, 'submitted');
+    assert.equal(res1, 'saved');
+    assert.equal(dispatched, 1);
+
+    const snap2 = f.adapter.readMultiPaperSnapshot();
+    assert.equal(snap2.papers.length, 1);
+    assert.equal(snap2.submissionReady, true);
+    const res2 = await f.adapter.submitMultiPaperGroup({
+        taskKey: snap2.taskKey,
+        score: 2,
+        scores: [2],
+        isCurrent: () => true,
+        signal: new AbortController().signal,
+        onDispatch: () => dispatched++,
+        papers: [{ key: '1160686', revision: snap2.papers[0].revision }],
+    });
+    assert.equal(res2, 'saved');
+    assert.equal(dispatched, 2);
     assert.equal(f.requests.length, 2);
     const p1 = JSON.parse(new URLSearchParams(f.requests[0].body).get('questionScores'));
     const p2 = JSON.parse(new URLSearchParams(f.requests[1].body).get('questionScores'));
