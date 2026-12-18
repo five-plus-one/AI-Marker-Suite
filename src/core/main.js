@@ -868,8 +868,8 @@ async function init() {
 // 平台与题号可能已经确定，阅卷 DOM 却在首次检测之后才就绪。
 // 复用现有轮询和平台检测恢复入口；初始化防重入仍由 init 统一控制。
 function recoverMarkingUIIfReady() {
-    if (window !== window.top || _initInFlight || document.querySelector('.ai-grade-btn')) return;
     const adapter = window.__AI_MARKER_ADAPTER__;
+    if ((window !== window.top && adapter?.allowEmbeddedFrame !== true) || _initInFlight || document.querySelector('.ai-grade-btn')) return;
     if (!adapter || isToolsPageMode()) return;
     try {
         if (adapter.isMarkingPage && !adapter.isMarkingPage()) return;
@@ -880,7 +880,7 @@ function recoverMarkingUIIfReady() {
 }
 
 async function runInitBody() {
-    if (window !== window.top) return; // 跳过 iframe
+    if (window !== window.top && window.__AI_MARKER_ADAPTER__?.allowEmbeddedFrame !== true) return; // 跳过未授权的 iframe
     if (typeof MARKER_TOOLS_ORIGIN !== 'undefined' && window.location.origin === MARKER_TOOLS_ORIGIN) {
         await finishMarkerAccount();
         return;
