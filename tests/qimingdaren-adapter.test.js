@@ -407,3 +407,23 @@ test('启鸣达人在出现三分钟未打分确认弹窗时自动点击继续�
     assert.equal(await f.adapter.prepareGrading({ signal: new AbortController().signal }), false);
     assert.equal(otherClicked, 0);
 });
+
+test('启鸣达人按原站 .cut 的 clip:rect 裁切取图，保留页面实际可见小题区域', async () => {
+    const f = fixture();
+    const img = f.page.document.querySelectorAll('#paperContent .papers-img img')[0];
+    img.offsetWidth = 680;
+    img.offsetHeight = 127;
+    img.closest = () => ({ style: { clip: 'rect(0px, 424px, 56px, 4px)' } });
+    const drawn = [];
+    f.page.Image = class {
+        set src(_) { queueMicrotask(() => this.onload?.()); }
+    };
+    f.page.document.createElement = tag => tag === 'canvas' ? {
+        getContext: () => ({ drawImage: (...args) => drawn.push(args) }),
+        toDataURL: () => 'data:image/png;base64,cropped',
+    } : {};
+    const [url] = await f.adapter.gatherAnswerImages();
+    const out = await f.adapter.fetchImageAsBase64(url);
+    assert.equal(out, 'cropped');
+    assert.deepEqual(drawn[0].slice(1), [8, 0, 837, 112, 0, 0, 837, 112]);
+});
