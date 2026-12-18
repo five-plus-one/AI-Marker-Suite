@@ -21,6 +21,10 @@ const QimingdarenAdapter = {
         return this.shouldInitialize() && window.location.pathname === '/readpaper/center';
     },
 
+    isMultiPaperMode() {
+        return this.isMarkingPage() && Number(this._vm()?.pageSize) > 1;
+    },
+
     _vm() { return this._page().vmApp || null; },
 
     // 任务按考试、科目和当前小题区分。答卷加载期间小题仍然可读。
@@ -67,6 +71,11 @@ const QimingdarenAdapter = {
         return { task, vm, question, input, submit: input.form.querySelector('button[type="submit"]'), max, step };
     },
 
+    _imageMatches(image, file, expectedUrl) {
+        const raw = image.getAttribute('src') || '';
+        return raw === expectedUrl && image.complete && image.naturalWidth > 0 && image.naturalHeight > 0;
+    },
+
     // 当前显示的一份待阅答卷。合并题、步骤分、分点打分、批量、回评和横向排列需要教师手动给分。
     _paper() {
         const board = this._board();
@@ -84,12 +93,78 @@ const QimingdarenAdapter = {
         // 页面上的图片须与这份答卷的切图地址逐一对应，且已全部解码。
         const urls = files.map(file => file.fileUrl + (file.fileUrl.includes('?') ? '&' : '?') + 'v=' + vm.timeV);
         const images = [...document.querySelectorAll('#paperContent .papers-img img')].filter(MarkingPaper.visible);
-        if (images.length !== urls.length || images.some((image, i) => image.getAttribute('src') !== urls[i]
-            || !image.complete || !(image.naturalWidth > 0) || !(image.naturalHeight > 0))) return null;
+        if (images.length !== urls.length || images.some((image, i) => !this._imageMatches(image, files[i], urls[i]))) return null;
         const keys = MarkingPaper.imageKeys(urls);
         if (keys.length !== urls.length) return null;
         const identity = JSON.stringify([task.key, String(answer.examStudentSubjectiveId), keys]);
         return { ...board, answer, identity, urls, keys, images };
+    },
+
+    _allowedScores(max, step) {
+        const scores = [];
+        for (let i = 0; ; i++) {
+            const value = Math.round(i * step * 100) / 100;
+            if (value > max + 1e-9) break;
+            scores.push(Math.min(value, max));
+        }
+        return scores;
+    },
+
+    _batch() {
+        const board = this._board();
+        if (!board || !this.isMultiPaperMode() || this._dialogOpen()) return null;
+        const { task, question, vm, max, step } = board;
+        if (vm.pageType !== 1 || vm.isCut === 2 || question.isStep === 1 || question.pointScale === 1
+            || vm.scoreMineReadonly || vm.isCrosswise || vm.markSaveSubmit || vm.minReadTime?.time > 0
+            || !Array.isArray(vm.nowQuestions) || !vm.nowQuestions.length) return null;
+        const cards = [...document.querySelectorAll('#paperContent .item')].filter(MarkingPaper.visible);
+        if (cards.length !== vm.nowQuestions.length) return null;
+        const papers = [], seen = new Set();
+        for (let i = 0; i < vm.nowQuestions.length; i++) {
+            const answer = vm.nowQuestions[i], card = cards[i];
+            if (!answer || answer.show === false || answer.examStudentSubjectiveId == null
+                || String(answer.examPaperQuestionItemId) !== String(question.examPaperQuestionItemId)
+                || Number(answer.scoreValue) !== max) return null;
+            const key = String(answer.examStudentSubjectiveId);
+            if (seen.has(key)) return null;
+            seen.add(key);
+            const files = answer.files;
+            if (!Array.isArray(files) || !files.length || files.length > 6) return null;
+            const urls = files.map(file => file.fileUrl + (file.fileUrl.includes('?') ? '&' : '?') + 'v=' + vm.timeV);
+            const images = [...card.querySelectorAll('.papers-img img')].filter(MarkingPaper.visible);
+            if (images.length !== urls.length || images.some((image, j) => !this._imageMatches(image, files[j], urls[j]))) return null;
+            const keys = MarkingPaper.imageKeys(urls);
+            if (keys.length !== urls.length) return null;
+            papers.push({ key, revision: JSON.stringify([key, keys]), imageUrls: urls, images, element: card, answer });
+        }
+        return { task, vm, board, question, max, step, allowedScores: this._allowedScores(max, step), papers };
+    },
+
+    readMultiPaperSnapshot() {
+        const batch = this._batch();
+        if (!batch) return null;
+        const number = String(batch.question.structureNumber ?? '').trim();
+        const ready = !!batch.board.submit && !batch.board.submit.disabled && MarkingPaper.visible(batch.board.submit)
+            && String(batch.vm.scoreMine).trim() === '' && batch.board.input.value.trim() === '';
+        return {
+            taskKey: batch.task.key,
+            question: number ? '第' + number + '题' : '当前题',
+            maxScore: batch.max,
+            step: batch.step,
+            allowedScores: batch.allowedScores,
+            papers: batch.papers.map(({ key, revision, imageUrls, element }) => ({ key, revision, imageUrls, element })),
+            submissionReady: ready,
+            submitTogether: true,
+        };
+    },
+
+    getMultiPaperWaitingMessage() { return '请等待整批答卷和分值加载完成，或切回每页 1 份模式。'; },
+
+    prepareMultiPaper() {
+        if (this._continueIdleDialog()) return '正在恢复阅卷，请稍候。';
+        const problem = this._problem(true);
+        if (problem) return problem.message;
+        return this._batch() ? '' : this.getMultiPaperWaitingMessage();
     },
 
     _paperSnapshot() {
@@ -122,7 +197,7 @@ const QimingdarenAdapter = {
     },
 
     // 不能自动给分的原因。loading 和 image 表示答卷仍在加载，其余情况由教师处理。
-    _problem() {
+    _problem(allowBatch = false) {
         if (!this.isMarkingPage()) return { code: 'page', message: '请进入启鸣达人的阅卷页面后再批改。' };
         const vm = this._vm();
         if (!vm?.questions?.length) return { code: 'loading', message: '请等待阅卷页面加载完成。' };
@@ -130,20 +205,25 @@ const QimingdarenAdapter = {
         if (vm.isCut === 2) return { code: 'question', message: '合并题需要逐空给分，请在平台上手动批改。' };
         const question = vm.questions[vm.questionsIndex];
         if (question?.isStep === 1 || question?.pointScale === 1) return { code: 'question', message: '步骤分题目请在平台上手动批改。' };
-        if (vm.scoreMode !== 1) return { code: 'mode', message: '请点击试卷右侧的「打分」，切回输入分数的模式。' };
+        if (!allowBatch && vm.pageSize === 1 && vm.scoreMode !== 1) return { code: 'mode', message: '请点击试卷右侧的「打分」，切回输入分数的模式。' };
         if (vm.isCrosswise) return { code: 'mode', message: '请先关闭答卷的横向排列。' };
-        if (vm.pageSize !== 1) return { code: 'batch', message: '请在「批量批改」中改为每页 1 份后再使用批改助手。' };
+        if (!allowBatch && vm.pageSize !== 1) return { code: 'batch', message: '请在「批量批改」中改为每页 1 份后再使用批改助手。' };
         if (this._dialogOpen()) return { code: 'dialog', message: '请先处理平台上的提示或弹窗。' };
         if (!Array.isArray(vm.nowQuestions)) return { code: 'loading', message: '答卷尚未就绪，请等待加载，或点击平台上的「继续」阅卷。' };
         if (!vm.nowQuestions.length) return { code: 'empty', message: '当前没有可以批改的答卷。' };
         const board = this._board();
         if (!board) return { code: 'loading', message: '请等待阅卷页面的打分栏加载完成。' };
         if (String(vm.scoreMine).trim() !== '' || board.input.value.trim() !== '') return { code: 'filled', message: '分数框已有分数，请先核对或清空。' };
-        if (!this._paper()) return { code: 'image', message: '请等待本份答卷的图片加载完成。' };
+        if (vm.minReadTime?.time > 0) return { code: 'loading', message: '请等待平台的最短阅卷倒计时结束。' };
+        if (!allowBatch && !this._paper()) return { code: 'image', message: '请等待本份答卷的图片加载完成。' };
         return null;
     },
 
-    getGradingStartError() { return this._problem()?.message || ''; },
+    getGradingStartError() {
+        if (this.isMultiPaperMode()) return '';
+        if (this._continueIdleDialog()) return '';
+        return this._problem()?.message || '';
+    },
 
     prepareGrading(options) {
         this._completed = false;
@@ -207,18 +287,23 @@ const QimingdarenAdapter = {
 
     async fetchImageAsBase64(url, signal) {
         const current = () => {
+            if (this.isMultiPaperMode()) {
+                const batch = this._batch();
+                const owner = batch?.papers.find(paper => paper.imageUrls.includes(url));
+                return owner ? { key: batch.task.key + ':' + owner.revision, image: owner.images[owner.imageUrls.indexOf(url)] } : null;
+            }
             const paper = this._paper();
-            return paper && paper.identity === this._gatheredPaperSnapshot?.identity && paper.urls.includes(url) ? paper : null;
+            if (!paper || paper.identity !== this._gatheredPaperSnapshot?.identity || !paper.urls.includes(url)) return null;
+            return { key: paper.identity, image: paper.images?.[paper.urls.indexOf(url)] };
         };
         const before = current();
         if (!before) throw new Error('答卷已切换，请重新读取。');
-        const index = before.urls.indexOf(url);
-        const rect = this._clipRect(before.images?.[index]);
+        const rect = this._clipRect(before.image);
         const data = await fetchImageAsBase64(url, signal);
-        if (!current()) throw new Error('答卷已切换，请重新读取。');
+        if (current()?.key !== before.key) throw new Error('答卷已切换，请重新读取。');
         if (!rect) return data;
         const cropped = await this._cropBase64(data, rect, signal);
-        if (!current()) throw new Error('答卷已切换，请重新读取。');
+        if (current()?.key !== before.key) throw new Error('答卷已切换，请重新读取。');
         return cropped;
     },
 
@@ -271,9 +356,12 @@ const QimingdarenAdapter = {
             const fields = new URLSearchParams(text);
             if (/(?:^|&)markType=0(?:&|$)/.test(text)) rows = JSON.parse(fields.get('questionScores') || 'null');
         } catch (_) { /* 请求内容不是这份答卷的表单 */ }
-        const [row] = Array.isArray(rows) ? rows : [];
-        if (!Array.isArray(rows) || rows.length !== 1 || !row || String(row.examStudentSubjectiveId) !== receipt.student
-            || String(row.examPaperQuestionItemId) !== receipt.item || Number(row.readScore) !== receipt.score) return;
+        const students = Array.isArray(receipt.students) ? receipt.students : [receipt.student];
+        if (!Array.isArray(rows) || rows.length !== students.length) return;
+        const actual = rows.map(row => row && String(row.examPaperQuestionItemId) === receipt.item
+            && Number(row.readScore) === receipt.score ? String(row.examStudentSubjectiveId) : '').sort();
+        const expected = [...students].map(String).sort();
+        if (actual.some((id, i) => !id || id !== expected[i])) return;
         receipt.sent = true;
         xhr.addEventListener('loadend', () => {
             let reply = null;
@@ -367,6 +455,84 @@ const QimingdarenAdapter = {
         return false;
     },
 
+    async submitMultiPaperGroup(group) {
+        const batch = this._batch();
+        if (!batch || this._saving || group.signal?.aborted || !group.isCurrent()
+            || group.taskKey !== batch.task.key || group.papers.length !== batch.papers.length) return 'blocked';
+        const byKey = new Map(group.papers.map(paper => [paper.key, paper]));
+        const groups = new Map();
+        for (const paper of batch.papers) {
+            const target = byKey.get(paper.key), score = target?.scores?.[0];
+            if (!target || target.revision !== paper.revision || target.scores?.length !== 1
+                || !batch.allowedScores.includes(score)) return 'blocked';
+            if (batch.question.lowScoreWarn > 0 && score < Number(batch.question.lowScoreWarn)) return 'blocked';
+            if (!groups.has(score)) groups.set(score, []);
+            groups.get(score).push(paper.key);
+        }
+        if (String(batch.vm.scoreMine).trim() !== '' || batch.board.input.value.trim() !== '') return 'blocked';
+        const page = this._page();
+        this._completed = false;
+        this._notice = '';
+        this._saving = true;
+        try {
+            for (const [score, keys] of groups.entries()) {
+                const current = this._batch();
+                if (!current || group.signal?.aborted || !group.isCurrent() || current.task.key !== group.taskKey) return 'blocked';
+                for (const paper of current.papers) {
+                    const want = keys.includes(paper.key);
+                    const active = paper.element.classList.contains('active');
+                    if (want !== active) paper.element.querySelector('.selected')?.click();
+                }
+                await abortableGradingDelay(40, group.signal);
+                const afterSelect = this._batch();
+                if (!afterSelect || afterSelect.papers.some(p => p.element.classList.contains('active') !== keys.includes(p.key))) return 'blocked';
+                Object.getOwnPropertyDescriptor(page.HTMLInputElement.prototype, 'value').set.call(afterSelect.board.input, String(score));
+                afterSelect.board.input.dispatchEvent(new page.Event('input', { bubbles: true }));
+                await abortableGradingDelay(80, group.signal);
+                if (afterSelect.board.input.value.trim() !== String(score) || String(afterSelect.vm.scoreMine).trim() !== String(score)) return 'blocked';
+                const receipt = this._receipt = {
+                    pending: true, task: group.taskKey, requested: false, sent: false, saved: false, error: '',
+                    students: keys, item: String(afterSelect.question.examPaperQuestionItemId), score,
+                };
+                afterSelect.board.submit.click();
+                for (let i = 0; i < 40 && !receipt.requested && !afterSelect.vm.markSaveSubmit; i++) {
+                    if (group.signal?.aborted || group.taskKey !== this.getTaskIdentifier()) return 'failed';
+                    await abortableGradingDelay(50, group.signal);
+                }
+                if (!receipt.requested && !afterSelect.vm.markSaveSubmit) return 'blocked';
+                for (let i = 0; i < 240; i++) {
+                    if (group.signal?.aborted || group.taskKey !== this.getTaskIdentifier()) return 'failed';
+                    if (receipt.error) return 'failed';
+                    if (receipt.saved) {
+                        const finish = receipt.finish || {};
+                        if (finish.meFinish || finish.totalFinish) {
+                            this._finish(receipt, finish.totalFinish ? '本题阅卷进度已全部完成。'
+                                : '本题分配的答卷已批完，可在平台上选择下一题或帮阅。');
+                            return 'submitted';
+                        }
+                        break;
+                    }
+                    await abortableGradingDelay(125, group.signal);
+                }
+                if (!receipt.saved) return 'failed';
+                receipt.pending = false;
+                // 等待当前提交的答卷从页面移除，再继续下一分值组或下一批。
+                for (let i = 0; i < 40; i++) {
+                    const rest = this._vm()?.nowQuestions;
+                    if (!Array.isArray(rest) || !rest.some(item => keys.includes(String(item.examStudentSubjectiveId)))) break;
+                    await abortableGradingDelay(50, group.signal);
+                }
+            }
+            return 'submitted';
+        } catch (error) {
+            if (!group.signal?.aborted) throw error;
+            return 'failed';
+        } finally {
+            if (this._receipt) this._receipt.pending = false;
+            this._saving = false;
+        }
+    },
+
     isGradingTaskComplete() { return this._completed === true; },
     getPostSubmitNotice() { return this._completed ? this._notice : ''; },
 
@@ -382,12 +548,15 @@ const QimingdarenAdapter = {
     // 原站对每份答卷计时三分钟，到点收回并等待教师确认。助手处理当前答卷期间为其续时，若已弹出确认框则自动点击「继续」。
     _holdPaper() {
         const vm = this._vm(), state = window.aiGradingState;
-        if (!vm || !state?.isRunning || state.isPaused) {
+        const active = (state?.isRunning && !state.isPaused) || (typeof activeMultiPaperReview !== 'undefined' && !!activeMultiPaperReview);
+        if (!vm || !active) {
             this._held = null;
             return;
         }
         if (this._continueIdleDialog()) return;
-        const identity = this.getPaperIdentity();
+        const identity = this.isMultiPaperMode()
+            ? (this._batch()?.papers.map(p => p.revision).join('|') || '')
+            : this.getPaperIdentity();
         if (!identity) {
             this._held = null;
             return;
