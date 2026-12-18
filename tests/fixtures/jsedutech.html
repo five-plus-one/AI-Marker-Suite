@@ -1,0 +1,189 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>浩恒教育云阅卷验收</title>
+<style>
+body{margin:0;font:14px/1.5 sans-serif}
+.header___2PsPr{display:flex;gap:12px;padding:8px 16px;background:#fff;border-bottom:1px solid #eee}
+.workspace___2cWgh{display:flex;gap:12px;padding:12px}
+.left___3NCve{width:120px}
+.centerBox___3NdFV{flex:1}
+.imageBox___1P6Vk img{display:block;width:600px;height:140px}
+.comp___LfUSU{width:300px;padding:12px;border:1px solid #eee}
+.ant-tabs-tabpane-hidden{display:none}
+.ant-modal-wrap{position:fixed;inset:0;background:rgba(0,0,0,.3);display:flex;align-items:center;justify-content:center}
+.ant-modal-body{background:#fff;padding:16px}
+</style></head>
+<body>
+<div id="root">
+  <div class="page___fAbLu">
+    <div class="header___2PsPr">
+      <div class="title___2i2Su item___1DedU"><span>2027届高三毕业生学业质量监测·诊断评估（第一次）</span></div>
+      <div class="container___2Du1y">
+        <div class="item___1DedU"><span>题块: 18（2）（双评） / 分值6分</span></div>
+        <div class="item___1DedU"><span>换一题</span></div>
+      </div>
+    </div>
+    <div class="workspace___2cWgh content___3DSqk">
+      <div class="left___3NCve">
+        <div class="processShowInner___3aD10">
+          <div class="score___2wwbA line___3hjq1">0分/分</div>
+          <div class="line___3hjq1" id="progress">0/2450</div>
+        </div>
+      </div>
+      <div class="singleBox___3ozL2">
+        <div class="centerBox___3NdFV">
+          <div id="drawWrapper" class="moveBox___19bk2 card___32M8o">
+            <div class="wrapper___2nQ0a">
+              <div class="imageBox___1P6Vk"><img id="paperImg" alt="bg"></div>
+            </div>
+          </div>
+        </div>
+        <div class="ant-pro-card comp___LfUSU">
+          <div id="no-drag" class="noDrag___2NRy4">
+            <div class="ant-tabs ant-tabs-top">
+              <div role="tablist" class="ant-tabs-nav-list">
+                <div role="tab" id="rc-tabs-0-tab-1" aria-selected="true" aria-controls="rc-tabs-0-panel-1" class="ant-tabs-tab-btn">加减</div>
+                <div role="tab" id="rc-tabs-0-tab-2" aria-selected="false" aria-controls="rc-tabs-0-panel-2" class="ant-tabs-tab-btn">鼠标</div>
+                <div role="tab" id="rc-tabs-0-tab-3" aria-selected="false" aria-controls="rc-tabs-0-panel-3" class="ant-tabs-tab-btn">键盘</div>
+                <div role="tab" id="rc-tabs-0-tab-4" aria-selected="false" aria-controls="rc-tabs-0-panel-4" class="ant-tabs-tab-btn">标记</div>
+              </div>
+              <div class="ant-tabs-content">
+                <div id="rc-tabs-0-panel-1" role="tabpanel" class="ant-tabs-tabpane ant-tabs-tabpane-active">
+                  <button type="button" class="ant-btn">满分(6)</button>
+                </div>
+                <div id="rc-tabs-0-panel-3" role="tabpanel" class="ant-tabs-tabpane ant-tabs-tabpane-hidden">
+                  <form class="ant-form ant-form-horizontal" id="keyboardForm">
+                    <div class="tr___23Aix">
+                      <div class="tdNo___1ej2I">题号</div>
+                      <div class="tdValue___3dkuX">得分</div>
+                      <div class="tdFull___1Aa_7">满分</div>
+                    </div>
+                    <div class="tr___23Aix">
+                      <div class="tdNo___1ej2I">18（2）（双评）</div>
+                      <div class="tdValue2___Dp1OB"><input id="scoreInput" placeholder="输入分数" max="6" type="text" class="ant-input" value=""></div>
+                      <div class="tdFull___1Aa_7">6</div>
+                    </div>
+                    <div class="tr___23Aix">
+                      <div class="tdTotalNo___3eUMo">合计：</div>
+                      <div class="tdTotalValue___3no8_" id="totalScore"> 分</div>
+                      <div class="tdTotalFull___1xCRV"></div>
+                    </div>
+                    <div class="footer___1JeqQ">
+                      <label class="ant-checkbox-wrapper"><input id="autoSubmit" type="checkbox" class="ant-checkbox-input" checked><span>自动提交</span></label>
+                      <button type="submit" id="submitBtn" class="ant-btn ant-btn-primary"><span>提交</span></button>
+                    </div>
+                  </form>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<script>
+const runId = new URLSearchParams(location.search).get('run');
+const store = { 'ai-grading-show-onboarding': false, 'ai-grading-hide-question-onboarding': true };
+window.GM_getValue = (key, fallback) => store[key] ?? fallback;
+window.GM_setValue = (key, value) => store[key] = value;
+window.GM_registerMenuCommand = window.GM_xmlhttpRequest = () => {};
+
+const imgEl = document.getElementById('paperImg');
+const inputEl = document.getElementById('scoreInput');
+const totalEl = document.getElementById('totalScore');
+const autoEl = document.getElementById('autoSubmit');
+const progressEl = document.getElementById('progress');
+const tabs = [...document.querySelectorAll('[role="tab"]')];
+const p1 = document.getElementById('rc-tabs-0-panel-1');
+const p3 = document.getElementById('rc-tabs-0-panel-3');
+
+tabs.forEach(tab => tab.addEventListener('click', () => {
+    tabs.forEach(t => t.setAttribute('aria-selected', t === tab ? 'true' : 'false'));
+    const isKb = tab.id === 'rc-tabs-0-tab-3';
+    p1.className = isKb ? 'ant-tabs-tabpane ant-tabs-tabpane-hidden' : 'ant-tabs-tabpane ant-tabs-tabpane-active';
+    p3.className = isKb ? 'ant-tabs-tabpane ant-tabs-tabpane-active' : 'ant-tabs-tabpane ant-tabs-tabpane-hidden';
+}));
+
+const paperUrl = id => `https://ynhhjy.oss-accelerate.aliyuncs.com/ems/ac/acr/tailor/2026/12/18/9152161984930210625/9/uuid001/${id}/6035679258584880509.jpg?t=${Date.now()}`;
+let seq = 1;
+const submittedScores = [];
+function showPaper(id) {
+    inputEl.value = '';
+    totalEl.textContent = ' 分';
+    imgEl.src = paperUrl(id);
+}
+
+inputEl.addEventListener('input', () => {
+    const raw = inputEl.value.trim();
+    totalEl.textContent = raw !== '' && Number.isFinite(Number(raw)) ? `${Number(raw)} 分` : ' 分';
+});
+
+document.getElementById('keyboardForm').addEventListener('submit', event => {
+    event.preventDefault();
+    if (inputEl.value.trim() === '') return;
+    submittedScores.push(Number(inputEl.value.trim()));
+    progressEl.textContent = `${submittedScores.length}/2450`;
+    if (submittedScores.length >= 2) {
+        const wrap = document.createElement('div');
+        wrap.className = 'ant-modal-wrap';
+        wrap.innerHTML = '<div class="ant-modal-body">当前题块已完成，暂无待阅答卷</div>';
+        document.body.appendChild(wrap);
+    } else {
+        setTimeout(() => showPaper(`student00${++seq}`), 120);
+    }
+});
+
+let checks = 0;
+function check(ok, label) { if (!ok) throw Error(label); checks++; }
+function report(data) {
+    const result = document.createElement('pre');
+    result.id = 'result';
+    result.textContent = btoa(unescape(encodeURIComponent(JSON.stringify({ runId, width: innerWidth, checks, ...data }))));
+    document.documentElement.appendChild(result);
+}
+const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+async function until(read, label) {
+    for (let i = 0; i < 100 && !read(); i++) await pause(50);
+    check(read(), label);
+}
+
+addEventListener('load', async () => {
+    try {
+        const params = '?examId=9152161984930210625&courseId=9&paperDetailId=6035679258584880509&arbitrationFlag=N&structureName=18%EF%BC%882%EF%BC%89%EF%BC%88%E5%8F%8C%E8%AF%84%EF%BC%89';
+        history.replaceState(null, '', '/oms/readPaper' + params + '&run=' + runId);
+        showPaper('student001');
+        const script = document.createElement('script');
+        script.src = '/dist/ai_marker.user.js';
+        await new Promise(resolve => { script.onload = resolve; document.head.appendChild(script); });
+
+        const a = window.__AI_MARKER_ADAPTER__;
+        check(a?.id === 'jsedutech' && a.isMarkingPage(), '注册浩恒教育云阅卷适配器');
+        const task = a.getTaskIdentifier();
+        check(task.includes('9152161984930210625') && task.includes('6035679258584880509') && a.getGradingTaskIdentifier() === task, '任务标识正确');
+        await until(() => a.getPaperIdentity(), '答卷图片加载完成');
+        check(await a.detectMarkingPage(), '默认加减页也可检测阅卷页');
+        check(a.getScoreInputs()[0].maxScore === 6, '默认页从题块头部读取满分');
+
+        check(await a.prepareGrading(), 'prepareGrading 自动切换键盘页并取消自动提交');
+        check(document.getElementById('rc-tabs-0-tab-3').getAttribute('aria-selected') === 'true', '已切至键盘标签页');
+        check(!autoEl.checked, '已关闭自动提交开关');
+
+        const urls1 = await a.gatherAnswerImages();
+        check(urls1.length === 1 && urls1[0].includes('student001'), '采集第 1 份答卷图');
+        check(!await a.fillScores([7]), '拒绝超分');
+        check(await a.fillScores([3.5]) && inputEl.value === '3.5' && totalEl.textContent === '3.5 分', '填写小数分并核对合计');
+        check(a.submitGrade() && submittedScores.length === 1, '提交第 1 份得分');
+        check(await a.waitForNextPaper(urls1[0]), '等待第 2 份答卷加载完成');
+        check(!a.isGradingTaskComplete(), '未完成状态正确');
+
+        const urls2 = await a.gatherAnswerImages();
+        check(urls2.length === 1 && urls2[0].includes('student002'), '采集第 2 份答卷图');
+        check(await a.fillScores([6]) && totalEl.textContent === '6 分', '填写满分');
+        check(a.submitGrade() && submittedScores.length === 2, '提交第 2 份得分');
+        check(await a.waitForNextPaper(urls2[0]) && a.isGradingTaskComplete(), '完成弹窗触发任务完成');
+
+        await until(() => document.querySelector('.ai-grade-btn')?.getClientRects().length, '悬浮按钮已挂载');
+        report({ passed: true });
+    } catch (error) { report({ passed: false, error: String(error), stack: error.stack }); }
+}, { once: true });
+</script></body></html>
