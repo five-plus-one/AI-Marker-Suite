@@ -555,6 +555,11 @@ const ADAPTERS = [
       near: [{ label: '学科网云阅卷首页', form: { host: 'xycp.xkw.com', protocol: 'https:', path: '/' } },
              { label: '学科网云阅卷 HTTP 入口', form: { host: 'xycp.xkw.com', protocol: 'http:', path: '/static-v2/exam/index.html' } },
              { label: '学科网云阅卷近似域名', form: { host: 'xycp.xkw.com.example.com', protocol: 'https:', path: '/static-v2/exam/index.html' } }] },
+    { dir: 'qimingdaren', id: 'qimingdaren', name: '启鸣达人',
+      own: { host: 'ks.qimingdaren.com', path: '/readpaper/center', search: '?examId=101102&uniqueId=unique&examPaperId=205122' },
+      near: [{ label: '启鸣达人近似域名', form: { host: 'ks.qimingdaren.com.example.org', path: '/readpaper/center' } },
+             { label: '启鸣达人主站', form: { host: 'qimingdaren.com', path: '/readpaper/center' } },
+             { label: '启鸣达人其他子域', form: { host: 'www.qimingdaren.com', path: '/readpaper/center' } }] },
 ];
 
 // 竞争矩阵中走「已知竞争」而非严格唯一命中断言的目录（见 bundle-competition.test.js KNOWN 块）
