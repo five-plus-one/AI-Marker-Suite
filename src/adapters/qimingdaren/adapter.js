@@ -41,6 +41,21 @@ const QimingdarenAdapter = {
             .some(MarkingPaper.visible);
     },
 
+    _idleDialog() {
+        return [...document.querySelectorAll('.modal.in, .layui-layer:not(.layui-layer-loading)')]
+            .find(el => MarkingPaper.visible(el) && /三分钟未进行打分操作|继续阅卷/.test(el.textContent || ''));
+    },
+
+    _continueIdleDialog() {
+        const dialog = this._idleDialog();
+        if (!dialog) return false;
+        const button = [...dialog.querySelectorAll('.layui-layer-btn0, a, button')]
+            .find(el => MarkingPaper.visible(el) && el.textContent.trim() === '继续');
+        if (!button) return false;
+        button.click();
+        return true;
+    },
+
     _board() {
         const task = this._task(), vm = this._vm();
         if (!task) return null;
@@ -130,17 +145,28 @@ const QimingdarenAdapter = {
 
     getGradingStartError() { return this._problem()?.message || ''; },
 
-    prepareGrading() {
+    prepareGrading(options) {
         this._completed = false;
         this._notice = '';
+        if (options?.signal && this._continueIdleDialog()) {
+            return (async () => {
+                for (let i = 0; i < 25 && !options.signal.aborted; i++) {
+                    if (this._paper()) break;
+                    await abortableGradingDelay(150, options.signal);
+                }
+                this.lastFillError = this.getGradingStartError();
+                return !this.lastFillError;
+            })();
+        }
         this.lastFillError = this.getGradingStartError();
         return !this.lastFillError;
     },
 
     async gatherAnswerImages() {
+        const continued = this._continueIdleDialog();
         const problem = this._problem();
-        // 答卷或图片仍在加载时继续等待，其余情况不取图。
-        if (problem && problem.code !== 'loading' && problem.code !== 'image') return [];
+        // 答卷、图片仍在加载或刚自动点击「继续阅卷」时继续等待，其余情况不取图。
+        if (!continued && problem && problem.code !== 'loading' && problem.code !== 'image') return [];
         return MarkingPaper.gather(this);
     },
 
@@ -312,10 +338,16 @@ const QimingdarenAdapter = {
         return !!identity && (receipt.to ? identity === receipt.to : identity !== receipt.from);
     },
 
-    // 原站对每份答卷计时三分钟，到点收回并等待教师确认。助手处理当前答卷期间为其续时，暂停或停止后恢复原站计时。
+    // 原站对每份答卷计时三分钟，到点收回并等待教师确认。助手处理当前答卷期间为其续时，若已弹出确认框则自动点击「继续」。
     _holdPaper() {
-        const vm = this._vm(), state = window.aiGradingState, identity = this.getPaperIdentity();
-        if (!vm || !identity || !state?.isRunning || state.isPaused) {
+        const vm = this._vm(), state = window.aiGradingState;
+        if (!vm || !state?.isRunning || state.isPaused) {
+            this._held = null;
+            return;
+        }
+        if (this._continueIdleDialog()) return;
+        const identity = this.getPaperIdentity();
+        if (!identity) {
             this._held = null;
             return;
         }
