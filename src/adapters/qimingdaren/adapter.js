@@ -209,7 +209,7 @@ const QimingdarenAdapter = {
         if (question?.isStep === 1 || question?.pointScale === 1) return { code: 'question', message: '步骤分题目请在平台上手动批改。' };
         if (!allowBatch && Number(vm.pageSize) === 1 && vm.scoreMode !== 1) return { code: 'mode', message: '请点击试卷右侧的「打分」，切回输入分数的模式。' };
         if (vm.isCrosswise) return { code: 'mode', message: '请先关闭答卷的横向排列。' };
-        if (!allowBatch && Number(vm.pageSize) !== 1) return { code: 'batch', message: '请在「批量批改」中改为每页 1 份后再使用批改助手。' };
+        if (!(Number(vm.pageSize) >= 1)) return { code: 'loading', message: '请等待阅卷页面加载完成。' };
         if (this._dialogOpen()) return { code: 'dialog', message: '请先处理平台上的提示或弹窗。' };
         if (!Array.isArray(vm.nowQuestions)) return { code: 'loading', message: '答卷尚未就绪，请等待加载，或点击平台上的「继续」阅卷。' };
         if (!vm.nowQuestions.length) return { code: 'empty', message: '当前没有可以批改的答卷。' };
