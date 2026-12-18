@@ -454,8 +454,10 @@ test('启鸣达人支持批量批改（pageSize > 1）：按同分值分组勾�
     const input = origQSA('#scoreMine')[0];
     const submitBtn = input.form.querySelector('button[type="submit"]');
     submitBtn.click = () => {
-        const selectedIdx = cards.map((c, i) => c.classList.contains('active') ? i : -1).filter(i => i >= 0);
-        const selectedRows = selectedIdx.map(i => f.vmApp.nowQuestions[i]);
+        const activeCards = cards.filter(c => c.getClientRects().length);
+        const activeRows = f.vmApp.nowQuestions.filter(a => a.show === true);
+        const selectedIdx = activeCards.map((c, i) => c.classList.contains('active') ? i : -1).filter(i => i >= 0);
+        const selectedRows = selectedIdx.map(i => activeRows[i]);
         const req = new f.page.XMLHttpRequest();
         req.open('POST', '/api/marking/mark');
         req.send('examId=101102&examPaperId=205122&markType=0&v=3&questionScores=' + encodeURIComponent(JSON.stringify(
@@ -463,9 +465,11 @@ test('启鸣达人支持批量批改（pageSize > 1）：按同分值分组勾�
         )));
         queueMicrotask(() => {
             req.respond(200, JSON.stringify({ code: 200, msg: 'ok', data: { meFinish: false, totalFinish: false } }));
-            for (let i = selectedIdx.length - 1; i >= 0; i--) {
-                cards.splice(selectedIdx[i], 1);
-                f.vmApp.nowQuestions.splice(selectedIdx[i], 1);
+            const activeCards = cards.filter(c => c.getClientRects().length);
+            const activeRows = f.vmApp.nowQuestions.filter(a => a.show === true);
+            for (const i of selectedIdx) {
+                activeCards[i].getClientRects = () => [];
+                activeRows[i].show = false;
             }
             input.value = '';
             f.vmApp.scoreMine = '';

@@ -117,12 +117,14 @@ const QimingdarenAdapter = {
         if (vm.pageType !== 1 || vm.isCut === 2 || question.isStep === 1 || question.pointScale === 1
             || vm.scoreMineReadonly || vm.isCrosswise || vm.markSaveSubmit || vm.minReadTime?.time > 0
             || !Array.isArray(vm.nowQuestions) || !vm.nowQuestions.length) return null;
+        const activeAnswers = vm.nowQuestions.filter(item => item && item.show === true);
+        if (!activeAnswers.length) return null;
         const cards = [...document.querySelectorAll('#paperContent .item')].filter(MarkingPaper.visible);
-        if (cards.length !== vm.nowQuestions.length) return null;
+        if (cards.length !== activeAnswers.length) return null;
         const papers = [], seen = new Set();
-        for (let i = 0; i < vm.nowQuestions.length; i++) {
-            const answer = vm.nowQuestions[i], card = cards[i];
-            if (!answer || answer.show === false || answer.examStudentSubjectiveId == null
+        for (let i = 0; i < activeAnswers.length; i++) {
+            const answer = activeAnswers[i], card = cards[i];
+            if (answer.examStudentSubjectiveId == null
                 || String(answer.examPaperQuestionItemId) !== String(question.examPaperQuestionItemId)
                 || Number(answer.scoreValue) !== max) return null;
             const key = String(answer.examStudentSubjectiveId);
@@ -133,7 +135,7 @@ const QimingdarenAdapter = {
             const urls = files.map(file => file.fileUrl + (file.fileUrl.includes('?') ? '&' : '?') + 'v=' + vm.timeV);
             const images = [...card.querySelectorAll('.papers-img img')].filter(MarkingPaper.visible);
             if (images.length !== urls.length || images.some((image, j) => !this._imageMatches(image, files[j], urls[j]))) return null;
-            const keys = MarkingPaper.imageKeys(urls);
+            const keys = MarkingPaper.imageKeys(files.map(file => file.fileUrl));
             if (keys.length !== urls.length) return null;
             papers.push({ key, revision: JSON.stringify([key, keys]), imageUrls: urls, images, element: card, answer });
         }
@@ -517,13 +519,13 @@ const QimingdarenAdapter = {
             }
             if (!receipt.saved) return 'unknown';
             receipt.pending = false;
-            // 等待原站移除已提交答卷、清空分数框并完成 DOM 更新，确保下一分值组可立即继续。
+            // 等待原站隐藏/移除已提交答卷、清空分数框并完成 DOM 更新，确保下一分值组可立即继续。
             for (let i = 0; i < 80; i++) {
                 const vm = this._vm();
-                const rest = vm?.nowQuestions;
-                const removed = !Array.isArray(rest) || !rest.some(item => keys.includes(String(item.examStudentSubjectiveId)));
+                const rest = Array.isArray(vm?.nowQuestions) ? vm.nowQuestions.filter(item => item && item.show === true) : [];
+                const removed = !rest.some(item => keys.includes(String(item.examStudentSubjectiveId)));
                 if (removed && !vm?.markSaveSubmit) {
-                    if (!Array.isArray(rest) || !rest.length) break;
+                    if (!rest.length) break;
                     const snap = this.readMultiPaperSnapshot();
                     if (snap?.submissionReady) break;
                 }
