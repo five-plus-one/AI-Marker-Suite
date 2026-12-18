@@ -204,4 +204,68 @@ test('小闲允许嵌入 iframe 运行，且 main 帧门卫仅放行显式声明
     assert.equal(buildSrc.includes('// @noframes'), false, 'build.js 不得注入 @noframes，否则无法进入嵌入 iframe');
     assert.match(mainSrc, /allowEmbeddedFrame !== true/);
 });
+test('小闲合并题组从 Canvas 组件读取原图和裁切范围，并完成给分与换卷', async () => {
+    const quesGroup = ['8.23.1', '8.23.2', '8.24'];
+    const number = JSON.stringify(quesGroup);
+    const h = setup({ number, title: '23' });
+    const q = h.p.location.questionsInfo[0];
+    q.isGroup = 1; q.name = '23'; q.ques_group = quesGroup;
+    const origQuery = h.sb.document.querySelector;
+    const groupTitle = { textContent: '23（6分）' };
+    h.sb.document.querySelector = sel => sel === '#dragDiv' ? null
+        : (sel === 'span[class*="styles__problemTitle___"]' ? groupTitle : origQuery(sel));
+    const mountGroup = id => {
+        h.row().images = [];
+        h.sync();
+        const url = `https://i3rx-registry.oss-cn-shanghai.aliyuncs.com/papers/school/exam/answers/image-${id}/8.23.1_8.23.2_8.24_0_1.png?Signature=grp`;
+        Object.assign(h.canvas.__reactInternalInstance$fixture._currentElement._owner._instance.props, {
+            uuid: `image-${id}`, url, effectRange: h.immutable([85, 85, 1000, 220]), subjectRange: h.immutable([1, 393, 130, 1206, 903]),
+        });
+    };
+    mountGroup('A');
+    assert.equal(h.a.getQuestionContext()?.question, '23');
+    assert.equal(h.a.getScoreInputs()[0]?.label, '23');
+    const [url] = await h.a.gatherAnswerImages();
+    assert.match(url, /8\.23\.1_8\.23\.2_8\.24_0_1\.png/);
+    assert.equal(await h.a.fetchImageAsBase64(url), 'cropped');
+    assert.deepEqual(h.draws[0], [85, 85, 1000, 220, 0, 0, 1000, 220]);
+    const old = h.a.getPaperIdentity();
+    assert.equal(h.a.fillScores([4.5]), true);
+    const origClick = h.button.click;
+    h.button.click = () => { origClick(); mountGroup('B'); };
+    assert.equal(await h.a.submitGrade({ isCurrent: () => h.a.getPaperIdentity() === old }), true);
+    assert.equal(await h.a.waitForNextPaper(), true);
+    assert.notEqual(h.a.getPaperIdentity(), old);
+});
+test('小闲合并题组拒绝标题、图片归属、文件名或裁切范围不匹配', async () => {
+    const quesGroup = ['8.23.1', '8.23.2', '8.24'];
+    const makeGroup = () => {
+        const h = setup({ number: JSON.stringify(quesGroup), title: '23' });
+        const q = h.p.location.questionsInfo[0];
+        q.isGroup = 1; q.name = '23'; q.ques_group = quesGroup;
+        const origQuery = h.sb.document.querySelector;
+        const groupTitle = { textContent: '23（6分）' };
+        h.sb.document.querySelector = sel => sel === '#dragDiv' ? null
+            : (sel === 'span[class*="styles__problemTitle___"]' ? groupTitle : origQuery(sel));
+        h.row().images = [];
+        h.sync();
+        const url = 'https://i3rx-registry.oss-cn-shanghai.aliyuncs.com/papers/school/exam/answers/image-A/8.23.1_8.23.2_8.24_0_1.png?Signature=grp';
+        Object.assign(h.canvas.__reactInternalInstance$fixture._currentElement._owner._instance.props, {
+            uuid: 'image-A', url, effectRange: [85, 85, 1000, 220], subjectRange: [1, 393, 130, 1206, 903],
+        });
+        return { h, groupTitle, props: h.canvas.__reactInternalInstance$fixture._currentElement._owner._instance.props };
+    };
+    for (const mutate of [
+        ({ groupTitle }) => { groupTitle.textContent = '24（6分）'; },
+        ({ props }) => { props.uuid = 'image-B'; },
+        ({ props }) => { props.url = props.url.replace('8.23.1_8.23.2_8.24_0_1', '7.22.1_0_1'); },
+        ({ props }) => { props.effectRange = [85, 85]; },
+    ]) {
+        const ctx = makeGroup();
+        mutate(ctx);
+        assert.equal(ctx.h.a.getPaperIdentity(), null);
+        assert.equal((await ctx.h.a.gatherAnswerImages()).length, 0);
+        assert.equal(ctx.h.a.fillScores([3]), false);
+    }
+});
 module.exports = { setup };
