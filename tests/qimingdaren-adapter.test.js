@@ -369,3 +369,41 @@ test('启鸣达人在助手处理当前答卷期间为原站计时续时，暂�
     f.adapter._holdPaper();
     assert.equal(f.vmApp.batchIntervalTime, 50, '同一份答卷最多续时十分钟');
 });
+
+test('启鸣达人在出现三分钟未打分确认弹窗时自动点击继续，其他弹窗不代点', async () => {
+    const f = fixture();
+    let clicked = 0;
+    const idleDialog = {
+        getClientRects: () => [{}],
+        textContent: '确认操作 你已经三分钟未进行打分操作，请确认是否继续阅卷？ 继续',
+        querySelectorAll: () => [{
+            getClientRects: () => [{}],
+            textContent: ' 继续 ',
+            click() {
+                clicked++;
+                f.dialogs.length = 0;
+                f.show(1158482);
+            },
+        }],
+    };
+    f.vmApp.nowQuestions = null;
+    f.dialogs.push(idleDialog);
+    f.page.aiGradingState = { isRunning: true, isPaused: false };
+    f.adapter._holdPaper();
+    assert.equal(clicked, 1);
+    assert.ok(f.adapter.getPaperIdentity());
+
+    f.vmApp.nowQuestions = null;
+    f.dialogs.push(idleDialog);
+    assert.equal(await f.adapter.prepareGrading({ signal: new AbortController().signal }), true);
+    assert.equal(clicked, 2);
+
+    let otherClicked = 0;
+    f.dialogs.push({
+        getClientRects: () => [{}],
+        textContent: '提示 分数低于低分提示线 确定',
+        querySelectorAll: () => [{ getClientRects: () => [{}], textContent: '继续', click() { otherClicked++; } }],
+    });
+    assert.equal(await f.adapter.prepareGrading({ signal: new AbortController().signal }), false);
+    assert.equal(otherClicked, 0);
+});
