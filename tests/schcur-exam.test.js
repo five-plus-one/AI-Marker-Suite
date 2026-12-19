@@ -254,7 +254,26 @@ test('班级回评可重新取图，逐份确认后改分并核对平台保存�
     assert.equal(input.value, '2');
     assert.deepEqual(saved, [2]);
     assert.equal(topic.markingNum, 0);
-    assert.match(adapter.getPostSubmitNotice(), /重新评分/);
+    assert.equal(adapter.getPostSubmitNotice(), '');
+    assert.equal(adapter.requiresGradingConfirmation(), false);
+});
+
+test('班级回评首次确认后自动进入下一份并继续改分', async () => {
+    const f = reviewedPaper(0);
+    const { adapter, input, layer, vm } = f;
+    assert.equal(adapter.prepareGrading(), true);
+    const [url] = await adapter.gatherAnswerImages();
+    assert.equal(await adapter.fillScores([2]), true);
+    assert.equal(await adapter.submitGrade({ confirmedByUser: true }), true);
+    f.show('B');
+    Object.assign(layer.answer, { status: 1, scoring: 1, studentName: '学生乙' });
+    input.value = '1';
+    vm.topicStudentList = [[{ ...layer.answer }]];
+    assert.equal(await adapter.waitForNextPaper(url), true);
+    assert.equal(adapter.requiresGradingConfirmation(), false);
+    await adapter.gatherAnswerImages();
+    assert.equal(await adapter.fillScores([2]), true);
+    assert.equal(await adapter.submitGrade(), true);
 });
 
 test('回评时换人、手工改分、保存副本未更新均不能确认成功', async () => {
