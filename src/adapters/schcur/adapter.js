@@ -337,7 +337,7 @@ if (SchcurAdapter.shouldInitialize() && !window.__AI_MARKER_ADAPTER__) {
 }
 
 // 精准教学的考试阅卷由独立教师站点承载，答卷在跨域画布中显示。
-const SchcurExamHosts = ['znjxtec.zhixinhuixue.com', 'zsytec.zhixinhuixue.com', 'znjxteqxk.zhixinhuixue.com'];
+const SchcurExamHosts = ['znjxtec.zhixinhuixue.com', 'zsytec.zhixinhuixue.com', 'zsyteqxk.zhixinhuixue.com', 'znjxteqxk.zhixinhuixue.com'];
 const SchcurExamAdapter = {
     id: SchcurAdapter.id,
     name: '知心慧学',
@@ -346,13 +346,18 @@ const SchcurExamAdapter = {
     useDetectedScoreStep: true,
     scoreDetectionLabel: SchcurAdapter.scoreDetectionLabel,
     _page: SchcurAdapter._page,
+    detectOnHashChange: true,
     detectMarkingPage: SchcurAdapter.detectMarkingPage,
     getQuestionContext: SchcurAdapter.getQuestionContext,
     getGradingTaskIdentifier: SchcurAdapter.getGradingTaskIdentifier,
     getPaperIdentity: SchcurAdapter.getPaperIdentity,
     getSelectedPaperIdentity: SchcurAdapter.getSelectedPaperIdentity,
     getPaperWaitKeys: SchcurAdapter.getPaperWaitKeys,
-    _paperSnapshot: SchcurAdapter._paperSnapshot,
+    _paperSnapshot() {
+        const paper = this._paper();
+        if (!paper || (paper.graded && !this._reviewSource(paper))) return { ready: false };
+        return { ...paper.images, identity: paper.identity, original: paper.answer.scoring, graded: paper.graded };
+    },
     gatherAnswerImages: SchcurAdapter.gatherAnswerImages,
     prepareGrading: SchcurAdapter.prepareGrading,
 
@@ -435,13 +440,48 @@ const SchcurExamAdapter = {
             this._index = (this._index || 0) + 1;
         }
         const identity = task.key + ':paper:' + this._index;
-        return { ...board, answer, identity, graded: answer.status === 1 || (task.clazz && board.topic.markingNum === 0) || identity === this._submitted?.identity,
+        const graded = answer.status === 1 || (!!task.clazz && board.topic.markingNum === 0) || identity === this._submitted?.identity;
+        return { ...board, answer, identity, graded,
             images: { ready: true, urls: [url], keys: MarkingPaper.imageKeys([url]) } };
     },
+
+    getHomeworkContext(includeStudent = false) {
+        const board = this._board();
+        if (!board?.task.clazz) return null;
+        const { task, vm, question } = board;
+        const group = vm.examGroup?.clazzes?.find(row => String(row.clazzId) === task.clazz);
+        const context = {
+            assignment: task.exam, group: task.clazz, className: group?.clazzName || '',
+            questionId: task.topic, question, title: vm.examGroup?.examName || ''
+        };
+        if (!includeStudent) return context;
+        const paper = this._paper();
+        const label = board.root.querySelector('.correct-jdt-stuname');
+        const name = paper?.answer.studentName?.trim();
+        if (!name || !MarkingPaper.visible(label) || label.innerText.replace(/^学生姓名s*[：:]s*/, '').trim() !== name) return null;
+        return { ...context, studentName: name, studentId: String(paper.answer.studentId) };
+    },
+
+    // 回评时用原站保存的独立副本核对原分，保护教师正在编辑的分数。
+    _reviewSource(paper) {
+        if (!paper?.task.clazz || paper.answer.status !== 1) return null;
+        const { vm, input, answer } = paper;
+        const row = vm.topicStudentList?.[vm.topicStudentListIndex]?.[0];
+        if (!row || row === answer || row.status !== 1 || row.studentId !== answer.studentId ||
+            row.sptrId !== answer.sptrId || row.topicId !== answer.topicId ||
+            !Number.isFinite(row.scoring) || row.scoring !== answer.scoring ||
+            !input.value.trim() || Number(input.value) !== row.scoring) return null;
+        return row;
+    },
+
+    requiresGradingConfirmation() { return !!this._paper()?.graded; },
+    getPostSubmitNotice() { return this._reviewSaved ? '本份答卷已重新评分。' : ''; },
 
     getGradingStartError() {
         if (!this._board()) return '请打开解答题阅卷页，使用单题总分打分。';
         const paper = this._paper();
+        if (this._reviewSource(paper)) return '';
+        if (paper?.graded && paper.task.clazz) return '这份答卷已经批阅，请先核对原分并重新打开答卷。';
         if (paper?.graded) return '这份答卷已经批阅，请选择未阅答卷。';
         if (paper?.input.value.trim()) return '当前答卷已有得分，请先核对。';
         return '';
@@ -450,7 +490,7 @@ const SchcurExamAdapter = {
     async fetchImageAsBase64(url, signal) {
         const current = () => {
             const paper = this._paper();
-            return paper && !paper.graded && paper.identity === this._gatheredPaperSnapshot?.identity && paper.images.urls[0] === url;
+            return this._canRead(paper) && paper.images.urls[0] === url;
         };
         if (!current()) throw new Error('答卷已切换，请重新读取。');
         const data = await fetchImageAsBase64(url, signal);
@@ -458,8 +498,14 @@ const SchcurExamAdapter = {
         return data;
     },
 
+    _canRead(paper) {
+        const snapshot = this._gatheredPaperSnapshot;
+        return paper && paper.identity === snapshot?.identity && paper.graded === snapshot.graded &&
+            (!paper.graded || (this._reviewSource(paper) && snapshot.original === paper.answer.scoring));
+    },
+
     _matches(paper, filled) {
-        return paper && !paper.graded && paper.identity === filled.identity && paper.input === filled.input &&
+        return paper && paper.graded === filled.graded && paper.identity === filled.identity && paper.input === filled.input &&
             paper.answer === filled.answer && paper.max === filled.max && paper.step === filled.step &&
             paper.input.value.trim() !== '' && Number(paper.input.value) === filled.score &&
             paper.answer.scoring === filled.score;
@@ -469,18 +515,29 @@ const SchcurExamAdapter = {
         this._filled = null;
         this.lastFillError = '请核对当前答卷和分数，确认后再批改。';
         const paper = this._paper(), score = scores?.[0];
-        if (!paper || paper.graded || this._saving || this._gatheredPaperSnapshot?.identity !== paper.identity ||
-            paper.input.value.trim() || paper.answer.scoring !== '' || scores?.length !== 1 ||
+        if (!this._canRead(paper) || this._saving || scores?.length !== 1 ||
+            (!paper.graded && (paper.input.value.trim() || paper.answer.scoring !== '')) ||
             !Number.isFinite(score) || score < 0 || score > paper.max || !Number.isInteger(score / paper.step)) return false;
         const { identity, input, answer, max, step } = paper;
-        const filled = { identity, input, answer, max, step, score };
+        const filled = { identity, input, answer, max, step, score, graded: paper.graded };
+        if (paper.graded) {
+            // 等教师确认后才将建议分写入原站。
+            this._filled = { ...filled, originalRow: this._reviewSource(paper) };
+            this.lastFillError = '';
+            return true;
+        }
+        return this._writeScore(filled);
+    },
+
+    async _writeScore(filled) {
+        const { input, score } = filled;
         // 分值按钮可能触发自动提交。通过原站输入框同步总分，回读成功后才可提交。
         const page = this._page();
         Object.getOwnPropertyDescriptor(page.HTMLInputElement.prototype, 'value').set.call(input, String(score));
         input.dispatchEvent(new page.Event('input', { bubbles: true }));
         await abortableGradingDelay(80, window.aiGradingState?.abortController?.signal);
         if (!this._matches(this._paper(), filled)) return false;
-        this._filled = filled;
+        if (!filled.graded) this._filled = filled;
         this.lastFillError = '';
         return true;
     },
@@ -502,23 +559,43 @@ const SchcurExamAdapter = {
         if (!filled || this._saving || guard.signal?.aborted) return false;
         await guard.verify?.();
         const paper = this._paper();
-        if (!this._matches(paper, filled) || guard.signal?.aborted || guard.isCurrent?.() === false) return false;
+        if (!paper || guard.signal?.aborted || guard.isCurrent?.() === false) return false;
         const { vm, topic, input, task, automatic, panel } = paper;
+        const list = vm.topicStudentList, index = vm.topicStudentListIndex;
+        this._reviewSaved = false;
+        if (filled.graded) {
+            if (guard.confirmedByUser !== true || !this._canRead(paper) || paper.answer !== filled.answer ||
+                input !== filled.input || paper.max !== filled.max || paper.step !== filled.step ||
+                this._reviewSource(paper) !== filled.originalRow) return false;
+        } else if (!this._matches(paper, filled)) return false;
         const before = topic.markedNum, remaining = topic.markingNum;
         const button = panel.querySelector('button.correct-submit.is-jdt');
-        if (!Number.isInteger(before) || !Number.isInteger(remaining) || before < 0 || remaining <= 0 ||
+        if (!Number.isInteger(before) || !Number.isInteger(remaining) || before < 0 || remaining < (filled.graded ? 0 : 1) ||
             (!automatic.checked && (!MarkingPaper.visible(button) || button.disabled ||
                 button.getAttribute('aria-disabled') === 'true' || button.textContent.trim() !== '提交'))) return false;
         this.lastSubmitError = '平台尚未确认保存，请先核对这份答卷的得分。';
         this._saving = true;
         this._completed = false;
         try {
+            if (filled.graded && (!await this._writeScore(filled) || guard.signal?.aborted ||
+                guard.isCurrent?.() === false || list[index]?.[0] !== filled.originalRow ||
+                vm.topicStudentList !== list || vm.topicStudentListIndex !== index)) return false;
             if (automatic.checked) input.dispatchEvent(new (this._page().KeyboardEvent)('keydown',
                 { bubbles: true, cancelable: true, key: 'Enter', code: 'Enter', keyCode: 13, which: 13 }));
             else button.click();
             for (let i = 0; i < 120; i++) {
                 if (guard.signal?.aborted || task.key !== this.getTaskIdentifier()) return false;
-                if (this._confirmSave(paper, filled.score, before, remaining)) return true;
+                if (filled.graded) {
+                    // 回评份数不变，保存成功后平台会替换这份答卷的副本。
+                    const saved = list[index]?.[0];
+                    if (!vm.isSubmiting && saved && saved !== filled.originalRow && saved.status === 1 &&
+                        saved.sptrId === filled.answer.sptrId && saved.studentId === filled.answer.studentId &&
+                        saved.topicId === filled.answer.topicId && saved.scoring === filled.score && saved.isProblem === 0) {
+                        this._reviewSaved = true;
+                        this.lastSubmitError = '';
+                        return true;
+                    }
+                } else if (this._confirmSave(paper, filled.score, before, remaining)) return true;
                 if (!vm.isSubmiting && i > 2) break;
                 await abortableGradingDelay(100, guard.signal);
             }
