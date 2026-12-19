@@ -359,7 +359,10 @@ const SchcurExamAdapter = {
         return { ...paper.images, identity: paper.identity, original: paper.answer.scoring, graded: paper.graded };
     },
     gatherAnswerImages: SchcurAdapter.gatherAnswerImages,
-    prepareGrading: SchcurAdapter.prepareGrading,
+    prepareGrading() {
+        this._reviewApprovalTask = null;
+        return SchcurAdapter.prepareGrading.call(this);
+    },
 
     shouldInitialize() { return SchcurExamHosts.includes(location.hostname); },
 
@@ -474,8 +477,11 @@ const SchcurExamAdapter = {
         return row;
     },
 
-    requiresGradingConfirmation() { return !!this._paper()?.graded; },
-    getPostSubmitNotice() { return this._reviewSaved ? '本份答卷已重新评分。' : ''; },
+    requiresGradingConfirmation() {
+        const paper = this._paper();
+        return !!paper?.graded && this._reviewApprovalTask !== paper.task.key;
+    },
+    getPostSubmitNotice() { return ''; },
 
     getGradingStartError() {
         if (!this._board()) return '请打开解答题阅卷页，使用单题总分打分。';
@@ -564,7 +570,8 @@ const SchcurExamAdapter = {
         const list = vm.topicStudentList, index = vm.topicStudentListIndex;
         this._reviewSaved = false;
         if (filled.graded) {
-            if (guard.confirmedByUser !== true || !this._canRead(paper) || paper.answer !== filled.answer ||
+            if ((guard.confirmedByUser !== true && this._reviewApprovalTask !== task.key) ||
+                !this._canRead(paper) || paper.answer !== filled.answer ||
                 input !== filled.input || paper.max !== filled.max || paper.step !== filled.step ||
                 this._reviewSource(paper) !== filled.originalRow) return false;
         } else if (!this._matches(paper, filled)) return false;
@@ -591,6 +598,8 @@ const SchcurExamAdapter = {
                     if (!vm.isSubmiting && saved && saved !== filled.originalRow && saved.status === 1 &&
                         saved.sptrId === filled.answer.sptrId && saved.studentId === filled.answer.studentId &&
                         saved.topicId === filled.answer.topicId && saved.scoring === filled.score && saved.isProblem === 0) {
+                        this._reviewApprovalTask = task.key;
+                        this._submitted = { identity: filled.identity, student: filled.answer.studentId, task: task.key };
                         this._reviewSaved = true;
                         this.lastSubmitError = '';
                         return true;
@@ -610,8 +619,10 @@ const SchcurExamAdapter = {
         if (!old || this._completed || old.task !== this.getTaskIdentifier()) return false;
         return MarkingPaper.waitForChange(this, () => {
             const paper = this._paper();
-            if (!paper || paper.graded || paper.identity === old.identity || paper.answer.studentId === old.student ||
-                paper.input.value.trim() || paper.answer.scoring !== '') return [];
+            if (!paper || paper.identity === old.identity || paper.answer.studentId === old.student) return [];
+            if (paper.graded) {
+                if (!this._reviewSource(paper)) return [];
+            } else if (paper.input.value.trim() || paper.answer.scoring !== '') return [];
             return paper.images.keys;
         }, context.paperWaitKeys || MarkingPaper.imageKeys([oldUrl]), context, 200, 12000);
     }
