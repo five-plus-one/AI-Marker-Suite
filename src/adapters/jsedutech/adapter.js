@@ -1,16 +1,16 @@
-// 浩恒教育云阅卷平台（智慧教育云平台 / 红河州智慧教育平台，www.jsedutech.com/oms/readPaper）。
+// 浩恒教育云阅卷平台（智慧教育云平台 / 红河州智慧教育平台，www.jsedutech.com / www.hheduc.com /oms/readPaper）。
 // 使用 React + UmiJS + Ant Design，答卷为单图 OSS 切图，打分通过「键盘」标签页输入框与原站提交按钮完成。
 const JsedutechAdapter = {
     id: 'jsedutech',
     name: '浩恒教育云阅卷',
     iconUrl: '',
-    urlPatterns: ['*://www.jsedutech.com/*'],
+    urlPatterns: ['*://www.jsedutech.com/*', '*://www.hheduc.com/*'],
 
     _imageSelector: '#drawWrapper img[alt="bg"], [class*="imageBox___"] img[alt="bg"]',
 
     shouldInitialize() {
         const { protocol, hostname } = window.location;
-        return /^https?:$/.test(protocol) && hostname === 'www.jsedutech.com';
+        return /^https?:$/.test(protocol) && (hostname === 'www.jsedutech.com' || hostname === 'www.hheduc.com');
     },
 
     _page() {
