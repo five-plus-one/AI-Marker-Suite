@@ -386,6 +386,7 @@ async function openMultiPaperReview(adapter) {
             const batchPaper = JSON.stringify([ready.taskKey, row.key]);
             if (HistoryManager.records?.some(record => record.batchPaper === batchPaper)) continue;
             const saved = await HistoryManager.add({
+                questionLabel: ready.question, scoringSnapshot: answer.scoringSnapshot,
                 batchPaper, presetName, taskIdentifier, pageUrl, gradingMode: mode, outputMode: getGradingOutputMode(config),
                 scriptVersion: SCRIPT_CONFIG.VERSION, imageUrls: row.imageUrls || [], imageBase64s: answer.images || [],
                 studentAnswer: answer.studentAnswer || '', answerStatus: answer.answerStatus || 'unknown',
@@ -422,7 +423,16 @@ async function openMultiPaperReview(adapter) {
     async function grade(paper, signal, options) {
         if (readOfficialModelCache().revision !== catalogRevision) refreshSettings();
         if (settingsProblem) return { reviewRequired: true, message: settingsProblem };
-        return createMultiPaperGrader(adapter, config, mode)(paper, signal, options);
+        const gradingId = typeof DiagnosticLog !== 'undefined' && DiagnosticLog.traceId?.();
+        const request = { ...config, diagnosticGradingId: gradingId,
+            diagnosticScope: { taskId: taskIdentifier, preset: presetName, questionLabel: ready.question } };
+        const scoringSnapshot = typeof diagnosticScoring === 'function' ? diagnosticScoring(config.scoring) : undefined;
+        if (gradingId) DiagnosticLog.record('core/ui-multi-paper-review.js', '读取本卷批改配置', {
+            gradingId, taskId: taskIdentifier, preset: presetName, questionLabel: ready.question, scoring: scoringSnapshot
+        });
+        const result = await createMultiPaperGrader(adapter, request, mode)(paper, signal, options);
+        if (result) result.scoringSnapshot = scoringSnapshot;
+        return result;
     }
     const reviewRetryPolicy = nextMode => {
         const policy = getRetryPolicy(config);

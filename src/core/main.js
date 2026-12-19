@@ -606,6 +606,7 @@ async function startAutoGrading(resumeAttempts = 0) {
         const makeRequest = (current, workflowSnapshot, revision) => ({
             ...current, workflowSnapshot, settingsRevision: revision,
             outputObservation: { upgraded: false }, diagnosticGradingId,
+            diagnosticScope: { taskId: runContext.taskId, preset: runContext.presetName },
             outputLimitKey: JSON.stringify({
                 preset: runContext.presetName, workflow: workflowSnapshot, model: current.model, endpoint: current.endpoint,
                 outputLimitEnabled: current.outputLimitEnabled !== false, maxOutputTokens: current.maxOutputTokens || 2048
@@ -707,7 +708,7 @@ async function startAutoGrading(resumeAttempts = 0) {
                 answerStatus: getGradingAnswerStatus(result),
                 dualEval: result.dualEval || null,
                 gradingModel: result.gradingModel,
-                rawScore: result.rawScore || result.score,
+                rawScore: result.rawScore ?? result.score,
                 diligence: {
                     level: diligenceLevel,
                     reason: result.diligenceReason || '',
