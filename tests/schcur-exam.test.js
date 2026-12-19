@@ -173,3 +173,53 @@ test('数字校本考试换图或进度单独变化时保留人工核对', async
         assert.equal(await f.adapter.isGradingTaskComplete(), false);
     }
 });
+
+function classPaper() {
+    const f = fixture('zsytec.zhixinhuixue.com');
+    f.page.location.hash = '#/marking/taskv2/30?examGroupId=10&clazzId=1411953886104350720&examId=1450312897836838912&onlyUnMarking=false';
+    f.topic.markingGroupId = '30';
+    Object.assign(f.vm.query, { markingGroupId: '30', clazzId: '1411953886104350720', examId: '1450312897836838912' });
+    f.layer.answer.answerUrl = f.image.imgUrl = 'http://cdn1.zhixinhuixue.net/Yun/1234/10/5678/400/12.jpg';
+    return f;
+}
+
+test('知心慧学班级阅卷识别已阅卷并保留原分', async () => {
+    const { adapter, topic, layer, input, saved } = classPaper();
+    topic.markedNum = 31;
+    topic.markingNum = 0;
+    layer.answer.status = 1;
+    layer.answer.scoring = 3;
+    input.value = '3';
+    assert.equal(await adapter.detectMarkingPage(), true);
+    assert.match(adapter.getGradingStartError(), /已经批阅/);
+    assert.equal((await adapter.gatherAnswerImages()).length, 0);
+    assert.equal(await adapter.fillScores([2]), false);
+    assert.equal(await adapter.submitGrade(), false);
+    assert.equal(input.value, '3');
+    assert.deepEqual(saved, []);
+});
+
+test('知心慧学班级阅卷按班级和考试区分任务，使用 HTTPS 取图并核对提交', async () => {
+    const { adapter, saved } = classPaper();
+    assert.equal(adapter.name, '知心慧学');
+    assert.equal(await adapter.detectMarkingPage(), true);
+    assert.equal(adapter.getTaskIdentifier(), 'schcur_class_10_1450312897836838912_1411953886104350720_30');
+    const [url] = await adapter.gatherAnswerImages();
+    assert.equal(url, 'https://cdn1.zhixinhuixue.net/Yun/1234/10/5678/400/12.jpg');
+    assert.equal(await adapter.fetchImageAsBase64(url), 'image');
+    assert.equal(await adapter.fillScores([2]), true);
+    assert.equal(await adapter.submitGrade(), true);
+    assert.deepEqual(saved, [2]);
+    assert.equal(await adapter.waitForNextPaper(url), true);
+});
+
+test('知心慧学班级阅卷校验班级、考试、题型与图片归属', () => {
+    for (const change of [f => f.vm.query.clazzId = '99', f => f.vm.query.examId = '88',
+        f => f.topic.topicType = 5, f => f.page.location.hash += '&topicType=5',
+        f => f.page.location.hash = f.page.location.hash.replace('examId=', 'x='),
+        f => f.layer.answer.answerUrl = f.image.imgUrl = f.image.imgUrl.replace('/10/', '/11/')]) {
+        const f = classPaper();
+        change(f);
+        assert.equal(f.adapter.prepareGrading(), false, String(change));
+    }
+});
