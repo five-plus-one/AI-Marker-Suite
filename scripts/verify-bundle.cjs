@@ -21,8 +21,17 @@ for (const host of ['z20esu.com', '*.z20esu.com']) {
         if (!matchingRules.includes('*://' + host + '/exam/' + role + '/index.jsp*')) throw Error('缺少 Z20 入口 ' + role);
     }
 }
+const examEntries = [
+    { host: 'zsytec.zhixinhuixue.com', hash: '#/home' },
+    { host: 'znjxteqxk.zhixinhuixue.com', hash: '#/marking/list?type=1' },
+    { host: 'znjxtec.zhixinhuixue.com', hash: '#/marking/taskv2/30?examGroupId=10&markingGroupId=20&topicType=7' }
+];
+for (const { host } of examEntries) {
+    if (!matchingRules.includes('*://' + host + '/*')) throw Error('缺少精准教学入口 ' + host);
+}
 const results = [];
 const cases = [...M.ADAPTERS,
+    ...examEntries.map(own => ({ dir: 'schcur', id: 'schcur', label: own.host, own })),
     ...['z20esu.com', 'campus.region.z20esu.com'].flatMap(host => ['teacher', 'monitor_group'].map(role => ({
         dir: 'z20esu', id: 'z20esu', own: { host, path: '/exam/' + role + '/index.jsp' }
     }))),
