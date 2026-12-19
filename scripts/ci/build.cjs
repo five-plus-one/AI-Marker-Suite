@@ -23,10 +23,28 @@ function stableGuard() {
   }
   console.log('Stable infrastructure revision keeps release version ' + version);
 }
-function browserMode(ctx, fullBrowser) {
-  if (fullBrowser || /^refs\/tags\//.test(ctx.ref)) return 'full';
+function needsFullPreview(files) {
+  if (!Array.isArray(files) || !files.length) return true;
+  return files.some(file => (file.startsWith('src/core/') && file !== 'src/core/config.js')
+    || file.startsWith('vendor/')
+    || file.startsWith('.forgejo/')
+    || file.startsWith('scripts/ci/'));
+}
+function isOnStableBranch(commit, git = execFileSync) {
+  try {
+    const out = git('git', ['branch', '-r', '--contains', commit, 'origin/stable'],
+      {encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore']});
+    return out.split(/\r?\n/).some(line => line.trim() === 'origin/stable');
+  } catch (_) {
+    return false;
+  }
+}
+function browserMode(ctx, fullBrowser, files = null, releaseOnStable = false) {
+  if (fullBrowser) return 'full';
+  if (/^refs\/tags\//.test(ctx.ref)) return releaseOnStable ? 'targeted' : 'full';
   if (ctx.eventName === 'pull_request') return 'targeted';
-  if (['refs/heads/preview', 'refs/heads/stable'].includes(ctx.ref)) return 'full';
+  if (ctx.ref === 'refs/heads/stable') return 'full';
+  if (ctx.ref === 'refs/heads/preview') return needsFullPreview(files) ? 'full' : 'targeted';
   return 'targeted';
 }
 function changedPaths(ctx, commit, git = execFileSync) {
@@ -61,10 +79,12 @@ async function main() {
   const commit = C.sha(pr ? pr.head.sha : ctx.sha);
   C.invariant(execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim() === commit, 'Checkout differs from source revision');
   if (!pr && !release && ctx.ref === 'refs/heads/stable') stableGuard();
-  const fullBrowser = release || process.argv.includes('--full-browser') || process.env.CI_FULL_BROWSER === 'true';
-  const targeted = browserMode(ctx, fullBrowser) === 'targeted';
-  const files = targeted && changedPaths(ctx, commit);
+  const fullBrowser = process.argv.includes('--full-browser') || process.env.CI_FULL_BROWSER === 'true';
+  const files = changedPaths(ctx, commit);
+  const releaseOnStable = release && isOnStableBranch(commit);
+  const targeted = browserMode(ctx, fullBrowser, files, releaseOnStable) === 'targeted';
   if (targeted && files === null) console.log('Change range unavailable; running core and representative browser fixtures');
+  if (releaseOnStable && targeted) console.log('Tagged commit is already on origin/stable; running targeted browser verification to avoid duplicate full matrix');
   timed('install', () => C.npm(['ci', '--prefer-offline', '--no-audit']));
   timed('audit', () => C.npm(['audit','--audit-level=low']));
   timed('CI policy tests', () => C.run(process.execPath,
@@ -102,4 +122,4 @@ async function main() {
   console.log('Verified delivery for ' + target + ' at ' + commit);
 }
 if (require.main === module) C.cli(main);
-module.exports = {infrastructureChange,stableGuard,browserMode,changedPaths};
+module.exports = {infrastructureChange,stableGuard,needsFullPreview,isOnStableBranch,browserMode,changedPaths};

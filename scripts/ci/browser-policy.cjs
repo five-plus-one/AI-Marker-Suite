@@ -104,10 +104,16 @@ function browserJobs({cpus, memoryLimit, availableMemory, jobHeadroom, requested
   const limit = memoryLimit || Infinity;
   const available = availableMemory ?? Infinity;
   const headroom = jobHeadroom ?? Infinity;
-  // A running fifth context already consumes memory. Keep a separate reserve for starting it.
+  // Running contexts already consume memory. Keep a separate reserve before adding more.
+  const eighthHostReserve = (previousJobs >= 8 ? 2000 : 2300) * mib;
+  const eighthJobReserve = (previousJobs >= 8 ? 600 : 750) * mib;
+  const sixthHostReserve = (previousJobs >= 6 ? 1600 : 1900) * mib;
+  const sixthJobReserve = (previousJobs >= 6 ? 450 : 560) * mib;
   const fifthHostReserve = (previousJobs === 5 ? 1200 : 1500) * mib;
   const fifthJobReserve = (previousJobs === 5 ? 320 : 415) * mib;
-  let memorySlots = 5;
+  let memorySlots = 8;
+  if (limit < 2304 * mib || available < eighthHostReserve || headroom < eighthJobReserve) memorySlots = 6;
+  if (limit < 1792 * mib || available < sixthHostReserve || headroom < sixthJobReserve) memorySlots = 5;
   if (limit < 1536 * mib || available < fifthHostReserve || headroom < fifthJobReserve) memorySlots = 4;
   if (limit < 1408 * mib || available < 950 * mib || headroom < 250 * mib) memorySlots = 3;
   if (limit < 1152 * mib || available < 600 * mib || headroom < 140 * mib) memorySlots = 2;
