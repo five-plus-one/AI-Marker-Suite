@@ -2,7 +2,7 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const C=require('./common.cjs');
-const {infrastructureChange,browserMode,changedPaths}=require('./build.cjs');
+const {infrastructureChange,needsFullPreview,browserMode,changedPaths}=require('./build.cjs');
 const {targetedFixtures,orderFixtures,browserJobs}=require('./browser-policy.cjs');
 test('only named branch pushes and manual runs may deploy',()=>{
   for(const target of ['dev','preview','stable','docs']) {
@@ -30,15 +30,24 @@ test('source identity uses full SHAs and explicit PR targets',()=>{
 });
 
 test('publication and explicit full checks run the complete browser matrix', () => {
+  const adapterFiles = ['src/adapters/ai2k12/adapter.js', 'src/core/config.js', 'build.js', 'package.json', 'tests/ai2k12-adapter.test.js'];
+  const coreFiles = ['src/core/runtime.js', 'src/adapters/ai2k12/adapter.js'];
+  assert.equal(needsFullPreview(adapterFiles), false);
+  assert.equal(needsFullPreview(coreFiles), true);
+  assert.equal(needsFullPreview(null), true);
   for (const branch of ['dev', 'preview', 'stable']) {
     const ref = 'refs/heads/' + branch;
-    assert.equal(browserMode({eventName: 'pull_request', ref}, false), 'targeted');
-    assert.equal(browserMode({eventName: 'pull_request', ref}, true), 'full');
-    assert.equal(browserMode({eventName: 'push', ref}, false), branch === 'dev' ? 'targeted' : 'full');
-    assert.equal(browserMode({eventName: 'workflow_dispatch', ref}, true), 'full');
-    assert.equal(browserMode({eventName: 'workflow_dispatch', ref}, false), branch === 'dev' ? 'targeted' : 'full');
+    assert.equal(browserMode({eventName: 'pull_request', ref}, false, coreFiles), 'targeted');
+    assert.equal(browserMode({eventName: 'pull_request', ref}, true, adapterFiles), 'full');
+    assert.equal(browserMode({eventName: 'push', ref}, false, null), branch === 'dev' ? 'targeted' : 'full');
+    assert.equal(browserMode({eventName: 'push', ref}, false, adapterFiles), branch === 'stable' ? 'full' : 'targeted');
+    assert.equal(browserMode({eventName: 'push', ref}, false, coreFiles), branch === 'dev' ? 'targeted' : 'full');
+    assert.equal(browserMode({eventName: 'workflow_dispatch', ref}, true, adapterFiles), 'full');
+    assert.equal(browserMode({eventName: 'workflow_dispatch', ref}, false, null), branch === 'dev' ? 'targeted' : 'full');
   }
-  assert.equal(browserMode({eventName: 'push', ref: 'refs/tags/v1.2.3.4'}, false), 'full');
+  assert.equal(browserMode({eventName: 'push', ref: 'refs/tags/v1.2.3.4'}, false, null, false), 'full');
+  assert.equal(browserMode({eventName: 'push', ref: 'refs/tags/v1.2.3.4'}, false, null, true), 'targeted');
+  assert.equal(browserMode({eventName: 'push', ref: 'refs/tags/v1.2.3.4'}, true, null, true), 'full');
 });
 
 test('push compares the previous tip and PR compares the merge base', () => {
@@ -97,4 +106,7 @@ test('browser scheduling prioritizes slow fixtures and stays inside CPU and memo
   assert.equal(browserJobs({...full, memoryLimit: 512 * 1024 ** 2}), 1);
   assert.equal(browserJobs({...full, cpus: 2}), 2);
   assert.equal(browserJobs({...full, requested: 1}), 1);
+  const highMem = {cpus: 8, requested: 8, memoryLimit: 4096 * 1024 ** 2, availableMemory: 3000 * 1024 ** 2, jobHeadroom: 1000 * 1024 ** 2};
+  assert.equal(browserJobs(highMem), 8);
+  assert.equal(browserJobs({...highMem, availableMemory: 2000 * 1024 ** 2, jobHeadroom: 600 * 1024 ** 2}), 6);
 });

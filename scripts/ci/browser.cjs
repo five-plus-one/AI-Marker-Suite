@@ -158,10 +158,10 @@ async function main() {
   if (prefixes) selected = fixtures.filter(name => selected.some(parent => belongsTo(name, parent)));
   const groups = prefixes ? selected.filter(name => !selected.some(parent => name !== parent && belongsTo(name, parent))) : selected;
   const scope = paths === undefined ? 'full' : 'targeted';
-  const requested = Number(process.env.CI_BROWSER_JOBS ?? 5);
-  assert.ok(Number.isSafeInteger(requested) && requested >= 1 && requested <= 5, 'CI_BROWSER_JOBS must be 1 through 5');
+  const requested = Number(process.env.CI_BROWSER_JOBS ?? 8);
+  assert.ok(Number.isSafeInteger(requested) && requested >= 1 && requested <= 8, 'CI_BROWSER_JOBS must be 1 through 8');
   assert.ok(groups.length > 0, 'Browser acceptance must schedule cases');
-  const capacity = detectBrowserJobs(Math.min(requested, groups.length, exact ? 5 : 2));
+  const capacity = detectBrowserJobs(Math.min(requested, groups.length, exact ? 8 : 2));
   console.log('Browser acceptance scope: ' + (scope === 'full' ? 'full matrix' : 'targeted') + ' (' +
     selected.length + '/' + fixtures.length + ' fixtures; ' + capacity.jobs + ' initial contexts, up to ' +
     capacity.maximum + '; ' +

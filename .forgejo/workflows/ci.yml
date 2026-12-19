@@ -13,7 +13,7 @@ on:
         default: true
 concurrency:
   group: marker-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/preview' }}
 env:
   CI: 'true'
   CHROME_BIN: /usr/bin/chromium
