@@ -568,6 +568,12 @@ const ADAPTERS = [
              { label: '红河教育近似域名', form: { host: 'www.hheduc.com.example.org', path: '/oms/readPaper' } },
              { label: '红河教育主域', form: { host: 'hheduc.com', path: '/oms/readPaper' } },
              { label: '红河教育其他子域', form: { host: 'oms.hheduc.com', path: '/oms/readPaper' } }] },
+    { dir: 'ai2k12', id: 'ai2k12', name: 'EleBuddy 智能阅卷',
+      own: { host: 'qm.ai2k12.com', path: '/', hash: '#/exam/grading-papers/proofreading2?id=1972870037231986605&courseQuestionId=2133905905099067394' },
+      near: [{ label: 'EleBuddy 近似域名', form: { host: 'qm.ai2k12.com.example.org', path: '/', hash: '#/exam/grading-papers/proofreading2' } },
+             { label: 'EleBuddy 主域', form: { host: 'ai2k12.com', path: '/' } },
+             { label: 'EleBuddy 外壳页', form: { host: 'q.ai2k12.com', path: '/' } },
+             { label: 'EleBuddy 门户页', form: { host: 'portal.ai2k12.com', path: '/' } }] },
 ];
 
 // 竞争矩阵中走「已知竞争」而非严格唯一命中断言的目录（见 bundle-competition.test.js KNOWN 块）

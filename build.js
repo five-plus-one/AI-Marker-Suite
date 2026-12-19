@@ -214,6 +214,7 @@ const BUILD_CONFIGS = [
             'adapters/xiangshangxue/adapter.js',
             'adapters/qimingdaren/adapter.js',
             'adapters/jsedutech/adapter.js',
+            'adapters/ai2k12/adapter.js',
         ],
         header: {
             name: 'AI-Marker-Suite',
@@ -304,6 +305,8 @@ const BUILD_CONFIGS = [
                 '*://jxp.jkxjxw.com/*',
                 '*://xbzy.schcur.com/*',
                 '*://znjxtec.zhixinhuixue.com/*',
+                '*://zsytec.zhixinhuixue.com/*',
+                '*://znjxteqxk.zhixinhuixue.com/*',
                 '*://exam.wxy100.com/*',
                 '*://*.xfkj.cc/*',
                 '*://xfkj.cc/*',
@@ -332,6 +335,7 @@ const BUILD_CONFIGS = [
                 '*://ks.qimingdaren.com/*',
                 '*://www.jsedutech.com/*',
                 '*://www.hheduc.com/*',
+                '*://qm.ai2k12.com/*',
             ],
             include: [
                 '/^https?:\/\/\\d+\\.\\d+\\.\\d+\\.\\d+:\\d+\\//',  // IP:端口 部署（光大阅卷等）
@@ -364,6 +368,7 @@ const BUILD_CONFIGS = [
                 'resource.xinjiaoyu.com',
                 'fxb-resource.obs.cn-north-4.myhuaweicloud.com',
                 'cdnm.zhixinhuixue.net',
+                'cdn1.zhixinhuixue.net',
                 'guangxi-1308783540.cos.ap-guangzhou.myqcloud.com',
                 'rjedu.runjian.com',
                 'jty-scancard.obs.cn-north-4.myhuaweicloud.com',
@@ -395,6 +400,7 @@ const BUILD_CONFIGS = [
                 'imgal.kaow.cn',
                 'tx-metacut.oss-cn-hangzhou.aliyuncs.com',
                 'ynhhjy.oss-accelerate.aliyuncs.com',
+                'm.ai2k12.com',
                 '*',
             ],
             runAt: 'document-start',
