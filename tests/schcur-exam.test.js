@@ -5,8 +5,8 @@ const { makeStub, loadOne, loadAdapters } = require('./_adapter-matrix');
 const host = 'znjxtec.zhixinhuixue.com';
 const hash = '#/marking/taskv2/30?examGroupId=10&markingGroupId=20&topicType=7&onlyUnMarking=false';
 
-function fixture() {
-    const page = makeStub({ host, hash });
+function fixture(site = host) {
+    const page = makeStub({ host: site, hash });
     const visible = { getClientRects: () => [{}] };
     const topic = { examGroupId: '10', markingGroupId: '20', topicId: 30, topicType: 7, topicNoText: '18.1',
         topicScore: 4, markedNum: 0, markingNum: 2, hasQuestion: 0, isMarkingStop: 0 };
@@ -74,6 +74,18 @@ test('精准教学从我的进度进入解答题，按考试、阅卷组和题�
     assert.equal(winner.getTaskIdentifier(), 'schcur_exam_10_20_30');
     assert.equal(loadOne(makeStub({ host: host + '.example.org', hash }), 'schcur').winner, null);
 });
+
+for (const site of ['zsytec.zhixinhuixue.com', 'znjxteqxk.zhixinhuixue.com']) {
+    test(site + ' 仅在解答题任务中启用批阅', () => {
+        for (const route of ['#/home', '#/marking/list?type=1', '#/marking/progressv2?examGroupId=10']) {
+            const { winner } = loadAdapters(makeStub({ host: site, hash: route }));
+            assert.equal(winner.id, 'schcur');
+            assert.equal(winner.isMarkingPage(), false);
+        }
+        assert.equal(loadOne(makeStub({ host: site + '.example.org', hash }), 'schcur').winner, null);
+        assert.equal(fixture(site).adapter.prepareGrading(), true);
+    });
+}
 
 test('数字校本考试读取原图，零分保存后核对换卷及末卷完成', async () => {
     const { adapter, saved, automatic, vm, step } = fixture();

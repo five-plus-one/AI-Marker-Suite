@@ -337,11 +337,12 @@ if (SchcurAdapter.shouldInitialize() && !window.__AI_MARKER_ADAPTER__) {
 }
 
 // 精准教学的考试阅卷由独立教师站点承载，答卷在跨域画布中显示。
+const SchcurExamHosts = ['znjxtec.zhixinhuixue.com', 'zsytec.zhixinhuixue.com', 'znjxteqxk.zhixinhuixue.com'];
 const SchcurExamAdapter = {
     id: SchcurAdapter.id,
     name: SchcurAdapter.name,
     iconUrl: '',
-    urlPatterns: ['*://znjxtec.zhixinhuixue.com/*'],
+    urlPatterns: SchcurExamHosts.map(host => '*://' + host + '/*'),
     useDetectedScoreStep: true,
     scoreDetectionLabel: SchcurAdapter.scoreDetectionLabel,
     _page: SchcurAdapter._page,
@@ -355,7 +356,7 @@ const SchcurExamAdapter = {
     gatherAnswerImages: SchcurAdapter.gatherAnswerImages,
     prepareGrading: SchcurAdapter.prepareGrading,
 
-    shouldInitialize() { return location.hostname === 'znjxtec.zhixinhuixue.com'; },
+    shouldInitialize() { return SchcurExamHosts.includes(location.hostname); },
 
     _task() {
         if (!this.shouldInitialize()) return null;
