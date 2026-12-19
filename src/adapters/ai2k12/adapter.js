@@ -580,16 +580,9 @@ const Ai2k12Adapter = {
         input.dispatchEvent(new page.Event('blur', { bubbles: false }));
     },
 
-    _applyRowScore(input, tags, score) {
-        const matchTag = (tags || []).find(tag => {
-            const txt = (tag.textContent || '').trim();
-            return txt !== '' && Math.abs(Number(txt) - score) < 1e-6;
-        });
-        if (matchTag) {
-            matchTag.click();
-            const raw = input.value.trim();
-            if (raw !== '' && Math.abs(Number(raw) - score) < 1e-6) return;
-        }
+    _applyRowScore(input, score) {
+        // 不点击 .tag-item / .score-tag：平台在打分模式下点击所有小问标签会无视「自动下一个」开关直接触发 submitAfterTraceVisible()。
+        // 直接向 el-input-number 的原生输入框写入分值并派发 input/change，仅更新 Vue 响应式模型而不抢先提交。
         input.focus();
         this._setInputValue(input, score);
     },
@@ -631,7 +624,7 @@ const Ai2k12Adapter = {
 
         const expectedTotal = Math.round(scores.reduce((sum, s) => sum + s, 0) * 10000) / 10000;
         for (let i = 0; i < board.rows.length; i++) {
-            this._applyRowScore(board.rows[i].element, board.rows[i].tags, scores[i]);
+            this._applyRowScore(board.rows[i].element, scores[i]);
         }
 
         await new Promise(resolve => setTimeout(resolve, 100));
@@ -734,7 +727,7 @@ const Ai2k12Adapter = {
         const oldKeys = batch.papers.map(p => p.key).join('||');
         try {
             for (const { paper, score } of plan) {
-                this._applyRowScore(paper.input, paper.tags, score);
+                this._applyRowScore(paper.input, score);
             }
             await new Promise(resolve => setTimeout(resolve, 100));
 
