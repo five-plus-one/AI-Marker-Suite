@@ -368,6 +368,7 @@ const BUILD_CONFIGS = [
                 'resource.xinjiaoyu.com',
                 'fxb-resource.obs.cn-north-4.myhuaweicloud.com',
                 'cdnm.zhixinhuixue.net',
+                'cdn1.zhixinhuixue.net',
                 'guangxi-1308783540.cos.ap-guangzhou.myqcloud.com',
                 'rjedu.runjian.com',
                 'jty-scancard.obs.cn-north-4.myhuaweicloud.com',

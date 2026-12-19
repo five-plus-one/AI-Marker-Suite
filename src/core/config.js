@@ -3,7 +3,7 @@
 
 const SCRIPT_CONFIG = {
     /** 当前脚本版本号，修改此处即可同步更新所有引用 */
-    VERSION: '1.21.75.0',
+    VERSION: '1.21.75.1',
 
     /** 轻量级更新检查 UL（优先使用，~1KB）—— stable 渠道默认值 */
     MANIFEST_URL: 'https://auto-update.aimarking.five-plus-one.com/ota/manifest.json',
@@ -48,6 +48,7 @@ const SCRIPT_CONFIG = {
      */
     CHANGELOG: {
         '1.21.75': [
+            '【修复】知心慧学支持从班级阅卷入口识别解答题和读取答卷图片。',
             '【新平台】EleBuddy 智能阅卷（ai2k12.com）支持在线阅卷，自动识别一题多问单份批改与多份网格批量批改，读取答卷切图、按题核对满分与步长并完成提交换卷。'
         ],
         '1.21.74': [
