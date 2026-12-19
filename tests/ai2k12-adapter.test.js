@@ -114,7 +114,12 @@ function createSingleFixture({ host = HOST, hash = SINGLE_HASH, checked = false,
         ...visible,
         classList: makeClassList(autoNext ? ['el-switch', 'is-checked'] : ['el-switch']),
         input: { checked: autoNext },
-        querySelector(sel) { return sel === 'input[type="checkbox"]' ? this.input : null; },
+        getAttribute(name) { return name === 'aria-checked' ? (this.input.checked ? 'true' : null) : null; },
+        querySelector(sel) {
+            if (sel === 'input[type="checkbox"]') return this.input;
+            if (sel === '.el-switch__core') return this;
+            return null;
+        },
         click() {
             this.input.checked = !this.input.checked;
             this.classList.toggle('is-checked', this.input.checked);
@@ -380,8 +385,8 @@ test('ai2k12 仅在 qm.ai2k12.com 初始化且允许在嵌入 iframe 中运行',
     assert.equal(taskAdapter.isMarkingPage(), false);
 });
 
-test('ai2k12 单份一题多问：读取 3 张切图、3 个小题并完成打分与提交换卷', async () => {
-    const f = createSingleFixture({ autoNext: false });
+test('ai2k12 单份一题多问：读取 3 张切图、3 个小题，自动关闭「自动下一个」并完成打分与提交换卷', async () => {
+    const f = createSingleFixture({ autoNext: true });
     const inputs = f.adapter.getScoreInputs();
     assert.equal(inputs.length, 3);
     assert.deepEqual(Array.from(inputs, i => [i.label, i.maxScore, i.roundStep]), [
@@ -391,7 +396,7 @@ test('ai2k12 单份一题多问：读取 3 张切图、3 个小题并完成打�
     ]);
 
     assert.equal(await f.adapter.prepareGrading(), true);
-    assert.equal(f.autoNextSwitch.input.checked, true);
+    assert.equal(f.autoNextSwitch.input.checked, false);
 
     const urls = await f.adapter.gatherAnswerImages();
     assert.equal(urls.length, 3);
