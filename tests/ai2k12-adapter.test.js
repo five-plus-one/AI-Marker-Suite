@@ -80,8 +80,7 @@ function createSingleFixture({ host = HOST, hash = SINGLE_HASH, checked = false,
             ...visible,
             textContent: t,
             click() {
-                input.value = t;
-                syncTotal();
+                throw new Error('fillScores 不应点击 .tag-item（会绕过自动下一个开关直接提交）');
             },
         }));
         const itemEl = {
