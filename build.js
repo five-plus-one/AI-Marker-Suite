@@ -331,6 +331,7 @@ const BUILD_CONFIGS = [
                 '*://xycp.xkw.com/static-v2/exam/index.html*',
                 '*://ks.qimingdaren.com/*',
                 '*://www.jsedutech.com/*',
+                '*://www.hheduc.com/*',
             ],
             include: [
                 '/^https?:\/\/\\d+\\.\\d+\\.\\d+\\.\\d+:\\d+\\//',  // IP:端口 部署（光大阅卷等）

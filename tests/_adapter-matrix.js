@@ -564,7 +564,10 @@ const ADAPTERS = [
       own: { host: 'www.jsedutech.com', path: '/oms/readPaper', search: '?examId=9152161984930210625&courseId=9&paperDetailId=6035679258584880509&arbitrationFlag=N' },
       near: [{ label: '浩恒教育近似域名', form: { host: 'www.jsedutech.com.example.org', path: '/oms/readPaper' } },
              { label: '浩恒教育主域', form: { host: 'jsedutech.com', path: '/oms/readPaper' } },
-             { label: '浩恒教育其他子域', form: { host: 'oms.jsedutech.com', path: '/oms/readPaper' } }] },
+             { label: '浩恒教育其他子域', form: { host: 'oms.jsedutech.com', path: '/oms/readPaper' } },
+             { label: '红河教育近似域名', form: { host: 'www.hheduc.com.example.org', path: '/oms/readPaper' } },
+             { label: '红河教育主域', form: { host: 'hheduc.com', path: '/oms/readPaper' } },
+             { label: '红河教育其他子域', form: { host: 'oms.hheduc.com', path: '/oms/readPaper' } }] },
 ];
 
 // 竞争矩阵中走「已知竞争」而非严格唯一命中断言的目录（见 bundle-competition.test.js KNOWN 块）

@@ -8,8 +8,8 @@ const SEARCH = '?examId=9152161984930210625&courseId=9&paperDetailId=60356792585
 const IMG = (id, t = 1797599000000) =>
     `https://ynhhjy.oss-accelerate.aliyuncs.com/ems/ac/acr/tailor/2026/12/18/9152161984930210625/9/abc123def456/${id}/6035679258584880509.jpg?t=${t}`;
 
-function createFixture({ activeTab = '加减', autoSubmitChecked = false, subRows = null } = {}) {
-    const page = makeStub({ host: HOST, path: PATH, search: SEARCH });
+function createFixture({ host = HOST, activeTab = '加减', autoSubmitChecked = false, subRows = null } = {}) {
+    const page = makeStub({ host, path: PATH, search: SEARCH });
     const visible = { getClientRects: () => [{}] };
     const hidden = { getClientRects: () => [] };
 
@@ -262,4 +262,22 @@ test('jsedutech: 弹窗打开时阻断批改，完成弹窗触发任务完成', 
     assert.equal(f.adapter.submitGrade(), true);
     assert.equal(await f.adapter.waitForNextPaper(urls[0]), true);
     assert.equal(f.adapter.isGradingTaskComplete(), true);
+});
+
+test('jsedutech: 兼容 www.hheduc.com 域名完成完整批改与换卷', async () => {
+    const f = createFixture({ host: 'www.hheduc.com', activeTab: '加减', autoSubmitChecked: true });
+    assert.equal(f.adapter.shouldInitialize(), true);
+    assert.equal(f.adapter.isMarkingPage(), true);
+    assert.equal(await f.adapter.detectMarkingPage(), true);
+    assert.equal(await f.adapter.prepareGrading(), true);
+    assert.equal(f.getCurrentTab(), '键盘');
+    assert.equal(f.autoSubmit.checked, false);
+
+    const urls = await f.adapter.gatherAnswerImages();
+    assert.equal(urls.length, 1);
+    assert.equal(await f.adapter.fillScores([5]), true);
+    assert.equal(f.totalEl.textContent, '5 分');
+    assert.equal(f.adapter.submitGrade(), true);
+    assert.equal(f.getSubmitted(), 1);
+    assert.equal(await f.adapter.waitForNextPaper(urls[0]), true);
 });
