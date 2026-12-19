@@ -340,7 +340,7 @@ if (SchcurAdapter.shouldInitialize() && !window.__AI_MARKER_ADAPTER__) {
 const SchcurExamHosts = ['znjxtec.zhixinhuixue.com', 'zsytec.zhixinhuixue.com', 'znjxteqxk.zhixinhuixue.com'];
 const SchcurExamAdapter = {
     id: SchcurAdapter.id,
-    name: SchcurAdapter.name,
+    name: '知心慧学',
     iconUrl: '',
     urlPatterns: SchcurExamHosts.map(host => '*://' + host + '/*'),
     useDetectedScoreStep: true,
@@ -364,6 +364,15 @@ const SchcurExamAdapter = {
         if (!match) return null;
         const params = new URLSearchParams(match[2]);
         const exam = params.get('examGroupId'), group = params.get('markingGroupId'), topic = match[1];
+        // 班级阅卷从路径读取阅卷组，题型由当前题目核实。
+        if (params.has('clazzId')) {
+            const clazz = params.get('clazzId'), examId = params.get('examId');
+            if (![exam, clazz, examId].every(id => /^[1-9]\d*$/.test(id)) ||
+                (params.has('topicType') && params.get('topicType') !== '7') ||
+                (params.has('markingGroupId') && group !== topic)) return null;
+            return { exam, clazz, examId, group: topic, topic,
+                key: ['schcur', 'class', exam, examId, clazz, topic].join('_') };
+        }
         if (!/^\d+$/.test(exam) || !/^\d+$/.test(group) || params.get('topicType') !== '7') return null;
         return { exam, group, topic, key: ['schcur', 'exam', exam, group, topic].join('_') };
     },
@@ -381,7 +390,8 @@ const SchcurExamAdapter = {
             topic.hasQuestion !== 0 || topic.isMarkingStop !== 0 || topic.topicType !== 7 ||
             String(topic.topicId) !== task.topic || topic.examGroupId !== task.exam ||
             topic.markingGroupId !== task.group || vm.query?.examGroupId !== task.exam ||
-            vm.query.markingGroupId !== task.group) return null;
+            vm.query.markingGroupId !== task.group ||
+            (task.clazz && (vm.query.clazzId !== task.clazz || vm.query.examId !== task.examId))) return null;
         const question = root.querySelector('.correct-select input')?.value;
         const panel = root.querySelector('.correct-jdtanswer-right-main');
         if (!topic.topicNoText || question !== '第' + topic.topicNoText + '题' || !MarkingPaper.visible(panel)) return null;
@@ -416,7 +426,8 @@ const SchcurExamAdapter = {
             !layer || layer.answer !== answer || layer.studentId !== answer.studentId || layer.imgLoading ||
             image.imgLoadingFailed || !image.originImgWidth || !image.originImgHeight || image.imgUrl !== answer.answerUrl) return null;
         const key = MarkingPaper.imageKey(image.imgUrl);
-        if (!/^https?:\/\/cdnm\.zhixinhuixue\.net\/PP\/CScut\//.test(key)) return null;
+        const yun = /^https?:\/\/cdn1\.zhixinhuixue\.net\/Yun\/\d+\/(\d+)\/.+/.exec(key);
+        if (!/^https?:\/\/cdnm\.zhixinhuixue\.net\/PP\/CScut\//.test(key) && yun?.[1] !== task.exam) return null;
         const url = image.imgUrl.replace(/^http:/, 'https:');
         const fingerprint = JSON.stringify([task.key, answer.sptrId, answer.studentId, key]);
         if (this._fingerprint !== fingerprint) {
@@ -424,7 +435,7 @@ const SchcurExamAdapter = {
             this._index = (this._index || 0) + 1;
         }
         const identity = task.key + ':paper:' + this._index;
-        return { ...board, answer, identity, graded: answer.status === 1 || identity === this._submitted?.identity,
+        return { ...board, answer, identity, graded: answer.status === 1 || (task.clazz && board.topic.markingNum === 0) || identity === this._submitted?.identity,
             images: { ready: true, urls: [url], keys: MarkingPaper.imageKeys([url]) } };
     },
 
