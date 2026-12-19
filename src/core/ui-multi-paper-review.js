@@ -291,6 +291,18 @@ async function openMultiPaperReview(adapter) {
     openingMultiPaperReview = true;
     let startError;
     try {
+        const warning = typeof ScoreCalculator !== 'undefined' &&
+            ScoreCalculator.rubricWarning?.(extractFieldText(preset.rubric), { ...preset.scoring, units: configured });
+        if (warning) {
+            const revision = gradingSettingsRevision();
+            const proceed = await showConfirmModal(warning + ' 确定按当前步长继续批改吗？取消可返回设置。');
+            if (window.location.href !== pageUrl || revision !== gradingSettingsRevision()) return;
+            if (!proceed) {
+                openSettingsPanel();
+                switchSettingsPage('grading');
+                return;
+            }
+        }
         startError = await adapter.prepareMultiPaper?.();
         if (!startError && config.officialApiLine) await refreshOfficialModelAccess();
     } catch (error) {
@@ -374,6 +386,7 @@ async function openMultiPaperReview(adapter) {
             const batchPaper = JSON.stringify([ready.taskKey, row.key]);
             if (HistoryManager.records?.some(record => record.batchPaper === batchPaper)) continue;
             const saved = await HistoryManager.add({
+                questionLabel: ready.question, scoringSnapshot: answer.scoringSnapshot,
                 batchPaper, presetName, taskIdentifier, pageUrl, gradingMode: mode, outputMode: getGradingOutputMode(config),
                 scriptVersion: SCRIPT_CONFIG.VERSION, imageUrls: row.imageUrls || [], imageBase64s: answer.images || [],
                 studentAnswer: answer.studentAnswer || '', answerStatus: answer.answerStatus || 'unknown',
@@ -410,7 +423,16 @@ async function openMultiPaperReview(adapter) {
     async function grade(paper, signal, options) {
         if (readOfficialModelCache().revision !== catalogRevision) refreshSettings();
         if (settingsProblem) return { reviewRequired: true, message: settingsProblem };
-        return createMultiPaperGrader(adapter, config, mode)(paper, signal, options);
+        const gradingId = typeof DiagnosticLog !== 'undefined' && DiagnosticLog.traceId?.();
+        const request = { ...config, diagnosticGradingId: gradingId,
+            diagnosticScope: { taskId: taskIdentifier, preset: presetName, questionLabel: ready.question } };
+        const scoringSnapshot = typeof diagnosticScoring === 'function' ? diagnosticScoring(config.scoring) : undefined;
+        if (gradingId) DiagnosticLog.record('core/ui-multi-paper-review.js', '读取本卷批改配置', {
+            gradingId, taskId: taskIdentifier, preset: presetName, questionLabel: ready.question, scoring: scoringSnapshot
+        });
+        const result = await createMultiPaperGrader(adapter, request, mode)(paper, signal, options);
+        if (result) result.scoringSnapshot = scoringSnapshot;
+        return result;
     }
     const reviewRetryPolicy = nextMode => {
         const policy = getRetryPolicy(config);
@@ -978,6 +1000,7 @@ async function openMultiPaperReview(adapter) {
                 answer.comment === answer.scoringDetails?.['评分依据'] ? '' : (answer.comment || answer.basis),
                 target ? multiPaperSubScores(target, units) : null, {
                     isBlankCard: answer.blank, blankRatios: answer.blankRatios, scoringDetails: answer.scoringDetails,
+                    adjustments: answer.correction || target?.score !== answer.score ? null : answer.adjustments,
                     dualEval: answer.dualEval, gradingModel: answer.gradingModel, diligence: answer.diligence,
                     batchView: {
                         context: { adapter, configuration: config, imageUrls: target?.imageUrls || [], base64DataArray: answer.images || [] },

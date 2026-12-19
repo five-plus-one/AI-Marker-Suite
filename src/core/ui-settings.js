@@ -1197,6 +1197,7 @@ function createSettingsPanel(options) {
                                 </thead>
                                 <tbody id="scoring-units-list"></tbody>
                             </table>
+                            <div id="scoring-step-warning" class="mode-desc" role="status" hidden></div>
                             <datalist id="su-step-presets"><option value="1"></option><option value="0.5"></option><option value="0.25"></option><option value="0.1"></option></datalist>
                             <div class="scoring-table-footer">
                                 <span>总分</span>
@@ -2841,6 +2842,15 @@ function validateRequiredFields(options = {}) {
     const answerMissing = !answerText;
     const rubricMissing = !rubricText;
     const scoringValid = validateScoringUnits({ showErrors });
+    const warning = document.getElementById('scoring-step-warning');
+    if (warning && typeof ScoreCalculator !== 'undefined') {
+        warning.textContent = ScoreCalculator.rubricWarning(rubricText, {
+            units: getScoringUnitsFromForm(),
+            maxScore: Number(document.getElementById('scoring-max-score')?.value),
+            roundStep: Number(document.getElementById('scoring-round-step')?.value)
+        });
+        warning.hidden = !warning.textContent;
+    }
 
     // 更新预览容器的错误状态
     var answerPreview = document.getElementById('answer-preview');

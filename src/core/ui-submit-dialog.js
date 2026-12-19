@@ -709,6 +709,10 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
                         ${diligence && diligence.bonus > 0 ? `<div style="font-size:12px;color:#34A853;font-weight:500;">准确性 ${diligence.accuracyScore} + 勤勉 +${diligence.bonus}</div>` : ''}
                     </div>
                 </div>
+                ${!extraInfo?.correction?.isCorrected && extraInfo?.adjustments?.length ? `
+                <div class="asd-info-block" role="status">
+                    <div class="asd-info-content">${escAi(extraInfo.adjustments.join('。'))}</div>
+                </div>` : ''}
                 ${scoreMismatch ? `
                 <div style="margin:8px 0 12px;padding:10px 14px;background:#FFF8E1;border:1px solid #FFE082;border-radius:8px;font-size:12px;color:#8D6E00;line-height:1.6;">
                     ⚠️ <b>分数不一致提示</b>：最终得分 ${score} 与各小题之和 ${subSum} 不一致（各小题会分别填入平台，请以小题为准，核对后再提交）
@@ -1138,6 +1142,9 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
                     ...(homework && { homework }),
                     presetName: runContext.presetName,
                     taskIdentifier: runContext.taskId, pageUrl: runContext.pageUrl,
+                    questionLabel: runContext.questionBaseline?.units?.map(unit => unit.label).join('、'),
+                    scoringSnapshot: typeof diagnosticScoring === 'function' ? diagnosticScoring(runContext.configuration?.scoring) : undefined,
+                    originalScore: rawExtraInfo?.rawScore,
                     gradingMode: mode,
                     outputMode: getGradingOutputMode(runContext.configuration),
                     scriptVersion: SCRIPT_CONFIG.VERSION,

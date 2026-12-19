@@ -4,7 +4,8 @@
 const storage = new Map(), menus = new Map(), now = Date.now();
 const recent = now - 3600000, earlier = now - 10800000;
 storage.set('ai-grading-history', JSON.stringify([
-    { id: 'diagnostic-fixture', timestamp: recent,
+    { id: 'diagnostic-fixture', timestamp: recent, taskIdentifier: 'work_18(1-3)', presetName: 'default',
+        scoringSnapshot: { roundStep: 2 },
         homework: { studentName: 'homework-identity-name', className: 'homework-identity-class', studentKey: 'homework-identity-key' },
         finalScore: 2, aiScore: 1.5, studentAnswer: 'private-student-answer',
         aiComment: 'private-comment', imageUrls: ['private-image-url'], subScores: [{ label: 'private-label', score: 2 }] },
@@ -132,6 +133,50 @@ window.GM_xmlhttpRequest = () => ({ abort() {} });
             && files['运行日志.json'].length === 1 && files['运行日志.json'][0].at === earlier, '自选时间导出此前记录');
         check(files['导出说明.json'].formatVersion === 3 && files['配置详情.json'] && !files['批改过程.json'],
             '旧日志可与详细配置一起导出，没有批改事件时省略该文件');
+        await nextFrame();
+        const rows = JSON.parse(storage.get('ai-grading-history'));
+        rows.push({ timestamp: recent, taskIdentifier: 'work_19', presetName: 'default', studentAnswer: 'other-question' },
+            { timestamp: recent, taskIdentifier: 'work_18(1-3)', presetName: '备用方案', studentAnswer: 'other-preset' });
+        storage.set('ai-grading-history', JSON.stringify(rows));
+        dialog = open();
+        form = dialog.querySelector('form');
+        const field = name => form.elements.namedItem(name);
+        const change = input => input.dispatchEvent(new Event('input', { bubbles: true }));
+        const choose = (name, text) => {
+            const input = field(name);
+            input.value = [...input.options].find(option => option.textContent.includes(text)).value;
+            change(input);
+        };
+        check(dialog.scrollWidth <= dialog.clientWidth + 1, '题目与方案筛选在窗口内');
+        choose('task', '18(1-3)');
+        check(form.querySelector('[data-export-preview]').textContent.includes('2 条阅卷记录'), '同题两份方案');
+        choose('preset', 'default');
+        check(form.querySelector('[data-export-preview]').textContent.includes('1 条阅卷记录'), '题目和方案共同筛选');
+        field('records').click();
+        check(field('images').disabled, '关闭记录时停用图片');
+        field('records').click();
+        captured = undefined;
+        form.requestSubmit();
+        await waitForDownload();
+        files = await zipFiles();
+        check(files['阅卷记录.json'].length === 1 && files['阅卷记录.json'][0].scoringSnapshot.roundStep === 2 &&
+            files['答卷图片/1/1.png']?.[0] === 137 && !files['运行日志.json'].length &&
+            !/other-question|other-preset|private-reference-answer/.test(JSON.stringify(files)), '导出限定到指定题目和方案');
+        await nextFrame();
+        dialog = open();
+        form = dialog.querySelector('form');
+        choose('task', '19 题');
+        choose('preset', '备用方案');
+        captured = undefined;
+        form.requestSubmit();
+        check(!captured && dialog.open && form.querySelector('[data-export-status]').textContent.includes('没有匹配'), '空交集保留筛选');
+        choose('preset', 'default');
+        field('images').click();field('configuration').click();field('logs').click();
+        form.requestSubmit();
+        await waitForDownload();
+        files = await zipFiles();
+        check(Object.keys(files).length === 2 && files['阅卷记录.json'][0].studentAnswer === 'other-question',
+            '仅下载所选阅卷记录');
     } catch (error) {
         checks.push({ pass: false, label: error.message });
     }

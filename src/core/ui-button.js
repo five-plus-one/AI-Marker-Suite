@@ -722,6 +722,7 @@ function toggleAutoGrading(event) {
 
 // ========== 停止打分 ==========
 function stopAutoGrading() {
+    window.aiGradingState.acceptedStepWarning = null;
     if (typeof GradingTelemetry !== 'undefined') GradingTelemetry.single()?.stop();
     invalidateGradingRun();
     window.aiGradingState.gradingTaskId = null;
