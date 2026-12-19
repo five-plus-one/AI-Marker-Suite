@@ -3,6 +3,28 @@
 // Adapter 只负责填分，不参与分数计算。
 
 const ScoreCalculator = {
+    rubricWarning(text, scoring = {}) {
+        const units = scoring.units?.length ? scoring.units : [scoring];
+        // 根据明确的给分、扣分和分项分值提示教师核对。
+        const rubric = String(text || '').normalize('NFKC').replace(/[*_\s]/g, '');
+        const awards = rubric.matchAll(/(?:得|给|计|加|扣|奖励|赋|每(?:项|点|个|空|问|题)|[+−])(?:予)?(一|\d+(?:\.\d+)?)分/g);
+        for (const match of awards) {
+            if (/(?:不|不得|不给|不予|不能|不可)$/.test(rubric.slice(Math.max(0, match.index - 2), match.index))) continue;
+            const points = match[1] === '一' ? 1 : Number(match[1]);
+            if (!(points > 0)) continue;
+            const i = units.findIndex(u => {
+                const step = Number(u.roundStep || scoring.roundStep || 1);
+                const ratio = points / step;
+                return points < u.maxScore && step > 0 && Math.abs(ratio - Math.round(ratio)) > 1e-8;
+            });
+            if (i < 0) continue;
+            const target = units.length > 1 ? '第 ' + (i + 1) + ' 项的' : '';
+            return '评分标准提到“' + match[0] + '”，' + target + '步长为 ' + Number(units[i].roundStep || scoring.roundStep || 1) +
+                ' 分。请核对步长，确保可以按标准给分。';
+        }
+        return '';
+    },
+
     /**
      * 取整规则
      * @param {number} score - 原始分数
@@ -117,6 +139,13 @@ const ScoreCalculator = {
             console.log(`📐 [分数计算] 取整: ${aiScore} → ${accuracyScore} (步长: ${scoringConfig.roundStep}, 方式: ${scoringConfig.roundMethod})`);
         }
 
+        const adjustments = [];
+        function recordAdjustment(raw, adjusted, step, label = '') {
+            if (!Number.isFinite(raw) || !Number.isFinite(adjusted) || Math.abs(raw - adjusted) < 1e-8) return;
+            adjustments.push(label + '原始得分 ' + raw + ' 分，按 ' + (Number(step) || 1) + ' 分步长调整为 ' + adjusted + ' 分');
+        }
+        if (!aiUnitScores?.length) recordAdjustment(aiScore, accuracyScore, scoringConfig.roundStep);
+
         // 2. 勤勉加分（基于原始分数计算衰减，不受取整影响）
         const diligenceResult = this.calcDiligenceBonus(aiScore, diligenceLevel, maxScore, scoringConfig.diligence);
         // 勤勉加分本身也取整
@@ -141,6 +170,8 @@ const ScoreCalculator = {
                     score: u.score !== null && u.score !== undefined ? this.round(u.score, unitConfig, u.maxScore) : null
                 };
             });
+            rounded.forEach((unit, i) => recordAdjustment(aiUnitScores[i].score, unit.score,
+                unit.roundStep || scoringConfig.roundStep, rounded.length > 1 ? '第 ' + (i + 1) + ' 项' : ''));
             // 按单元比例与可填写梯度分配，实际增量合计不超过加分预算。
             finalUnitScores = roundedBonus > 0
                 ? this.distributeBonus(rounded, roundedBonus, null, scoringConfig) : rounded;
@@ -160,6 +191,7 @@ const ScoreCalculator = {
                 };
                 const roundedSum = Math.round(rounded.reduce((sum, unit) => sum + unit.score, 0) * 1e8) / 1e8;
                 accuracyScore = roundTotal(roundedSum);
+                recordAdjustment(roundedSum, accuracyScore, totalConfig.roundStep, "合计");
                 finalScore = roundTotal(unitSum);
                 roundedBonus = Math.round((finalScore - accuracyScore) * 100) / 100;
             } else if (allScored) {
@@ -175,6 +207,7 @@ const ScoreCalculator = {
             finalUnitScores,
             bonus: roundedBonus,
             breakdown: {
+                adjustments,
                 aiScore,
                 accuracyScore,
                 diligenceLevel,

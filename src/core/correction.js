@@ -316,6 +316,18 @@ function showCorrectionPanel(context) {
     // 返回 feedback 对象，校验不通过时显示提示并返回 null
     function collectFeedback(body) {
         const reasonVal = editedReasonData || '';
+        const config = context.config?.scoring || { roundStep: 1 };
+        function validScore(input, score, maxScore, step, prefix = '') {
+            const adjusted = ScoreCalculator.round(score, { ...config, roundStep: step }, maxScore);
+            const invalid = input.validity?.badInput || !Number.isFinite(score) || score < 0 || (maxScore != null && score > maxScore);
+            if (!invalid && Math.abs(adjusted - score) < 1e-8) return true;
+            const message = invalid
+                ? '请输入有效得分' + (maxScore != null ? '（0 至 ' + Number(maxScore) + ' 分）' : '') + '。'
+                : '输入了 ' + score + ' 分，按 ' + (Number(step) || 1) + ' 分步长会调整为 ' + adjusted +
+                    ' 分。请修改得分。如需保留 ' + score + ' 分，请先在评分设置中调整步长。';
+            showAlertModal(prefix + message).then(() => input.focus());
+            return false;
+        }
         const hasSub = context.subScores && context.subScores.length > 0;
         if (hasSub) {
             const subInputs = body.querySelectorAll('.cor-sub-score-input');
@@ -333,6 +345,10 @@ function showCorrectionPanel(context) {
                 });
             });
             if (!hasAnyInput && !reasonVal) { showAlertModal('请至少输入一个小题的正确得分或填写纠错理由'); return null; }
+            for (const [i, part] of subScoreCorrections.entries()) {
+                const step = config.units?.[i]?.roundStep || context.subScores[i].roundStep || config.roundStep;
+                if (!validScore(subInputs[i], part.teacherScore, part.maxScore, step, '第 ' + (i + 1) + ' 项')) return null;
+            }
             const autoTotal = subScoreCorrections.reduce((s, c) => s + (c.teacherScore || 0), 0);
             const manualTotalEl = body.querySelector('#cor-teacher-score');
             const manualTotal = manualTotalEl && manualTotalEl.value !== '' ? parseFloat(manualTotalEl.value) : null;
@@ -346,6 +362,8 @@ function showCorrectionPanel(context) {
         const scoreVal = body.querySelector('#cor-teacher-score').value;
         const hasScore = scoreVal !== '' && scoreVal !== null;
         if (!hasScore && !reasonVal) { showAlertModal('请输入正确得分或填写纠错理由'); return null; }
+        if (!validScore(body.querySelector('#cor-teacher-score'), hasScore ? parseFloat(scoreVal) : context.score,
+            config.maxScore, config.roundStep)) return null;
         savedManualTotal = scoreVal;
         savedReasonText = reasonVal;
         return { teacherScore: hasScore ? parseFloat(scoreVal) : context.score, teacherReason: reasonVal || '未说明理由' };

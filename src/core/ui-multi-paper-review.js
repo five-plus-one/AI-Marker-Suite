@@ -291,6 +291,18 @@ async function openMultiPaperReview(adapter) {
     openingMultiPaperReview = true;
     let startError;
     try {
+        const warning = typeof ScoreCalculator !== 'undefined' &&
+            ScoreCalculator.rubricWarning?.(extractFieldText(preset.rubric), { ...preset.scoring, units: configured });
+        if (warning) {
+            const revision = gradingSettingsRevision();
+            const proceed = await showConfirmModal(warning + ' 确定按当前步长继续批改吗？取消可返回设置。');
+            if (window.location.href !== pageUrl || revision !== gradingSettingsRevision()) return;
+            if (!proceed) {
+                openSettingsPanel();
+                switchSettingsPage('grading');
+                return;
+            }
+        }
         startError = await adapter.prepareMultiPaper?.();
         if (!startError && config.officialApiLine) await refreshOfficialModelAccess();
     } catch (error) {
@@ -978,6 +990,7 @@ async function openMultiPaperReview(adapter) {
                 answer.comment === answer.scoringDetails?.['评分依据'] ? '' : (answer.comment || answer.basis),
                 target ? multiPaperSubScores(target, units) : null, {
                     isBlankCard: answer.blank, blankRatios: answer.blankRatios, scoringDetails: answer.scoringDetails,
+                    adjustments: answer.correction || target?.score !== answer.score ? null : answer.adjustments,
                     dualEval: answer.dualEval, gradingModel: answer.gradingModel, diligence: answer.diligence,
                     batchView: {
                         context: { adapter, configuration: config, imageUrls: target?.imageUrls || [], base64DataArray: answer.images || [] },
