@@ -97,12 +97,13 @@ const Ai2k12Adapter = {
         if (!route) return null;
         const examId = (route.params.get('id') || '').trim();
         if (!/^\d+$/.test(examId)) return null;
+        const mode = this._mode();
+        if (!mode) return null;
         const courseQuestionId = (route.params.get('courseQuestionId') || '').trim();
         const questionIndex = (route.params.get('questionIndex') || '').trim();
         const selectedLabel = this._questionSelectText();
-        const questionLabel = selectedLabel || questionIndex || courseQuestionId;
+        const questionLabel = selectedLabel || (questionIndex && questionIndex !== '0' ? questionIndex : '') || courseQuestionId;
         if (!questionLabel) return null;
-        const mode = this._mode() || 'unknown';
         const readonly = route.params.get('readonly') === '1';
         return {
             examId,
@@ -156,9 +157,9 @@ const Ai2k12Adapter = {
         if (!ctrl) return null;
         const sw = ctrl.querySelector('.el-switch');
         if (!sw || !MarkingPaper.visible(sw)) return null;
-        const input = sw.querySelector('input[type="checkbox"]');
-        const checked = sw.classList.contains('is-checked') || input?.checked === true;
-        return { element: sw, input, checked };
+        const core = sw.querySelector('.el-switch__core') || sw;
+        const checked = sw.classList.contains('is-checked') || sw.getAttribute('aria-checked') === 'true';
+        return { element: sw, core, checked };
     },
 
     _completionVisible() {
@@ -347,6 +348,7 @@ const Ai2k12Adapter = {
         if (!allowedScores.length) return null;
 
         const hasManualInput = papers.some(p => p.input.value.trim() !== '');
+        const autoNextOn = !!this._autoNextSwitch()?.checked;
         return {
             task,
             question: task.questionLabel,
@@ -356,7 +358,7 @@ const Ai2k12Adapter = {
             papers,
             submitBtn,
             pageText,
-            ready: allImagesReady && !submitBtn.disabled && !hasManualInput,
+            ready: allImagesReady && !submitBtn.disabled && !hasManualInput && !autoNextOn,
         };
     },
 
@@ -391,12 +393,13 @@ const Ai2k12Adapter = {
 
     prepareMultiPaper() {
         this._completed = false;
+        const sw = this._autoNextSwitch();
+        if (sw?.checked) {
+            sw.core.click();
+        }
         const batch = this._batch();
         if (!batch) return this.getMultiPaperWaitingMessage();
-        const sw = this._autoNextSwitch();
-        if (sw && !sw.checked) {
-            sw.element.click();
-        }
+        if (this._autoNextSwitch()?.checked) return '请先关闭顶部「自动下一个」开关后再批改。';
         return batch.ready ? '' : this.getMultiPaperWaitingMessage();
     },
 
@@ -510,9 +513,13 @@ const Ai2k12Adapter = {
         }
 
         const sw = this._autoNextSwitch();
-        if (sw && !sw.checked) {
-            sw.element.click();
-            await new Promise(resolve => setTimeout(resolve, 100));
+        if (sw?.checked) {
+            sw.core.click();
+            await new Promise(resolve => setTimeout(resolve, 120));
+            if (this._autoNextSwitch()?.checked) {
+                this.lastFillError = '请先关闭顶部「自动下一个」开关后再批改。';
+                return false;
+            }
         }
 
         const written = this._written;
@@ -594,8 +601,12 @@ const Ai2k12Adapter = {
         const snapshot = this._paperSnapshot();
         const board = this._singleBoard();
         if (!snapshot.ready || !board || board.isChecked || this._submitting
+            || this._autoNextSwitch()?.checked
             || this._gatheredPaperSnapshot?.identity !== snapshot.identity
             || !Array.isArray(scores) || scores.length !== board.rows.length) {
+            if (this._autoNextSwitch()?.checked) {
+                this.lastFillError = '请先关闭顶部「自动下一个」开关后再批改。';
+            }
             return false;
         }
 
