@@ -214,6 +214,7 @@ const BUILD_CONFIGS = [
             'adapters/xiangshangxue/adapter.js',
             'adapters/qimingdaren/adapter.js',
             'adapters/jsedutech/adapter.js',
+            'adapters/ai2k12/adapter.js',
         ],
         header: {
             name: 'AI-Marker-Suite',
@@ -332,6 +333,7 @@ const BUILD_CONFIGS = [
                 '*://ks.qimingdaren.com/*',
                 '*://www.jsedutech.com/*',
                 '*://www.hheduc.com/*',
+                '*://qm.ai2k12.com/*',
             ],
             include: [
                 '/^https?:\/\/\\d+\\.\\d+\\.\\d+\\.\\d+:\\d+\\//',  // IP:端口 部署（光大阅卷等）
@@ -395,6 +397,7 @@ const BUILD_CONFIGS = [
                 'imgal.kaow.cn',
                 'tx-metacut.oss-cn-hangzhou.aliyuncs.com',
                 'ynhhjy.oss-accelerate.aliyuncs.com',
+                'm.ai2k12.com',
                 '*',
             ],
             runAt: 'document-start',
