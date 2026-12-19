@@ -906,7 +906,8 @@ async function runInitBody() {
         await finishMarkerAccount();
         return;
     }
-    await new Promise(resolve => setTimeout(resolve, 2000));
+    // 自行等待评分控件的适配器可以在站内跳转后立即检测。
+    if (!window.__AI_MARKER_ADAPTER__?.detectOnHashChange) await new Promise(resolve => setTimeout(resolve, 2000));
 
     // 检测是否在工具页面
     if (isToolsPageMode()) {
@@ -923,6 +924,10 @@ async function runInitBody() {
     let isMarkingPage = await detectMarkingPage();
     if (!isCurrentPage()) return;
     if (!isMarkingPage) {
+        if (adapter?.detectOnHashChange) {
+            createHistoryOnlyButton();
+            return;
+        }
         // 第一次检测失败，等待后重试
         await new Promise(resolve => setTimeout(resolve, 2000));
         if (!isCurrentPage()) return;
@@ -1081,6 +1086,7 @@ async function runInitBody() {
 }
 
 const adapter = window.__AI_MARKER_ADAPTER__;
+if (adapter?.detectOnHashChange) window.addEventListener('hashchange', recoverMarkingUIIfReady);
 console.log(`🚀 ${adapter ? adapter.name : 'AI-Marker-Suite'} 打分助手加载中...`);
 console.log(`📌 [诊断] 脚本版本: ${SCRIPT_CONFIG.VERSION} | 平台: ${adapter ? adapter.name : '未知'} | 浏览器: ${navigator.userAgent.match(/(Chrome|Firefox|Edge)\/[\d.]+/)?.[0] || '未知'} | 时间: ${new Date().toLocaleString()}`);
 
@@ -1103,7 +1109,7 @@ async function runNewTaskOnboardingFlow(currentUrlId) {
     // SPA 导航到阅卷页面时，先确保 UI 已创建（按钮 + 设置面板）
     // 必须在 early return 之前调用，否则新题目引导/无 API Key 时面板不会出现
     // init 内部有防重复创建的 guard，不会产生重复 UI
-    setTimeout(init, 1000);
+    if (!window.__AI_MARKER_ADAPTER__?.detectOnHashChange) setTimeout(init, 1000);
 
     const boundPreset = PresetManager.data.bindings[currentUrlId];
 

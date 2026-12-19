@@ -22,6 +22,7 @@ for (const host of ['z20esu.com', '*.z20esu.com']) {
     }
 }
 const examEntries = [
+    { host: 'zsyteqxk.zhixinhuixue.com', hash: '#/marking/list?type=1' },
     { host: 'zsytec.zhixinhuixue.com', hash: '#/home' },
     { host: 'znjxteqxk.zhixinhuixue.com', hash: '#/marking/list?type=1' },
     { host: 'znjxtec.zhixinhuixue.com', hash: '#/marking/taskv2/30?examGroupId=10&markingGroupId=20&topicType=7' }

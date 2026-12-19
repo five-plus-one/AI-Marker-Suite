@@ -306,6 +306,7 @@ const BUILD_CONFIGS = [
                 '*://xbzy.schcur.com/*',
                 '*://znjxtec.zhixinhuixue.com/*',
                 '*://zsytec.zhixinhuixue.com/*',
+                '*://zsyteqxk.zhixinhuixue.com/*',
                 '*://znjxteqxk.zhixinhuixue.com/*',
                 '*://exam.wxy100.com/*',
                 '*://*.xfkj.cc/*',
