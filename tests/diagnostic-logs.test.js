@@ -174,3 +174,20 @@ test('does not attempt to write an event whose encoded size exceeds one slot', (
     assert.deepEqual(report.gradingEvents, []);
     assert.equal(report.coverage.grading.storageLimited, true);
 });
+
+test('诊断记录保留本次题目和方案，切题后完成的事件沿用原卷', () => {
+    const at = Date.now(), page = openPage(new Map(), at, 'example.test');
+    page.run(`
+        const first = {taskId:'paper_18',presetName:'化学',questionBaseline:{units:[{label:'18(1-3)'}]}};
+        window.aiGradingState = {activeRun:first};
+        console.log('评分完成');
+        window.aiGradingState.activeRun = {taskId:'paper_19',presetName:'物理'};
+        DiagnosticLog.grading('platform-submit-returned', first, {});
+        console.log('读取下一题');
+    `);
+    const { entries, gradingEvents } = page.read(at, at);
+    assert.equal(entries[0].taskIdentifier, 'paper_18');
+    assert.equal(entries[1].presetName, '物理');
+    assert.equal(gradingEvents[0].questionLabel, '18(1-3)');
+    assert.equal(gradingEvents[0].presetName, '化学');
+});
