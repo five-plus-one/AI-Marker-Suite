@@ -261,6 +261,7 @@ const BUILD_CONFIGS = [
                 '*://haofenshuyize.com/*',
                 '*://kaoshi.keewing.com/*',
                 '*://*/OraOnlineCheck/OraCheck/Review*',
+                '*://*.51zhenxue.com/startReviewPaper*',
                 '*://jzjx.jzsmartedu.cn/dnpc/*',
                 '*://z20esu.com/exam/teacher/index.jsp*',
                 '*://*.z20esu.com/exam/teacher/index.jsp*',
