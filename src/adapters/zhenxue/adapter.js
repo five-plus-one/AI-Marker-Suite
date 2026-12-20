@@ -33,13 +33,17 @@ const ZhenxueCampusAdapter = {
         return label?.textContent?.replace(/\s+/g, ' ').trim() || '';
     },
     _images() {
-        return [...document.querySelectorAll('.batchImgItem img, img')]
+        const batchMode = this._route() && this._isCheckedSwitch(this._batchSwitch()) && this._batchCards().length > 0;
+        const selector = batchMode
+            ? '.batchImgItem img'
+            : '#singleReviewDom img, #singleImgDom img, .singleImgBox img';
+        return [...document.querySelectorAll(selector)]
             .filter(image => this._visible(image) && image.complete && image.naturalWidth > 0
                 && /^https?:/i.test(image.currentSrc || image.src)
                 && !String(image.className || '').includes('collectImg')
                 && !String(image.className || '').includes('exceptionImg')
                 && !String(image.className || '').includes('temporaryImg'))
-            .filter(image => image.closest('.batchImgItem'));
+            .filter(image => batchMode ? image.closest('.batchImgItem') : true);
     },
     _batchSwitch() {
         return [...document.querySelectorAll('input[type="checkbox"], .el-switch, [role="switch"]')]

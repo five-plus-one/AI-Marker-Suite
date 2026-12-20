@@ -98,6 +98,53 @@ function makeBatchFixture() {
     return { adapter, cards, input };
 }
 
+function makeSingleFixture() {
+    const page = makeStub({
+        host: 'lhtest.51zhenxue.com',
+        path: '/startReviewPaper',
+        search: '?questionGroupId=92001&markType=1&classId=-1',
+    });
+    const visible = { getClientRects: () => [{}] };
+    const input = {
+        __proto__: page.HTMLInputElement.prototype,
+        ...visible,
+        _v: '', step: '1', disabled: false, readOnly: false,
+        dispatchEvent() {},
+    };
+    const formItem = {
+        ...visible,
+        textContent: '11(1): 1分',
+        querySelector: selector => selector === '.el-form-item__label' ? { textContent: '11(1)' } : null,
+    };
+    input.closest = selector => selector === '.el-form-item' ? formItem : null;
+    const image = {
+        ...visible,
+        complete: true,
+        naturalWidth: 300,
+        src: 'https://img.example.test/single.png?t=123',
+        currentSrc: 'https://img.example.test/single.png?t=123',
+    };
+    const batchSwitch = { ...visible, checked: false, textContent: '批量阅卷' };
+    const submit = { ...visible, disabled: false, click() {} };
+    page.document.querySelector = selector => {
+        if (selector === '.submitBtn') return submit;
+        if (selector === 'form.questionScrollBox input.el-input__inner') return input;
+        if (selector === '.el-form-item') return formItem;
+        if (selector === '.el-form-item__label') return { textContent: '11(1)' };
+        return null;
+    };
+    page.document.querySelectorAll = selector => {
+        if (/input\[type="checkbox"\]|\.el-switch|\[role="switch"\]/.test(selector)) return [batchSwitch];
+        if (/form\.questionScrollBox input|input\[id\^="input_"\]/.test(selector)) return [input];
+        if (selector === '#singleReviewDom img, #singleImgDom img, .singleImgBox img') return [image];
+        if (/button\.submitBtn|\.submitBtn/.test(selector)) return [submit];
+        return [];
+    };
+    const { winner: adapter, errors } = loadOne(page, 'zhenxue');
+    assert.deepEqual(errors, []);
+    return { adapter };
+}
+
 test('诊学网批量阅卷按答题卡逐张识别并提交', async () => {
     const fixture = makeBatchFixture();
     assert.ok(fixture.adapter.isMultiPaperMode());
@@ -118,4 +165,11 @@ test('诊学网批量阅卷按答题卡逐张识别并提交', async () => {
     assert.equal(result, 'saved');
     assert.equal(dispatched, true);
     assert.equal(fixture.adapter.readMultiPaperSnapshot().papers.length, 1);
+});
+
+test('诊学网单阅模式读取主答题卡图片', async () => {
+    const fixture = makeSingleFixture();
+    assert.ok(!fixture.adapter.isMultiPaperMode());
+    assert.ok(fixture.adapter.getPaperIdentity());
+    assert.equal((await fixture.adapter.gatherAnswerImages()).length, 1);
 });
