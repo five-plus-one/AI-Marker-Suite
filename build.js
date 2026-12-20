@@ -154,6 +154,7 @@ const BUILD_CONFIGS = [
             'adapters/keewing/selectors.js',
             'adapters/keewing/adapter.js',
             'adapters/qiguang/adapter.js',
+            'adapters/zhenxue/adapter.js',
             'adapters/jzsmartedu/adapter.js',
             'adapters/z20esu/adapter.js',
             'adapters/wentongyun/adapter.js',
