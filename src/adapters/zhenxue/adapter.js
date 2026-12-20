@@ -64,6 +64,17 @@ const ZhenxueCampusAdapter = {
     _normalizedImageUrl(url) {
         return String(url || '').replace(/[?&]t=[^&]*/g, '');
     },
+    _batchCardKey(card) {
+        if (!card) return '';
+        return [...card.querySelectorAll('img')]
+            .filter(image => this._visible(image) && image.complete && image.naturalWidth > 0
+                && /^https?:/i.test(image.currentSrc || image.src))
+            .map(image => this._normalizedImageUrl(image.currentSrc || image.src))
+            .join('|');
+    },
+    _findBatchCard(key) {
+        return this._batchCards().find(card => this._batchCardKey(card) === key) || null;
+    },
     _batch() {
         if (!this._route() || !this._isCheckedSwitch(this._batchSwitch())) return null;
         const cards = this._batchCards();
@@ -79,7 +90,7 @@ const ZhenxueCampusAdapter = {
                     && /^https?:/i.test(image.currentSrc || image.src));
             if (!images.length) return null;
             const imageUrls = images.map(image => image.currentSrc || image.src);
-            const imageKey = imageUrls.map(url => this._normalizedImageUrl(url)).join('|');
+            const imageKey = this._batchCardKey(card) || imageUrls.map(url => this._normalizedImageUrl(url)).join('|');
             papers.push({
                 key: imageKey || `card-${index}`,
                 revision: JSON.stringify([this.getTaskIdentifier(), imageKey || `card-${index}`]),
@@ -130,10 +141,15 @@ const ZhenxueCampusAdapter = {
         input.dispatchEvent(new Event('change', { bubbles: true }));
         input.dispatchEvent(new Event('blur', { bubbles: true }));
     },
-    _cancelBatchSelection() {
+    async _cancelBatchSelection() {
         const button = [...document.querySelectorAll('button')]
             .find(element => this._visible(element) && (element.textContent || '').replace(/\s+/g, '') === '全部取消');
         button?.click();
+        for (let i = 0; i < 10; i++) {
+            if (!this._batchCards().some(card => card.classList.contains('is-active'))) return true;
+            await new Promise(resolve => setTimeout(resolve, 30));
+        }
+        return !this._batchCards().some(card => card.classList.contains('is-active'));
     },
     async submitMultiPaperGroup(group) {
         const batch = this._batch();
@@ -145,17 +161,30 @@ const ZhenxueCampusAdapter = {
         if (!paper || paper.revision !== target.revision || !Number.isFinite(score)
             || score < 0 || score > batch.maxScore) return 'blocked';
 
-        this._cancelBatchSelection();
-        paper.element.click();
-        await new Promise(resolve => setTimeout(resolve, 60));
-        if (group.signal?.aborted || !group.isCurrent() || !paper.element.classList.contains('is-active')) return 'blocked';
-        this._setBatchScore(batch.input, score);
-        if (batch.input.value.trim() !== String(score) || batch.submit.disabled) return 'blocked';
-        batch.submit.click();
+        if (!await this._cancelBatchSelection()) return 'blocked';
+        const liveCard = this._findBatchCard(target.key);
+        if (!liveCard) return 'blocked';
+        liveCard.click();
+        for (let i = 0; i < 20; i++) {
+            if (group.signal?.aborted || !group.isCurrent()) return 'blocked';
+            const selectedCard = this._findBatchCard(target.key);
+            if (selectedCard?.classList.contains('is-active')) break;
+            await new Promise(resolve => setTimeout(resolve, 30));
+        }
+        const selectedCard = this._findBatchCard(target.key);
+        if (!selectedCard?.classList.contains('is-active')) return 'blocked';
+
+        const currentBatch = this._batch();
+        if (!currentBatch || currentBatch.papers.find(item => item.key === target.key)?.revision !== target.revision)
+            return 'blocked';
+        this._setBatchScore(currentBatch.input, score);
+        if (currentBatch.input.value.trim() !== String(score) || currentBatch.submit.disabled) return 'blocked';
+        group.onDispatch?.();
+        currentBatch.submit.click();
 
         for (let i = 0; i < 150; i++) {
             if (group.signal?.aborted) return 'unknown';
-            if (!paper.element.isConnected || !this._batchCards().some(card => card === paper.element)) return 'saved';
+            if (!this._findBatchCard(target.key)) return 'saved';
             await new Promise(resolve => setTimeout(resolve, 100));
         }
         return 'unknown';

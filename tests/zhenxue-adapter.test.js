@@ -31,7 +31,7 @@ function makeBatchFixture() {
         querySelector: selector => selector === '.el-form-item__label' ? { textContent: '11(1)' } : null,
     };
     input.closest = selector => selector === '.el-form-item' ? formItem : null;
-    const cards = [0, 1].map(index => {
+    const makeCard = index => {
         const image = {
             ...visible,
             complete: true,
@@ -47,7 +47,8 @@ function makeBatchFixture() {
             click() { card.classList.add('is-active'); },
         };
         return card;
-    });
+    };
+    const cards = [0, 1].map(makeCard);
     const batchSwitch = { ...visible, checked: true, textContent: '批量阅卷' };
     const submit = {
         ...visible,
@@ -61,7 +62,18 @@ function makeBatchFixture() {
             }
         },
     };
-    const cancelSelection = { ...visible, textContent: '全部取消', click() { cards.forEach(card => card.classList.remove('is-active')); } };
+    const cancelSelection = {
+        ...visible,
+        textContent: '全部取消',
+        click() {
+            for (let index = 0; index < cards.length; index++) {
+                const oldCard = cards[index];
+                oldCard.classList.remove('is-active');
+                oldCard.isConnected = false;
+                cards[index] = makeCard(index);
+            }
+        },
+    };
     page.document.querySelector = selector => {
         if (selector === '.submitBtn') return submit;
         if (selector === 'form.questionScrollBox input.el-input__inner') return input;
@@ -95,12 +107,15 @@ test('诊学网批量阅卷按答题卡逐张识别并提交', async () => {
     assert.equal(fixture.adapter.submitMultiPapersIndividually, true);
 
     const first = initial.papers[0];
+    let dispatched = false;
     const result = await fixture.adapter.submitMultiPaperGroup({
         taskKey: initial.taskKey,
         papers: [{ key: first.key, revision: first.revision, scores: [1] }],
         signal: new AbortController().signal,
         isCurrent: () => true,
+        onDispatch: () => { dispatched = true; },
     });
     assert.equal(result, 'saved');
+    assert.equal(dispatched, true);
     assert.equal(fixture.adapter.readMultiPaperSnapshot().papers.length, 1);
 });

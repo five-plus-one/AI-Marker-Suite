@@ -3,7 +3,7 @@
 
 const SCRIPT_CONFIG = {
     /** 当前脚本版本号，修改此处即可同步更新所有引用 */
-    VERSION: '1.21.76.5',
+    VERSION: '1.21.76.6',
 
     /** 轻量级更新检查 UL（优先使用，~1KB）—— stable 渠道默认值 */
     MANIFEST_URL: 'https://auto-update.aimarking.five-plus-one.com/ota/manifest.json',
@@ -47,6 +47,9 @@ const SCRIPT_CONFIG = {
      * 运行时从远端 manifest.json 加载，此处作为构建时的数据源
      */
     CHANGELOG: {
+          '1.21.76.6': [
+              '【修复】诊学网批量阅卷提交时重新定位答题卡，确保逐张选择、回填和提交连续完成。'
+          ],
         '1.21.76.5': [
             '【修复】诊学网校内阅卷批量模式按答题卡逐张识别、选卡、回填分数并提交，支持多答题卡连续批改。'
         ],
