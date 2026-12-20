@@ -102,3 +102,56 @@ test('多个括号子题不冒充父题，已配置子题不被父题重复计�
         { subQuestions: [{ label: '25', maxScore: 5 }, { label: '25(1)', maxScore: 5 }] });
     assert.deepEqual(values(overlap), [null, 2]);
 });
+
+test('重复大题标签按评分单元顺序解析，不把同名小题合并', () => {
+    const duplicateConfig = {
+        subQuestions: [
+            { id: 'a', label: '13-1', maxScore: 1 },
+            { id: 'b', label: '13-1', maxScore: 1 },
+            { id: 'c', label: '13-2', maxScore: 2 },
+            { id: 'd', label: '13-2', maxScore: 1 },
+            { id: 'e', label: '13-3', maxScore: 2 },
+            { id: 'f', label: '13-3', maxScore: 1 },
+        ]
+    };
+    const text = [
+        '【作答状态】可辨认',
+        '【答案复述】示例',
+        '【评分依据】按评分单元逐项核对。',
+        '【评分依据】按评分单元逐项核对。',
+        'a（13-1）分数：1',
+        'b（13-1）分数：0',
+        'c（13-2）分数：2',
+        'd（13-2）分数：1',
+        'e（13-3）分数：2',
+        'f（13-3）分数：0',
+        '【得分】6'
+    ].join('\n');
+    const result = ctx.parseSubQuestionResponse(text, duplicateConfig);
+    assert.deepEqual(values(result), [1, 0, 2, 1, 2, 0]);
+    assert.equal(result.score, 6);
+});
+
+test('重复大题标签兼容旧模型的顺序式输出', () => {
+    const duplicateConfig = {
+        subQuestions: [
+            { id: 'a', label: '13-1', maxScore: 1 },
+            { id: 'b', label: '13-1', maxScore: 1 },
+            { id: 'c', label: '13-2', maxScore: 2 },
+            { id: 'd', label: '13-2', maxScore: 1 },
+        ]
+    };
+    const text = [
+        '【答案复述】示例',
+        '【评分依据】按评分单元逐项核对。',
+        '【评分依据】按评分单元逐项核对。',
+        '13-1分数：1',
+        '13-1分数：0',
+        '13-2分数：2',
+        '13-2分数：1',
+        '【得分】4'
+    ].join('\n');
+    const result = ctx.parseSubQuestionResponse(text, duplicateConfig);
+    assert.deepEqual(values(result), [1, 0, 2, 1]);
+    assert.equal(result.score, 4);
+});
