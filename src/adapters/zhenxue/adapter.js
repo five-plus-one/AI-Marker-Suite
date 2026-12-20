@@ -87,11 +87,12 @@ const ZhenxueCampusAdapter = {
         return [...document.querySelectorAll('button.submitBtn, .submitBtn')]
             .find(button => this._visible(button) && !button.disabled && !button.classList?.contains('is-loading'));
     },
-    _pressSubmit(button) {
+    _submitEvent() {
         // 诊学网 MarkScoreFloat 在按下鼠标时校验表单并提交。
-        button.dispatchEvent(new MouseEvent('mousedown', {
-            bubbles: true, cancelable: true, button: 0, buttons: 1, view: window
-        }));
+        // 油猴沙箱的 window 是代理对象，使用事件默认的空 view。
+        return new MouseEvent('mousedown', {
+            bubbles: true, cancelable: true, button: 0, buttons: 1
+        });
     },
     _keyboardAutoSubmit() {
         return [...document.querySelectorAll('.markScoreBox label')].some(label =>
@@ -205,8 +206,9 @@ const ZhenxueCampusAdapter = {
             || group.signal?.aborted || !group.isCurrent()) return 'blocked';
         const reviewedCount = this._reviewedCount();
         if (reviewedCount === null) return 'blocked';
+        const event = this._submitEvent();
         group.onDispatch?.();
-        this._pressSubmit(filled.submit);
+        filled.submit.dispatchEvent(event);
 
         for (let i = 0; i < 150; i++) {
             if (group.signal?.aborted || !this._route() || !this._isCheckedSwitch(this._batchSwitch())) return 'unknown';
@@ -316,9 +318,10 @@ const ZhenxueCampusAdapter = {
         if (!button || count === null || guard.signal?.aborted || guard.isCurrent?.() === false
             || !this._sameSingle(snapshot) || snapshot.sent || this._keyboardAutoSubmit()
             || !this._matchesScores(this.getScoreInputs(), snapshot.scores)) return false;
+        const event = this._submitEvent();
         snapshot.sent = true;
         this._submitted = snapshot;
-        this._pressSubmit(button);
+        button.dispatchEvent(event);
         // 发送后只校验任务。平台换卷时原卷校验会按设计返回 false。
         for (let i = 0; i < 150; i++) {
             if (guard.signal?.aborted || guard.isCurrentTask?.() === false || !this._route()

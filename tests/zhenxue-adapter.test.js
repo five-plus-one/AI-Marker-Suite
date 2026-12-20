@@ -9,7 +9,13 @@ const createMultiPaperReview = vm.runInNewContext(
     { AbortController, setTimeout, clearTimeout });
 
 function prepareEvents(page) {
-    page.MouseEvent = class { constructor(type, options) { this.type = type; Object.assign(this, options); } };
+    page.MouseEvent = class {
+        constructor(type, options) {
+            if (options.view != null) throw new TypeError('Failed to convert value to Window');
+            this.type = type;
+            Object.assign(this, options);
+        }
+    };
     page.setTimeout = fn => queueMicrotask(fn);
 }
 
