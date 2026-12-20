@@ -261,12 +261,12 @@ const ZhenxueCampusAdapter = {
         };
         return this._imageSnapshot.urls.slice();
     },
-    async fetchImageAsBase64(url, signal) {
+    async fetchImageAsBase64(url, signal, options) {
         if (this.isMultiPaperMode()) {
             const batch = this._batch();
             if (!batch?.papers.some(paper => paper.imageUrls.includes(url)))
                 throw Error('答卷内容已变化，请重新读取');
-            return fetchImageAsBase64(url, signal);
+            return fetchImageAsBase64(url, signal, options);
         }
         if (!this._imageSnapshot?.urls.includes(url) || this.getPaperIdentity() !== this._imageSnapshot.identity)
             throw Error('答卷内容已变化，请重新读取');

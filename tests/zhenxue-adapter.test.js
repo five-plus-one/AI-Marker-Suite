@@ -29,7 +29,7 @@ function makeClassList(initial = []) {
     };
 }
 
-function makeBatchFixture() {
+function makeBatchFixture(download, size = 2) {
     const page = makeStub({
         host: 'lhtest.51zhenxue.com',
         path: '/startReviewPaper',
@@ -65,7 +65,7 @@ function makeBatchFixture() {
         };
         return card;
     };
-    const cards = [0, 1].map(makeCard);
+    const cards = Array.from({ length: size }, (_, i) => makeCard(i));
     const events = [];
     let count = 0;
     prepareEvents(page);
@@ -115,7 +115,7 @@ function makeBatchFixture() {
     };
     page.Event = class { constructor(type) { this.type = type; } };
     page.document.body.textContent = '我的已阅量： 0';
-    page.fetchImageAsBase64 = async url => `base64:${url}`;
+    page.fetchImageAsBase64 = download;
     const { winner: adapter, errors } = loadOne(page, 'zhenxue');
     assert.deepEqual(errors, []);
     return { adapter, cards, input, events, submit, page };
@@ -271,4 +271,49 @@ test('多小题分数逐项校验，换卷后禁止提交旧分数', async () =>
     image.currentSrc = 'https://img.example.test/other.png';
     assert.equal(await adapter.submitGrade(), false);
     assert.deepEqual(events, []);
+});
+
+test('诊学网单阅暂停后切到批量，十卡独立下载双评并逐卡提交', async () => {
+    const state = { isPaused: true, autoRefreshOn403: true };
+    const downloads = [], calls = [];
+    const read = name => fs.readFileSync(require.resolve('../src/core/' + name + '.js'), 'utf8');
+    const { fetchImageAsBase64, createMultiPaperGrader } = vm.runInNewContext(
+        [read('image'), read('runtime'), read('multi-paper-review'), '({ fetchImageAsBase64, createMultiPaperGrader })'].join('\n'), {
+            window: { aiGradingState: state, btoa },
+            GM_xmlhttpRequest(options) {
+                downloads.push(options.url);
+                const id = Number(options.url.match(/card-(\d+)/)[1]);
+                queueMicrotask(() => options.onload({ status: 200, response: Uint8Array.of(id).buffer }));
+            },
+            filterUsableImagesForAI: kept => ({ kept, removed: [] }),
+            callDualEvaluation: async ([image]) => {
+                const id = atob(image).charCodeAt(0);
+                calls.push(id);
+                return { score: id % 2 };
+            },
+            calculateGradingResult: result => ({ finalScore: result.score }),
+            isExplicitlyBlankGradingResult: () => false
+        });
+    const { adapter, cards, events } = makeBatchFixture(fetchImageAsBase64, 10);
+    const first = adapter.readMultiPaperSnapshot().papers[0];
+    await assert.rejects(fetchImageAsBase64(first.imageUrls[0]), { code: 'IMAGE_ABORTED' });
+    const grade = createMultiPaperGrader(adapter, {
+        workflowSnapshot: { dualEval: { enabled: true } }, scoring: { maxScore: 1, units: [] }
+    });
+    const controller = new AbortController();
+    controller.abort();
+    await grade(first, controller.signal);
+    assert.equal(downloads.length, 0);
+    const review = createMultiPaperReview({
+        readSnapshot: () => adapter.readMultiPaperSnapshot(), grade,
+        submitIndividually: true, submitGroup: group => adapter.submitMultiPaperGroup(group)
+    });
+    const keys = adapter.readMultiPaperSnapshot().papers.map(p => p.key);
+    assert.equal(review.addVisiblePapers(), 10);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(downloads.length, 10);
+    assert.equal(new Set(calls).size, 10);
+    assert.equal(await review.submit(review.prepareConfirmation(keys)), 'saved');
+    assert.deepEqual(events.sort((a,b) => a[0] - b[0]), cards.map((_, i) => [i, String(i % 2)]));
+    assert.equal(state.isPaused, true);
 });
