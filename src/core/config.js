@@ -3,7 +3,7 @@
 
 const SCRIPT_CONFIG = {
     /** 当前脚本版本号，修改此处即可同步更新所有引用 */
-    VERSION: '1.21.76.2',
+    VERSION: '1.21.76.3',
 
     /** 轻量级更新检查 UL（优先使用，~1KB）—— stable 渠道默认值 */
     MANIFEST_URL: 'https://auto-update.aimarking.five-plus-one.com/ota/manifest.json',
@@ -47,6 +47,9 @@ const SCRIPT_CONFIG = {
      * 运行时从远端 manifest.json 加载，此处作为构建时的数据源
      */
     CHANGELOG: {
+        '1.21.76.3': [
+            '【新平台】诊学网校内阅卷支持单份与批量阅卷，读取答卷图片、核对满分并回填评分。'
+        ],
         '1.21.76': [
             '【优化】知心慧学首次确认重评后自动继续下一份答卷。',
             '【优化】知心慧学进入班级阅卷后自动显示助手，支持逐份确认重评，可在数据设置中保存学生姓名和班级。',
