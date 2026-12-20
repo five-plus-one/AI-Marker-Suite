@@ -127,7 +127,15 @@ function makeSingleFixture() {
         currentSrc: 'https://img.example.test/single.png?t=123',
     };
     const batchSwitch = { ...visible, checked: false, textContent: '批量阅卷' };
-    const submit = { ...visible, disabled: false, click() {} };
+    const submit = {
+        ...visible,
+        disabled: false,
+        click() {
+            image.src = 'https://img.example.test/single-next.png?t=456';
+            image.currentSrc = image.src;
+            page.document.body.textContent = '我的已阅量： 1';
+        },
+    };
     page.document.querySelector = selector => {
         if (selector === '.submitBtn') return submit;
         if (selector === 'form.questionScrollBox input.el-input__inner') return input;
@@ -144,7 +152,8 @@ function makeSingleFixture() {
     };
     const { winner: adapter, errors } = loadOne(page, 'zhenxue');
     assert.deepEqual(errors, []);
-    return { adapter };
+    page.document.body.textContent = '我的已阅量： 0';
+    return { adapter, image };
 }
 
 test('诊学网批量阅卷按答题卡逐张识别并提交', async () => {
@@ -174,4 +183,16 @@ test('诊学网单阅模式读取主答题卡图片', async () => {
     assert.ok(!fixture.adapter.isMultiPaperMode());
     assert.ok(fixture.adapter.getPaperIdentity());
     assert.equal((await fixture.adapter.gatherAnswerImages()).length, 1);
+});
+
+test('诊学网单阅提交等待平台切换到下一份答卷', async () => {
+    const fixture = makeSingleFixture();
+    await fixture.adapter.gatherAnswerImages();
+    assert.ok(fixture.adapter.fillScores([1]));
+    const submitted = await fixture.adapter.submitGrade({
+        signal: new AbortController().signal,
+        isCurrent: () => true,
+    });
+    assert.equal(submitted, true);
+    assert.match(fixture.image.currentSrc, /single-next\.png/);
 });

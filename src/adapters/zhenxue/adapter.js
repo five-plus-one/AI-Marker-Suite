@@ -274,9 +274,20 @@ const ZhenxueCampusAdapter = {
         if (guard.signal?.aborted || guard.isCurrent?.() === false) return false;
         const button = document.querySelector('.submitBtn');
         if (!button || button.disabled || !this.getScoreInputs()[0]?.element?.value) return false;
+        const beforeIdentity = this.getPaperIdentity();
+        const beforeReviewedCount = this._reviewedCount();
         button.click();
-        await new Promise(resolve => setTimeout(resolve, 500));
-        return !guard.signal?.aborted && this.isMarkingPage();
+        for (let i = 0; i < 100; i++) {
+            if (guard.signal?.aborted || guard.isCurrent?.() === false) return false;
+            const nextIdentity = this.getPaperIdentity();
+            const nextReviewedCount = this._reviewedCount();
+            const identityChanged = beforeIdentity && nextIdentity && nextIdentity !== beforeIdentity;
+            const countChanged = beforeReviewedCount === null || nextReviewedCount === null
+                || nextReviewedCount > beforeReviewedCount;
+            if (identityChanged && countChanged) return this.isMarkingPage();
+            await new Promise(resolve => setTimeout(resolve, 100));
+        }
+        return false;
     },
     isRegradeMode() { return /回评|复评|重评/.test(document.body.textContent || ''); }
 };
