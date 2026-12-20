@@ -1,0 +1,106 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { makeStub, loadOne } = require('./_adapter-matrix');
+
+function makeClassList(initial = []) {
+    const set = new Set(initial);
+    return {
+        contains: value => set.has(value),
+        add: value => set.add(value),
+        remove: value => set.delete(value),
+        toggle: (value, force) => force === undefined ? (set.has(value) ? set.delete(value) : set.add(value)) : (force ? set.add(value) : set.delete(value)),
+    };
+}
+
+function makeBatchFixture() {
+    const page = makeStub({
+        host: 'lhtest.51zhenxue.com',
+        path: '/startReviewPaper',
+        search: '?questionGroupId=92001&markType=1&classId=-1',
+    });
+    const visible = { getClientRects: () => [{}] };
+    const input = {
+        __proto__: page.HTMLInputElement.prototype,
+        ...visible,
+        _v: '', step: '1', disabled: false, readOnly: false,
+        dispatchEvent() {},
+    };
+    const formItem = {
+        ...visible,
+        textContent: '11(1): 1分',
+        querySelector: selector => selector === '.el-form-item__label' ? { textContent: '11(1)' } : null,
+    };
+    input.closest = selector => selector === '.el-form-item' ? formItem : null;
+    const cards = [0, 1].map(index => {
+        const image = {
+            ...visible,
+            complete: true,
+            naturalWidth: 300,
+            src: `https://img.example.test/card-${index}.png?t=123`,
+            currentSrc: `https://img.example.test/card-${index}.png?t=123`,
+        };
+        const card = {
+            ...visible,
+            classList: makeClassList(),
+            isConnected: true,
+            querySelectorAll: selector => selector === 'img' ? [image] : [],
+            click() { card.classList.add('is-active'); },
+        };
+        return card;
+    });
+    const batchSwitch = { ...visible, checked: true, textContent: '批量阅卷' };
+    const submit = {
+        ...visible,
+        disabled: false,
+        click() {
+            const active = cards.find(card => card.classList.contains('is-active'));
+            if (active) {
+                active.isConnected = false;
+                cards.splice(cards.indexOf(active), 1);
+                input.value = '';
+            }
+        },
+    };
+    const cancelSelection = { ...visible, textContent: '全部取消', click() { cards.forEach(card => card.classList.remove('is-active')); } };
+    page.document.querySelector = selector => {
+        if (selector === '.submitBtn') return submit;
+        if (selector === 'form.questionScrollBox input.el-input__inner') return input;
+        if (selector === '.el-form-item') return formItem;
+        if (selector === '.el-form-item__label') return { textContent: '11(1)' };
+        return null;
+    };
+    page.document.querySelectorAll = selector => {
+        if (/input\[type="checkbox"\]|\.el-switch|\[role="switch"\]/.test(selector)) return [batchSwitch];
+        if (selector === '.batchImgItem') return cards;
+        if (/button\.submitBtn|\.submitBtn/.test(selector)) return [submit];
+        if (selector === 'button') return [cancelSelection, submit];
+        if (/form\.questionScrollBox input|input\[id\^="input_"\]/.test(selector)) return [input];
+        if (selector === '.batchImgItem img, img') return cards.map(card => card.querySelectorAll('img')[0]);
+        return [];
+    };
+    page.Event = class { constructor(type) { this.type = type; } };
+    page.fetchImageAsBase64 = async url => `base64:${url}`;
+    page.setTimeout = (fn, delay) => { setTimeout(fn, delay || 0); return 0; };
+    const { winner: adapter, errors } = loadOne(page, 'zhenxue');
+    assert.deepEqual(errors, []);
+    return { adapter, cards, input };
+}
+
+test('诊学网批量阅卷按答题卡逐张识别并提交', async () => {
+    const fixture = makeBatchFixture();
+    assert.ok(fixture.adapter.isMultiPaperMode());
+    const initial = fixture.adapter.readMultiPaperSnapshot();
+    assert.equal(initial.papers.length, 2);
+    assert.equal(initial.submitTogether, false);
+    assert.equal(fixture.adapter.submitMultiPapersIndividually, true);
+
+    const first = initial.papers[0];
+    const result = await fixture.adapter.submitMultiPaperGroup({
+        taskKey: initial.taskKey,
+        papers: [{ key: first.key, revision: first.revision, scores: [1] }],
+        signal: new AbortController().signal,
+        isCurrent: () => true,
+    });
+    assert.equal(result, 'saved');
+    assert.equal(fixture.adapter.readMultiPaperSnapshot().papers.length, 1);
+});

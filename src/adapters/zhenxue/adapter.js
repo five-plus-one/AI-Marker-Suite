@@ -41,6 +41,126 @@ const ZhenxueCampusAdapter = {
                 && !String(image.className || '').includes('temporaryImg'))
             .filter(image => image.closest('.batchImgItem'));
     },
+    _batchSwitch() {
+        return [...document.querySelectorAll('input[type="checkbox"], .el-switch, [role="switch"]')]
+            .find(element => {
+                let current = element;
+                for (let i = 0; i < 4 && current; i++, current = current.parentElement) {
+                    if (/批量阅卷/.test(current.textContent || '')) return true;
+                }
+                return false;
+            }) || null;
+    },
+    _isCheckedSwitch(element) {
+        return element?.checked === true
+            || element?.getAttribute?.('aria-checked') === 'true'
+            || element?.classList?.contains('is-checked')
+            || element?.closest?.('.el-switch')?.classList?.contains('is-checked');
+    },
+    _batchCards() {
+        return [...document.querySelectorAll('.batchImgItem')]
+            .filter(card => this._visible(card));
+    },
+    _normalizedImageUrl(url) {
+        return String(url || '').replace(/[?&]t=[^&]*/g, '');
+    },
+    _batch() {
+        if (!this._route() || !this._isCheckedSwitch(this._batchSwitch())) return null;
+        const cards = this._batchCards();
+        const input = this._scoreInput();
+        const submit = [...document.querySelectorAll('button.submitBtn, .submitBtn')]
+            .find(button => this._visible(button) && !button.disabled) || null;
+        if (!cards.length || !input || !submit) return null;
+
+        const papers = [];
+        for (const [index, card] of cards.entries()) {
+            const images = [...card.querySelectorAll('img')]
+                .filter(image => this._visible(image) && image.complete && image.naturalWidth > 0
+                    && /^https?:/i.test(image.currentSrc || image.src));
+            if (!images.length) return null;
+            const imageUrls = images.map(image => image.currentSrc || image.src);
+            const imageKey = imageUrls.map(url => this._normalizedImageUrl(url)).join('|');
+            papers.push({
+                key: imageKey || `card-${index}`,
+                revision: JSON.stringify([this.getTaskIdentifier(), imageKey || `card-${index}`]),
+                imageUrls,
+                element: card,
+            });
+        }
+
+        const maxScore = this._maxScore();
+        const rawStep = Number(input.step);
+        const step = Number.isFinite(rawStep) && rawStep > 0 ? rawStep : 0.01;
+        if (!(maxScore > 0)) return null;
+        return {
+            papers,
+            input,
+            submit,
+            maxScore,
+            step,
+            ready: !input.value.trim() && !submit.disabled,
+        };
+    },
+    isMultiPaperMode() {
+        return this._route() && this._isCheckedSwitch(this._batchSwitch()) && this._batchCards().length > 0;
+    },
+    readMultiPaperSnapshot() {
+        const batch = this._batch();
+        if (!batch) return null;
+        return {
+            taskKey: this.getTaskIdentifier(),
+            question: this._question(),
+            maxScore: batch.maxScore,
+            step: batch.step,
+            papers: batch.papers.map(({ key, revision, imageUrls, element }) => ({ key, revision, imageUrls, element })),
+            submissionReady: batch.ready,
+            submitTogether: false,
+        };
+    },
+    prepareMultiPaper() {
+        const batch = this._batch();
+        if (!batch) return '请等待批量答题卡图片加载完成。';
+        if (batch.input.value.trim()) return '请先清空评分框中的分数，再开始批量批改。';
+        return batch.ready ? '' : '请等待评分面板就绪。';
+    },
+    _setBatchScore(input, score) {
+        const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
+        if (setter) setter.call(input, String(score)); else input.value = String(score);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+        input.dispatchEvent(new Event('blur', { bubbles: true }));
+    },
+    _cancelBatchSelection() {
+        const button = [...document.querySelectorAll('button')]
+            .find(element => this._visible(element) && (element.textContent || '').replace(/\s+/g, '') === '全部取消');
+        button?.click();
+    },
+    async submitMultiPaperGroup(group) {
+        const batch = this._batch();
+        if (!batch || !group?.isCurrent?.() || group.signal?.aborted || group.taskKey !== this.getTaskIdentifier()
+            || !Array.isArray(group.papers) || group.papers.length !== 1) return 'blocked';
+        const target = group.papers[0];
+        const paper = batch.papers.find(item => item.key === target.key);
+        const score = target.scores?.[0] ?? target.score;
+        if (!paper || paper.revision !== target.revision || !Number.isFinite(score)
+            || score < 0 || score > batch.maxScore) return 'blocked';
+
+        this._cancelBatchSelection();
+        paper.element.click();
+        await new Promise(resolve => setTimeout(resolve, 60));
+        if (group.signal?.aborted || !group.isCurrent() || !paper.element.classList.contains('is-active')) return 'blocked';
+        this._setBatchScore(batch.input, score);
+        if (batch.input.value.trim() !== String(score) || batch.submit.disabled) return 'blocked';
+        batch.submit.click();
+
+        for (let i = 0; i < 150; i++) {
+            if (group.signal?.aborted) return 'unknown';
+            if (!paper.element.isConnected || !this._batchCards().some(card => card === paper.element)) return 'saved';
+            await new Promise(resolve => setTimeout(resolve, 100));
+        }
+        return 'unknown';
+    },
+    submitMultiPapersIndividually: true,
     shouldInitialize() { return this._route(); },
     isMarkingPage() {
         return this._route() && !!this._scoreInput() && !!document.querySelector('.submitBtn');
@@ -75,6 +195,12 @@ const ZhenxueCampusAdapter = {
         return this._imageSnapshot.urls.slice();
     },
     async fetchImageAsBase64(url, signal) {
+        if (this.isMultiPaperMode()) {
+            const batch = this._batch();
+            if (!batch?.papers.some(paper => paper.imageUrls.includes(url)))
+                throw Error('答卷内容已变化，请重新读取');
+            return fetchImageAsBase64(url, signal);
+        }
         if (!this._imageSnapshot?.urls.includes(url) || this.getPaperIdentity() !== this._imageSnapshot.identity)
             throw Error('答卷内容已变化，请重新读取');
         return fetchImageAsBase64(url, signal);
