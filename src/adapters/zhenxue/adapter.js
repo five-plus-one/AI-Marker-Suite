@@ -14,22 +14,25 @@ const ZhenxueCampusAdapter = {
         const style = getComputedStyle(element);
         return style.display !== 'none' && style.visibility !== 'hidden';
     },
-    _scoreInput() {
+    _scoreInputs() {
         return [...document.querySelectorAll('form.questionScrollBox input.el-input__inner, input[id^="input_"]')]
-            .find(element => this._visible(element) && !element.disabled && !element.readOnly) || null;
+            .filter(element => this._visible(element) && !element.disabled && !element.readOnly);
+    },
+    _scoreInput() {
+        return this._scoreInputs()[0];
     },
     _formItem(input = this._scoreInput()) {
         if (!input) return null;
         return typeof input.closest === 'function' ? input.closest('.el-form-item') : input.parentElement || null;
     },
-    _maxScore() {
-        const box = this._formItem();
+    _maxScore(input) {
+        const box = this._formItem(input);
         const text = box?.textContent || '';
         const match = text.match(/(\d+(?:\.\d+)?)\s*分/);
         return match ? Number(match[1]) : 0;
     },
-    _question() {
-        const label = this._formItem()?.querySelector?.('.el-form-item__label');
+    _question(input) {
+        const label = this._formItem(input)?.querySelector?.('.el-form-item__label');
         return label?.textContent?.replace(/\s+/g, ' ').trim() || '';
     },
     _images() {
@@ -37,13 +40,17 @@ const ZhenxueCampusAdapter = {
         const selector = batchMode
             ? '.batchImgItem img'
             : '#singleReviewDom img, #singleImgDom img, .singleImgBox img';
-        return [...document.querySelectorAll(selector)]
+        const images = [...document.querySelectorAll(selector)]
             .filter(image => this._visible(image) && image.complete && image.naturalWidth > 0
                 && /^https?:/i.test(image.currentSrc || image.src)
                 && !String(image.className || '').includes('collectImg')
                 && !String(image.className || '').includes('exceptionImg')
                 && !String(image.className || '').includes('temporaryImg'))
             .filter(image => batchMode ? image.closest('.batchImgItem') : true);
+        if (batchMode) return images;
+        // 单阅主图有时会同时渲染两次。不同图片并存时等待换卷完成。
+        const unique = new Map(images.map(img => [this._normalizedImageUrl(img.currentSrc || img.src), img]));
+        return unique.size === 1 ? [...unique.values()] : [];
     },
     _batchSwitch() {
         return [...document.querySelectorAll('input[type="checkbox"], .el-switch, [role="switch"]')]
@@ -68,57 +75,61 @@ const ZhenxueCampusAdapter = {
     _normalizedImageUrl(url) {
         return String(url || '').replace(/[?&]t=[^&]*/g, '');
     },
-    _batchCardKey(card) {
-        if (!card) return '';
-        return [...card.querySelectorAll('img')]
-            .filter(image => this._visible(image) && image.complete && image.naturalWidth > 0
-                && /^https?:/i.test(image.currentSrc || image.src))
-            .map(image => this._normalizedImageUrl(image.currentSrc || image.src))
-            .join('|');
-    },
-    _findBatchCard(key) {
-        return this._batchCards().find(card => this._batchCardKey(card) === key) || null;
-    },
     _reviewedCount() {
-        const text = document.body?.textContent || '';
+        const text = document.querySelector('.reviewed')?.textContent || document.body?.textContent || '';
         const match = text.match(/我的已阅量\s*[：:]\s*(\d+)/);
         return match ? Number(match[1]) : null;
+    },
+    _paperNumber() {
+        return document.body?.textContent?.match(/试卷ID\s*[：:]\s*(\d+)/i)?.[1] || '';
+    },
+    _submitButton() {
+        return [...document.querySelectorAll('button.submitBtn, .submitBtn')]
+            .find(button => this._visible(button) && !button.disabled && !button.classList?.contains('is-loading'));
+    },
+    _pressSubmit(button) {
+        // 诊学网 MarkScoreFloat 在按下鼠标时校验表单并提交。
+        button.dispatchEvent(new MouseEvent('mousedown', {
+            bubbles: true, cancelable: true, button: 0, buttons: 1, view: window
+        }));
+    },
+    _keyboardAutoSubmit() {
+        return [...document.querySelectorAll('.markScoreBox label')].some(label =>
+            label.textContent.includes('键盘自动提交') && label.querySelector('input')?.checked);
     },
     _batch() {
         if (!this._route() || !this._isCheckedSwitch(this._batchSwitch())) return null;
         const cards = this._batchCards();
-        const input = this._scoreInput();
-        const submit = [...document.querySelectorAll('button.submitBtn, .submitBtn')]
-            .find(button => this._visible(button) && !button.disabled) || null;
-        if (!cards.length || !input || !submit) return null;
+        const inputs = this.getScoreInputs();
+        const submit = this._submitButton();
+        if (!cards.length || !inputs.length || !submit) return null;
 
         const papers = [];
-        for (const [index, card] of cards.entries()) {
+        const taskKey = this.getTaskIdentifier();
+        for (const card of cards) {
             const images = [...card.querySelectorAll('img')]
                 .filter(image => this._visible(image) && image.complete && image.naturalWidth > 0
                     && /^https?:/i.test(image.currentSrc || image.src));
             if (!images.length) return null;
             const imageUrls = images.map(image => image.currentSrc || image.src);
-            const imageKey = this._batchCardKey(card) || imageUrls.map(url => this._normalizedImageUrl(url)).join('|');
+            const imageKey = imageUrls.map(url => this._normalizedImageUrl(url)).join('|');
             papers.push({
-                key: imageKey || `card-${index}`,
-                revision: JSON.stringify([this.getTaskIdentifier(), imageKey || `card-${index}`]),
+                key: imageKey,
+                revision: JSON.stringify([taskKey, imageKey]),
                 imageUrls,
                 element: card,
             });
         }
 
-        const maxScore = this._maxScore();
-        const rawStep = Number(input.step);
-        const step = Number.isFinite(rawStep) && rawStep > 0 ? rawStep : 0.01;
-        if (!(maxScore > 0)) return null;
+        if (new Set(papers.map(paper => paper.key)).size !== papers.length) return null;
+        const units = inputs.map(({ label, maxScore, element }) => ({
+            label, maxScore, step: Number(element.step) > 0 ? Number(element.step) : 0.01
+        }));
         return {
-            papers,
-            input,
-            submit,
-            maxScore,
-            step,
-            ready: !input.value.trim() && !submit.disabled,
+            papers, inputs, submit, units,
+            maxScore: units.reduce((total, unit) => total + unit.maxScore, 0),
+            step: units[0].step,
+            ready: inputs.every(input => !input.element.value.trim()),
         };
     },
     isMultiPaperMode() {
@@ -132,6 +143,7 @@ const ZhenxueCampusAdapter = {
             question: this._question(),
             maxScore: batch.maxScore,
             step: batch.step,
+            units: batch.units,
             papers: batch.papers.map(({ key, revision, imageUrls, element }) => ({ key, revision, imageUrls, element })),
             submissionReady: batch.ready,
             submitTogether: false,
@@ -140,25 +152,30 @@ const ZhenxueCampusAdapter = {
     prepareMultiPaper() {
         const batch = this._batch();
         if (!batch) return '请等待批量答题卡图片加载完成。';
-        if (batch.input.value.trim()) return '请先清空评分框中的分数，再开始批量批改。';
-        return batch.ready ? '' : '请等待评分面板就绪。';
+        if (!batch.ready) return '请先清空评分框中的分数，再开始批量批改。';
+        return '';
     },
-    _setBatchScore(input, score) {
+    _setScore(input, score) {
         const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
         if (setter) setter.call(input, String(score)); else input.value = String(score);
         input.dispatchEvent(new Event('input', { bubbles: true }));
         input.dispatchEvent(new Event('change', { bubbles: true }));
         input.dispatchEvent(new Event('blur', { bubbles: true }));
     },
-    async _cancelBatchSelection() {
-        const button = [...document.querySelectorAll('button')]
-            .find(element => this._visible(element) && (element.textContent || '').replace(/\s+/g, '') === '全部取消');
-        button?.click();
-        for (let i = 0; i < 10; i++) {
-            if (!this._batchCards().some(card => card.classList.contains('is-active'))) return true;
-            await new Promise(resolve => setTimeout(resolve, 30));
+    async _waitBatch(group, target, selected) {
+        // 选卡会重绘整组缩略图并刷新时间戳。先等待图片就绪，再验证队列和选择。
+        for (let i = 0; i < 60; i++) {
+            if (group.signal?.aborted || !this._route() || !this._isCheckedSwitch(this._batchSwitch())) return null;
+            const batch = this._batch();
+            if (batch) {
+                if (this.getTaskIdentifier() !== group.taskKey || !group.isCurrent()
+                    || !batch.papers.some(item => item.key === target.key && item.revision === target.revision)) return null;
+                if (selected ? this._onlySelected(batch, target)
+                    : !batch.papers.some(item => item.element.classList.contains('is-active'))) return batch;
+            }
+            await new Promise(resolve => setTimeout(resolve, 50));
         }
-        return !this._batchCards().some(card => card.classList.contains('is-active'));
+        return null;
     },
     async submitMultiPaperGroup(group) {
         const batch = this._batch();
@@ -166,40 +183,46 @@ const ZhenxueCampusAdapter = {
             || !Array.isArray(group.papers) || group.papers.length !== 1) return 'blocked';
         const target = group.papers[0];
         const paper = batch.papers.find(item => item.key === target.key);
-        const score = target.scores?.[0] ?? target.score;
-        if (!paper || paper.revision !== target.revision || !Number.isFinite(score)
-            || score < 0 || score > batch.maxScore) return 'blocked';
+        const scores = group.scores ?? [group.score];
+        if (!batch.ready || !paper || paper.revision !== target.revision
+            || !this._validate(scores, batch.inputs)) return 'blocked';
 
-        if (!await this._cancelBatchSelection()) return 'blocked';
-        const liveCard = this._findBatchCard(target.key);
-        if (!liveCard) return 'blocked';
-        liveCard.click();
-        for (let i = 0; i < 20; i++) {
-            if (group.signal?.aborted || !group.isCurrent()) return 'blocked';
-            const selectedCard = this._findBatchCard(target.key);
-            if (selectedCard?.classList.contains('is-active')) break;
-            await new Promise(resolve => setTimeout(resolve, 30));
-        }
-        const selectedCard = this._findBatchCard(target.key);
-        if (!selectedCard?.classList.contains('is-active')) return 'blocked';
-
-        const currentBatch = this._batch();
-        if (!currentBatch || currentBatch.papers.find(item => item.key === target.key)?.revision !== target.revision)
-            return 'blocked';
-        this._setBatchScore(currentBatch.input, score);
-        if (currentBatch.input.value.trim() !== String(score) || currentBatch.submit.disabled) return 'blocked';
+        const cancel = [...document.querySelectorAll('button')]
+            .find(element => this._visible(element) && (element.textContent || '').replace(/\s+/g, '') === '全部取消');
+        cancel?.click();
+        await Promise.resolve();
+        const cleared = await this._waitBatch(group, target, false);
+        if (!cleared?.ready || group.signal?.aborted || !group.isCurrent()) return 'blocked';
+        cleared.papers.find(item => item.key === target.key).element.click();
+        await Promise.resolve();
+        const current = await this._waitBatch(group, target, true);
+        if (!current?.ready || !this._onlySelected(current, target) || !this._validate(scores, current.inputs)
+            || group.signal?.aborted || !group.isCurrent()) return 'blocked';
+        current.inputs.forEach(({ element }, index) => this._setScore(element, scores[index]));
+        await Promise.resolve();
+        const filled = await this._waitBatch(group, target, true);
+        if (!filled || !this._onlySelected(filled, target) || !this._matchesScores(filled.inputs, scores)
+            || group.signal?.aborted || !group.isCurrent()) return 'blocked';
         const reviewedCount = this._reviewedCount();
+        if (reviewedCount === null) return 'blocked';
         group.onDispatch?.();
-        currentBatch.submit.click();
+        this._pressSubmit(filled.submit);
 
         for (let i = 0; i < 150; i++) {
-            if (group.signal?.aborted) return 'unknown';
-            const nextReviewedCount = this._reviewedCount();
-            if (reviewedCount !== null && nextReviewedCount !== null && nextReviewedCount > reviewedCount) return 'saved';
-            if (!this._findBatchCard(target.key)) return 'saved';
+            if (group.signal?.aborted || !this._route() || !this._isCheckedSwitch(this._batchSwitch())) return 'unknown';
+            if (this._reviewedCount() === reviewedCount + 1 && this.getTaskIdentifier() === group.taskKey) {
+                const next = this._batch();
+                if (next?.ready && !next.papers.some(item => item.key === target.key)) return 'saved';
+                if (filled.papers.length === 1 && !this._batchCards().length
+                    && filled.inputs.every(item => !item.element.value.trim())) return 'saved';
+            }
             await new Promise(resolve => setTimeout(resolve, 100));
         }
         return 'unknown';
+    },
+    _onlySelected(batch, target) {
+        const selected = batch.papers.filter(item => item.element.classList.contains('is-active'));
+        return selected.length === 1 && selected[0].key === target.key && selected[0].revision === target.revision;
     },
     submitMultiPapersIndividually: true,
     shouldInitialize() { return this._route(); },
@@ -219,20 +242,21 @@ const ZhenxueCampusAdapter = {
         return `zhenxue-campus_${params.get('questionGroupId') || ''}_${params.get('markType') || ''}_${this._question()}`;
     },
     getQuestionContext() {
-        const input = this._scoreInput();
-        const maxScore = this._maxScore();
-        if (!input || !(maxScore > 0) || !this._question()) return null;
-        return nativeQuestionContext([{ label: this._question(), maxScore }], this.getTaskIdentifier());
+        const inputs = this.getScoreInputs();
+        return inputs.length ? nativeQuestionContext(inputs, this.getTaskIdentifier()) : null;
     },
     getPaperIdentity() {
         const images = this._images();
         if (!images.length) return null;
-        return JSON.stringify(images.map(image => (image.currentSrc || image.src).replace(/[?&]t=[^&]*/g, '')));
+        return JSON.stringify(images.map(image => this._normalizedImageUrl(image.currentSrc || image.src)));
     },
     async gatherAnswerImages() {
         const identity = this.getPaperIdentity();
         if (!identity) return [];
-        this._imageSnapshot = { identity, urls: this._images().map(image => image.currentSrc || image.src) };
+        this._imageSnapshot = {
+            identity, number: this._paperNumber(), task: this.getTaskIdentifier(),
+            urls: this._images().map(image => image.currentSrc || image.src)
+        };
         return this._imageSnapshot.urls.slice();
     },
     async fetchImageAsBase64(url, signal) {
@@ -247,49 +271,81 @@ const ZhenxueCampusAdapter = {
         return fetchImageAsBase64(url, signal);
     },
     getScoreInputs() {
-        const input = this._scoreInput(), maxScore = this._maxScore();
-        return this.isMarkingPage() && input && maxScore > 0
-            ? [{ element: input, index: 0, label: this._question(), maxScore, questionId: this._question() }]
-            : [];
+        if (!this.isMarkingPage()) return [];
+        const inputs = this._scoreInputs().map((element, index) => {
+            const label = this._question(element);
+            return { element, index, label, maxScore: this._maxScore(element), questionId: label };
+        });
+        return inputs.every(item => item.label && item.maxScore > 0) ? inputs : [];
     },
-    detectSubQuestions() { return []; },
+    detectSubQuestions() {
+        const inputs = this.getScoreInputs();
+        return inputs.length > 1 ? inputs : [];
+    },
     _validate(scores, inputs) {
-        return Array.isArray(scores) && scores.length === 1 && inputs.length === 1
-            && typeof scores[0] === 'number' && Number.isFinite(scores[0])
-            && scores[0] >= 0 && scores[0] <= inputs[0].maxScore;
+        return Array.isArray(scores) && inputs.length > 0 && scores.length === inputs.length
+            && scores.every((score, index) => Number.isFinite(score) && score >= 0 && score <= inputs[index].maxScore);
+    },
+    _matchesScores(inputs, scores) {
+        return this._validate(scores, inputs) && inputs.every(({ element }, index) =>
+            element.value.trim() !== '' && Number(element.value) === scores[index]);
+    },
+    _sameSingle(snapshot) {
+        return !!snapshot && !this._isCheckedSwitch(this._batchSwitch())
+            && snapshot.task === this.getTaskIdentifier() && snapshot.number === this._paperNumber()
+            && snapshot.identity === this.getPaperIdentity();
     },
     fillScores(scores) {
+        this.lastFillError = '';
         const inputs = this.getScoreInputs();
-        if (!this._validate(scores, inputs)) return false;
-        if (this.getPaperIdentity() !== this._imageSnapshot?.identity) return false;
-        const input = inputs[0].element;
-        const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
-        if (setter) setter.call(input, String(scores[0])); else input.value = String(scores[0]);
-        input.dispatchEvent(new Event('input', { bubbles: true }));
-        input.dispatchEvent(new Event('change', { bubbles: true }));
-        input.dispatchEvent(new Event('blur', { bubbles: true }));
-        return input.value === String(scores[0]);
+        if (!this._validate(scores, inputs) || !this._sameSingle(this._imageSnapshot)) return false;
+        if (this._keyboardAutoSubmit()) {
+            this.lastFillError = '请先关闭诊学网的键盘自动提交，再继续批改';
+            return false;
+        }
+        inputs.forEach(({ element }, index) => this._setScore(element, scores[index]));
+        this._imageSnapshot.scores = [...scores];
+        return this._matchesScores(inputs, scores);
     },
+    requiresSubmissionReceipt: true,
     async submitGrade(guard = {}) {
-        if (guard.signal?.aborted || guard.isCurrent?.() === false) return false;
-        const button = document.querySelector('.submitBtn');
-        if (!button || button.disabled || !this.getScoreInputs()[0]?.element?.value) return false;
-        const beforeIdentity = this.getPaperIdentity();
-        const beforeReviewedCount = this._reviewedCount();
-        button.click();
-        for (let i = 0; i < 100; i++) {
-            if (guard.signal?.aborted || guard.isCurrent?.() === false) return false;
-            const nextIdentity = this.getPaperIdentity();
-            const nextReviewedCount = this._reviewedCount();
-            const identityChanged = beforeIdentity && nextIdentity && nextIdentity !== beforeIdentity;
-            const countChanged = beforeReviewedCount === null || nextReviewedCount === null
-                || nextReviewedCount > beforeReviewedCount;
-            if (identityChanged && countChanged) return this.isMarkingPage();
+        this.lastSubmitError = '';
+        const snapshot = this._imageSnapshot;
+        const button = this._submitButton();
+        const count = this._reviewedCount();
+        if (!button || count === null || guard.signal?.aborted || guard.isCurrent?.() === false
+            || !this._sameSingle(snapshot) || snapshot.sent || this._keyboardAutoSubmit()
+            || !this._matchesScores(this.getScoreInputs(), snapshot.scores)) return false;
+        snapshot.sent = true;
+        this._submitted = snapshot;
+        this._pressSubmit(button);
+        // 发送后只校验任务。平台换卷时原卷校验会按设计返回 false。
+        for (let i = 0; i < 150; i++) {
+            if (guard.signal?.aborted || guard.isCurrentTask?.() === false || !this._route()
+                || this._isCheckedSwitch(this._batchSwitch())) return false;
+            if (this._reviewedCount() === count + 1 && snapshot.task === this.getTaskIdentifier()) return true;
+            await new Promise(resolve => setTimeout(resolve, 100));
+        }
+        this.lastSubmitError = '诊学网尚未确认保存，请核对已阅量和回评列表';
+        return false;
+    },
+    async waitForNextPaper(oldUrl, guard = {}) {
+        const previous = this._submitted;
+        const oldKey = this._normalizedImageUrl(oldUrl);
+        if (!previous || !oldKey || previous.identity !== JSON.stringify([oldKey])) return false;
+        for (let i = 0; i < 50; i++) {
+            if (guard.signal?.aborted || !this._route() || this._isCheckedSwitch(this._batchSwitch())) return false;
+            const inputs = this.getScoreInputs();
+            const identity = this.getPaperIdentity();
+            const number = this._paperNumber();
+            if (identity && identity !== previous.identity && (!previous.number || (number && number !== previous.number))
+                && previous.task === this.getTaskIdentifier() && this._submitButton()
+                && inputs.length && inputs.every(item => !item.element.value.trim())) return true;
             await new Promise(resolve => setTimeout(resolve, 100));
         }
         return false;
     },
-    isRegradeMode() { return /回评|复评|重评/.test(document.body.textContent || ''); }
+    isRegradeMode() { return /回评中|退出回评|复评中|重评中/.test(document.body.textContent || ''); }
 };
 
 (function registerZhenxueCampusAdapter() {

@@ -3,7 +3,7 @@
 
 const SCRIPT_CONFIG = {
     /** 当前脚本版本号，修改此处即可同步更新所有引用 */
-    VERSION: '1.21.76.9',
+    VERSION: '1.21.76.10',
 
     /** 轻量级更新检查 UL（优先使用，~1KB）—— stable 渠道默认值 */
     MANIFEST_URL: 'https://auto-update.aimarking.five-plus-one.com/ota/manifest.json',
@@ -47,6 +47,9 @@ const SCRIPT_CONFIG = {
      * 运行时从远端 manifest.json 加载，此处作为构建时的数据源
      */
     CHANGELOG: {
+        '1.21.76.10': [
+            '【修复】诊学网校内阅卷支持逐项填分和逐卡提交，单阅确认新卷及图片就绪后继续批改。',
+        ],
         '1.21.76.9': [
             '【修复】诊学网单阅提交后等待阅量和答题卡身份切换，避免平台异步切换期间重复批改同一份答卷。',
         ],

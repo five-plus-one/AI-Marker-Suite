@@ -2,6 +2,17 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { makeStub, loadOne } = require('./_adapter-matrix');
 
+const fs = require('node:fs');
+const vm = require('node:vm');
+const createMultiPaperReview = vm.runInNewContext(
+    fs.readFileSync(require.resolve('../src/core/multi-paper-review.js'), 'utf8') + '\ncreateMultiPaperReview',
+    { AbortController, setTimeout, clearTimeout });
+
+function prepareEvents(page) {
+    page.MouseEvent = class { constructor(type, options) { this.type = type; Object.assign(this, options); } };
+    page.setTimeout = fn => queueMicrotask(fn);
+}
+
 function makeClassList(initial = []) {
     const set = new Set(initial);
     return {
@@ -49,13 +60,23 @@ function makeBatchFixture() {
         return card;
     };
     const cards = [0, 1].map(makeCard);
+    const events = [];
+    let count = 0;
+    prepareEvents(page);
     const batchSwitch = { ...visible, checked: true, textContent: '批量阅卷' };
     const submit = {
         ...visible,
         disabled: false,
-        click() {
-            const active = cards.find(card => card.classList.contains('is-active'));
-            if (active) input.value = '';
+        dispatchEvent(event) {
+            assert.equal(event.type, 'mousedown');
+            assert.equal(event.button, 0);
+            const selected = cards.filter(card => card.classList.contains('is-active'));
+            assert.equal(selected.length, 1);
+            const index = cards.indexOf(selected[0]);
+            events.push([index, input.value]);
+            input.value = '';
+            page.document.body.textContent = '我的已阅量： ' + (++count);
+            queueMicrotask(() => { cards[index] = makeCard(10 + index); });
         },
     };
     const cancelSelection = {
@@ -66,7 +87,7 @@ function makeBatchFixture() {
                 const oldCard = cards[index];
                 oldCard.classList.remove('is-active');
                 oldCard.isConnected = false;
-                cards[index] = makeCard(index);
+                cards[index] = makeCard(Number(oldCard.querySelectorAll('img')[0].src.match(/card-(\d+)/)[1]));
             }
         },
     };
@@ -88,16 +109,10 @@ function makeBatchFixture() {
     };
     page.Event = class { constructor(type) { this.type = type; } };
     page.document.body.textContent = '我的已阅量： 0';
-    const originalSubmitClick = submit.click;
-    submit.click = () => {
-        originalSubmitClick();
-        page.document.body.textContent = '我的已阅量： 1';
-    };
     page.fetchImageAsBase64 = async url => `base64:${url}`;
-    page.setTimeout = (fn, delay) => { setTimeout(fn, delay || 0); return 0; };
     const { winner: adapter, errors } = loadOne(page, 'zhenxue');
     assert.deepEqual(errors, []);
-    return { adapter, cards, input };
+    return { adapter, cards, input, events, submit, page };
 }
 
 function makeSingleFixture() {
@@ -127,13 +142,20 @@ function makeSingleFixture() {
         currentSrc: 'https://img.example.test/single.png?t=123',
     };
     const batchSwitch = { ...visible, checked: false, textContent: '批量阅卷' };
+    prepareEvents(page);
+    const images = [image], inputs = [input], events = [];
     const submit = {
         ...visible,
         disabled: false,
-        click() {
-            image.src = 'https://img.example.test/single-next.png?t=456';
-            image.currentSrc = image.src;
-            page.document.body.textContent = '我的已阅量： 1';
+        dispatchEvent(event) {
+            events.push(event.type);
+            if (event.type !== 'mousedown') return;
+            page.document.body.textContent = '我的已阅量： 1 试卷ID：101';
+            queueMicrotask(() => {
+                page.document.body.textContent = '我的已阅量： 1 试卷ID：102';
+                input.value = '';
+                image.src = image.currentSrc = 'https://img.example.test/single-next.png?t=456';
+            });
         },
     };
     page.document.querySelector = selector => {
@@ -145,15 +167,15 @@ function makeSingleFixture() {
     };
     page.document.querySelectorAll = selector => {
         if (/input\[type="checkbox"\]|\.el-switch|\[role="switch"\]/.test(selector)) return [batchSwitch];
-        if (/form\.questionScrollBox input|input\[id\^="input_"\]/.test(selector)) return [input];
-        if (selector === '#singleReviewDom img, #singleImgDom img, .singleImgBox img') return [image];
+        if (/form\.questionScrollBox input|input\[id\^="input_"\]/.test(selector)) return inputs;
+        if (selector === '#singleReviewDom img, #singleImgDom img, .singleImgBox img') return images;
         if (/button\.submitBtn|\.submitBtn/.test(selector)) return [submit];
         return [];
     };
     const { winner: adapter, errors } = loadOne(page, 'zhenxue');
     assert.deepEqual(errors, []);
-    page.document.body.textContent = '我的已阅量： 0';
-    return { adapter, image };
+    page.document.body.textContent = '我的已阅量： 0 试卷ID：101';
+    return { adapter, image, images, input, inputs, events, page, submit };
 }
 
 test('诊学网批量阅卷按答题卡逐张识别并提交', async () => {
@@ -164,17 +186,18 @@ test('诊学网批量阅卷按答题卡逐张识别并提交', async () => {
     assert.equal(initial.submitTogether, false);
     assert.equal(fixture.adapter.submitMultiPapersIndividually, true);
 
-    const first = initial.papers[0];
-    let dispatched = false;
-    const result = await fixture.adapter.submitMultiPaperGroup({
-        taskKey: initial.taskKey,
-        papers: [{ key: first.key, revision: first.revision, scores: [1] }],
-        signal: new AbortController().signal,
-        isCurrent: () => true,
-        onDispatch: () => { dispatched = true; },
+    const review = createMultiPaperReview({
+        readSnapshot: () => fixture.adapter.readMultiPaperSnapshot(),
+        grade: async paper => ({ score: paper.key.includes('card-0') ? 0 : 1 }),
+        submitIndividually: fixture.adapter.submitMultiPapersIndividually,
+        submitGroup: group => fixture.adapter.submitMultiPaperGroup(group),
     });
-    assert.equal(result, 'saved');
-    assert.equal(dispatched, true);
+    assert.equal(review.addVisiblePapers(), 2);
+    await new Promise(resolve => setImmediate(resolve));
+    const plan = review.prepareConfirmation(initial.papers.map(paper => paper.key));
+    assert.equal(await review.submit(plan), 'saved');
+    assert.deepEqual(fixture.events, [[1, '1'], [0, '0']]);
+    assert.ok(review.view().rows.every(row => row.status === 'saved'));
     assert.equal(fixture.adapter.readMultiPaperSnapshot().papers.length, 2);
 });
 
@@ -187,12 +210,59 @@ test('诊学网单阅模式读取主答题卡图片', async () => {
 
 test('诊学网单阅提交等待平台切换到下一份答卷', async () => {
     const fixture = makeSingleFixture();
-    await fixture.adapter.gatherAnswerImages();
-    assert.ok(fixture.adapter.fillScores([1]));
+    const [oldUrl] = await fixture.adapter.gatherAnswerImages();
+    const initial = fixture.adapter.getPaperIdentity();
+    assert.ok(fixture.adapter.fillScores([0]));
     const submitted = await fixture.adapter.submitGrade({
         signal: new AbortController().signal,
-        isCurrent: () => true,
+        isCurrent: () => fixture.adapter.getPaperIdentity() === initial,
+        isCurrentTask: () => true,
     });
     assert.equal(submitted, true);
+    assert.equal(await fixture.adapter.waitForNextPaper(oldUrl), true);
+    assert.deepEqual(fixture.events, ['mousedown']);
     assert.match(fixture.image.currentSrc, /single-next\.png/);
+});
+
+test('单阅重复节点与时间戳更新保持同一份，阅量先增加时继续等图', async () => {
+    const { adapter, images, image, page, submit } = makeSingleFixture();
+    const initial = adapter.getPaperIdentity();
+    images.push({ ...image, currentSrc: image.src.replace('123', '789') });
+    const urls = await adapter.gatherAnswerImages();
+    assert.equal(urls.length, 1);
+    assert.equal(adapter.getPaperIdentity(), initial);
+    assert.ok(adapter.fillScores([1]));
+    submit.dispatchEvent = () => { page.document.body.textContent = '我的已阅量： 1 试卷ID：102'; };
+    assert.ok(await adapter.submitGrade());
+    assert.equal(await adapter.waitForNextPaper(urls[0]), false);
+    images.pop();
+    image.currentSrc = 'https://img.example.test/another.png';
+    assert.equal(await adapter.waitForNextPaper(urls[0]), false);
+});
+
+test('单阅未收到保存确认时只按下一次', async () => {
+    const { adapter, submit } = makeSingleFixture();
+    await adapter.gatherAnswerImages();
+    assert.ok(adapter.fillScores([0]));
+    let sent = 0;
+    submit.dispatchEvent = () => { sent++; };
+    assert.equal(await adapter.submitGrade(), false);
+    assert.equal(await adapter.submitGrade(), false);
+    assert.equal(sent, 1);
+});
+
+test('多小题分数逐项校验，换卷后禁止提交旧分数', async () => {
+    const { adapter, input, inputs, image, events } = makeSingleFixture();
+    inputs.push({ __proto__: Object.getPrototypeOf(input), ...input, closest: () => ({
+        textContent: '11(2): 2分', querySelector: () => ({ textContent: '11(2)' })
+    }) });
+    await adapter.gatherAnswerImages();
+    assert.equal(adapter.detectSubQuestions().length, 2);
+    assert.equal(adapter.fillScores([1]), false);
+    assert.equal(adapter.fillScores([0, 3]), false);
+    assert.ok(adapter.fillScores([0, 2]));
+    assert.deepEqual(inputs.map(item => item.value), ['0', '2']);
+    image.currentSrc = 'https://img.example.test/other.png';
+    assert.equal(await adapter.submitGrade(), false);
+    assert.deepEqual(events, []);
 });
