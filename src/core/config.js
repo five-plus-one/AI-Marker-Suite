@@ -3,7 +3,7 @@
 
 const SCRIPT_CONFIG = {
     /** 当前脚本版本号，修改此处即可同步更新所有引用 */
-    VERSION: '1.21.76.3',
+    VERSION: '1.21.76.4',
 
     /** 轻量级更新检查 UL（优先使用，~1KB）—— stable 渠道默认值 */
     MANIFEST_URL: 'https://auto-update.aimarking.five-plus-one.com/ota/manifest.json',
@@ -47,6 +47,9 @@ const SCRIPT_CONFIG = {
      * 运行时从远端 manifest.json 加载，此处作为构建时的数据源
      */
     CHANGELOG: {
+        '1.21.76.4': [
+            '【修复】诊学网校内阅卷补充页面匹配规则，安装后可在校内阅卷页面正常运行。'
+        ],
         '1.21.76.3': [
             '【新平台】诊学网校内阅卷支持单份与批量阅卷，读取答卷图片、核对满分并回填评分。'
         ],
