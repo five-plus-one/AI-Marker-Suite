@@ -3,7 +3,7 @@
 
 const SCRIPT_CONFIG = {
     /** 当前脚本版本号，修改此处即可同步更新所有引用 */
-    VERSION: '1.21.76.7',
+    VERSION: '1.21.76.8',
 
     /** 轻量级更新检查 UL（优先使用，~1KB）—— stable 渠道默认值 */
     MANIFEST_URL: 'https://auto-update.aimarking.five-plus-one.com/ota/manifest.json',
@@ -47,6 +47,9 @@ const SCRIPT_CONFIG = {
      * 运行时从远端 manifest.json 加载，此处作为构建时的数据源
      */
     CHANGELOG: {
+        '1.21.76.8': [
+            '【修复】诊学网批量阅卷提交后按平台阅卷计数确认保存，避免答题卡仍在页面中时误判提交失败。',
+        ],
           '1.21.76.7': [
               '【修复】诊学网单阅模式恢复主答题卡图片识别，批阅与批量阅卷均可正常读取答卷。'
           ],

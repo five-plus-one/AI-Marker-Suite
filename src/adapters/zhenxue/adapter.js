@@ -79,6 +79,11 @@ const ZhenxueCampusAdapter = {
     _findBatchCard(key) {
         return this._batchCards().find(card => this._batchCardKey(card) === key) || null;
     },
+    _reviewedCount() {
+        const text = document.body?.textContent || '';
+        const match = text.match(/我的已阅量\s*[：:]\s*(\d+)/);
+        return match ? Number(match[1]) : null;
+    },
     _batch() {
         if (!this._route() || !this._isCheckedSwitch(this._batchSwitch())) return null;
         const cards = this._batchCards();
@@ -183,11 +188,14 @@ const ZhenxueCampusAdapter = {
             return 'blocked';
         this._setBatchScore(currentBatch.input, score);
         if (currentBatch.input.value.trim() !== String(score) || currentBatch.submit.disabled) return 'blocked';
+        const reviewedCount = this._reviewedCount();
         group.onDispatch?.();
         currentBatch.submit.click();
 
         for (let i = 0; i < 150; i++) {
             if (group.signal?.aborted) return 'unknown';
+            const nextReviewedCount = this._reviewedCount();
+            if (reviewedCount !== null && nextReviewedCount !== null && nextReviewedCount > reviewedCount) return 'saved';
             if (!this._findBatchCard(target.key)) return 'saved';
             await new Promise(resolve => setTimeout(resolve, 100));
         }

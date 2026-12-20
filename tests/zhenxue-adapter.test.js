@@ -55,11 +55,7 @@ function makeBatchFixture() {
         disabled: false,
         click() {
             const active = cards.find(card => card.classList.contains('is-active'));
-            if (active) {
-                active.isConnected = false;
-                cards.splice(cards.indexOf(active), 1);
-                input.value = '';
-            }
+            if (active) input.value = '';
         },
     };
     const cancelSelection = {
@@ -91,6 +87,12 @@ function makeBatchFixture() {
         return [];
     };
     page.Event = class { constructor(type) { this.type = type; } };
+    page.document.body.textContent = '我的已阅量： 0';
+    const originalSubmitClick = submit.click;
+    submit.click = () => {
+        originalSubmitClick();
+        page.document.body.textContent = '我的已阅量： 1';
+    };
     page.fetchImageAsBase64 = async url => `base64:${url}`;
     page.setTimeout = (fn, delay) => { setTimeout(fn, delay || 0); return 0; };
     const { winner: adapter, errors } = loadOne(page, 'zhenxue');
@@ -164,7 +166,7 @@ test('诊学网批量阅卷按答题卡逐张识别并提交', async () => {
     });
     assert.equal(result, 'saved');
     assert.equal(dispatched, true);
-    assert.equal(fixture.adapter.readMultiPaperSnapshot().papers.length, 1);
+    assert.equal(fixture.adapter.readMultiPaperSnapshot().papers.length, 2);
 });
 
 test('诊学网单阅模式读取主答题卡图片', async () => {
