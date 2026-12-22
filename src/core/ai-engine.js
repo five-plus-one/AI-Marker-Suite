@@ -1230,7 +1230,9 @@ function callAIOnce(prompt, base64DataArray, config, onStreamUpdate, extraImages
         !officialModelAccess.ids.has(config.model)) {
         return Promise.reject(fail(Object.assign(new Error('当前令牌无权使用此模型，请切换模型'), { code: 'AI_MODEL_ACCESS' })));
     }
-    const signal = config.signal || window.aiGradingState.abortController?.signal;
+    const signal = config.signal || (config.gradingRequest
+        ? window.aiGradingState.abortController?.signal
+        : undefined);
     let abortRequest, timeout, diagnosticRequest, diagnosticUsage, diagnosticResponseText;
     let diagnosticOutcome = 'error';
     return new Promise((resolve, reject) => {
@@ -1596,7 +1598,10 @@ async function callAI(prompt, base64DataArray, config, onStreamUpdate, extraImag
         hasApiKey: Boolean(inputConfig.apiKey || inputConfig.officialAccountId),
         officialApiLine: inputConfig.officialApiLine || ''
     });
-    config = { ...inputConfig, signal: inputConfig.signal || gradingState?.abortController?.signal };
+    // 评分请求由主流程显式传入本轮 signal。编辑器中的 AI 识别和润色请求
+    // 不能继承已经结束或暂停的批改轮次，否则请求会在发出前直接被取消。
+    const gradingSignal = inputConfig.gradingRequest ? gradingState?.abortController?.signal : undefined;
+    config = { ...inputConfig, signal: inputConfig.signal || gradingSignal };
     if (typeof DiagnosticLog !== 'undefined') config.diagnosticCallId = DiagnosticLog.traceId();
     const selection = config.officialApiLine || (config.provider === '5plus1官方' ? getOfficialApiLine(config) : '');
     if (selection) await refreshOfficialApiRoutes();
