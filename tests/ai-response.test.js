@@ -18,17 +18,19 @@ const event = (choice, usage) => `data: ${JSON.stringify({ choices: [choice], us
 //  2. onprogress 按 Tampermonkey 语义传「累计全文 responseText」（callAIOnce 依赖
 //     累计重解析）；真实 GM_xmlhttpRequest 各版本行为差异需浏览器实测（审计 R5）。
 //  3. onload 只给 {status, responseText}，无 statusText —— `responseText || res.statusText`
-//     与 HTML 错误页清理分支未覆盖；abort/用户主动暂停路径亦未覆盖。
-function setup(responses, cfg) {
+//     与 HTML 错误页清理分支未覆盖；真实用户主动暂停仍需浏览器验收。
+function setup(responses, cfg, globalAborted = false) {
     const requests = [];
     const updates = [];
     const rechargeDialogs = [];
+    const globalController = new AbortController();
+    if (globalAborted) globalController.abort();
     const context = {
         console: { log() {}, warn() {}, error() {} },
         URL, TextEncoder, clearTimeout, document: {}, DIAGNOSTIC_SCRIPT_VERSION: 'test',
         isOfficialModelProvider: () => false,
         showInsufficientBalanceDialog: official => rechargeDialogs.push(official),
-        window: { location: { hostname: 'grading.example' }, aiGradingState: { abortController: new AbortController() } },
+        window: { location: { hostname: 'grading.example' }, aiGradingState: { abortController: globalController } },
         setTimeout: callback => callback(),
         GM_xmlhttpRequest(options) {
             requests.push(JSON.parse(options.data));
@@ -72,6 +74,13 @@ function setup(responses, cfg) {
         context,
     };
 }
+
+test('编辑器 AI 识别不继承已结束批改轮次的取消信号', async () => {
+    const body = event({ delta: { content: '识别完成' }, finish_reason: 'stop' });
+    const e = setup([{ body }], { ...config }, true);
+    assert.equal(await e.call(), '识别完成');
+    assert.equal(e.requests.length, 1);
+});
 
 test('线路测试接受 20 秒后返回的正常响应，并在 30 秒后结束挂起的请求', async t => {
     t.mock.timers.enable({ apis: ['setTimeout'] });
