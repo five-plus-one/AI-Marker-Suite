@@ -25,7 +25,9 @@ window.__AI_MARKER_ADAPTER__ = { getPaperIdentity: () => 'fixture', getScoreInpu
     const show = (extra) => showAutoSubmitDialog(4, '', null, extra);
     const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
     try {
-        let dialog = show({ dualEval: { scoreA: 4, scoreB: 4, diff: 0, result: 'consensus', detailA: {}, detailB: {} } });
+        const adjustment = '原始得分 3 分，按 2 分步长调整为 4 分';
+        let dialog = show({ adjustments: [adjustment], dualEval: { scoreA: 4, scoreB: 4, diff: 0, result: 'consensus', detailA: {}, detailB: {} } });
+        assert(dialog.textContent.includes(adjustment), '确认得分展示步长调整');
         assert(dialog.textContent.includes(notice) && !dialog.textContent.includes('未能识别'), '精简确认显示省略说明');
         assert(dialog.querySelectorAll('.asd-md-content').length === 2 &&
             [...dialog.querySelectorAll('.asd-md-content')].every(el => el.textContent === '精简模式下不提供评分依据。'), '双评缺省依据说明');

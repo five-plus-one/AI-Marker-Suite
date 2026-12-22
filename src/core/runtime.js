@@ -528,6 +528,7 @@ function gradingFailureMessage(error, fallback = '评分失败，请重试或手
         case 'AI_TIMEOUT': reason = '请求超时，请稍后重试'; break;
         case 'AI_ROUTE_UNAVAILABLE': return error.modelRole ? error.modelRole + '的评分线路暂时不可用，请稍后重试' : '评分线路暂时不可用，请稍后重试';
         case 'AI_NETWORK': reason = '网络连接中断，请检查网络后重试'; break;
+        case 'AI_IMAGE_INVALID': reason = '图片尺寸过小或格式无效，请更换清晰图片后重试'; break;
         case 'AI_RESPONSE_INCOMPLETE': reason = '模型响应未完整结束，请检查网络后重试'; break;
         case 'AI_RESPONSE_INVALID':
         case 'GRADING_SCORE_INVALID': reason = '模型返回格式异常，无法读取评分结果'; break;

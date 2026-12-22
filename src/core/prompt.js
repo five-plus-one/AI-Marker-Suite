@@ -645,10 +645,13 @@ function buildSubQuestionPrompt(config) {
 （可辨认、部分不清、无法辨认、未作答，四选一）`;
     }
 
+    const duplicateLabels = new Set(config.subQuestions.map(sq => normalizeScoreText(sq.label))).size !== config.subQuestions.length;
     for (const sq of config.subQuestions) {
-        prompt += `\n\n${sq.label}分数：${describeScoreStep(sq.roundStep, sq.maxScore)}`;
+        const useId = duplicateLabels && typeof sq.id === 'string' && sq.id.trim();
+        const scoreLabel = useId ? `${sq.id.trim()}（${sq.label}）` : sq.label;
+        prompt += `\n\n${scoreLabel}分数：${describeScoreStep(sq.roundStep, sq.maxScore)}`;
         if (!isScoreOnlyMode(config)) {
-            prompt += `\n${sq.label}评语：（简短评语）`;
+            prompt += `\n${scoreLabel}评语：（简短评语）`;
         }
     }
 
@@ -705,31 +708,58 @@ function parseSubQuestionScores(text, config, base) {
             return label ? '\n' + label + '分数:' : '\n';
         });
     const escape = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const subScores = config.subQuestions.map(sq => {
-        const label = normalizeScoreText(sq.label);
-        const escapedLabel = escape(label);
-        const prefix = '^\\s*(?:[-•]\\s*)?';
-        const candidates = pattern => {
-            const line = (prefix + pattern + '\\s*([^\\r\\n]*)$').replace(/\\s/g, '[^\\S\\r\\n]');
-            return Array.from(scoreText.matchAll(new RegExp(line, 'gm')), m => m[1]);
-        };
-        let fields = candidates(escapedLabel + '\\s*分数\\s*:\\s*');
-        // 保留旧模型将父题号写为单个括号子题的格式；多个子题时不把其中一个冒充父题。
-        if (fields.length === 0) {
-            const bracketLabels = Array.from(scoreText.matchAll(new RegExp(prefix + '(' + escapedLabel + '\\(\\d+\\))\\s*(?:分数\\s*)?:', 'gm')), m => m[1]);
-            const labels = [...new Set(bracketLabels)];
-            if (labels.length === 1 && !config.subQuestions.some(other => normalizeScoreText(other.label) === labels[0])) {
-                fields = candidates(escape(labels[0]) + '\\s*(?:分数\\s*)?:\\s*');
-            }
+    const labels = config.subQuestions.map(sq => normalizeScoreText(sq.label));
+    const ids = config.subQuestions.map(sq => typeof sq.id === 'string' ? normalizeScoreText(sq.id.trim()) : '');
+    const labelGroups = new Map();
+    for (const [index, label] of labels.entries()) {
+        if (!labelGroups.has(label)) labelGroups.set(label, []);
+        labelGroups.get(label).push(index);
+    }
+    const prefix = '^\\s*(?:[-•]\\s*)?';
+    const candidates = pattern => {
+        const line = (prefix + pattern + '\\s*([^\\r\\n]*)$').replace(/\\s/g, '[^\\S\\r\\n]');
+        return Array.from(scoreText.matchAll(new RegExp(line, 'gm')), match => match[1]);
+    };
+    function fieldsByQuestion(suffix) {
+        const ending = '\\s*' + suffix + '\\s*:';
+        const identified = ids.map((id, index) => {
+            if (!id || ids.indexOf(id) !== ids.lastIndexOf(id)) return [];
+            const qualified = escape(id) + '\\s*[（(]' + escape(labels[index]) + '[）)]';
+            const key = labelGroups.has(id) ? qualified : '(?:' + qualified + '|' + escape(id) + ')';
+            return candidates(key + ending);
+        });
+        for (const [label, indexes] of labelGroups) {
+            if (indexes.some(index => identified[index].length)) continue;
+            const bare = candidates(escape(label) + ending);
+            if (indexes.length === 1) identified[indexes[0]] = bare;
+            // 旧格式仅在同名分组完整时按组内顺序分配。
+            else if (bare.length === indexes.length) indexes.forEach((index, offset) => {
+                identified[index] = [bare[offset]];
+            });
         }
-        if (fields.length === 0) fields = candidates(escapedLabel + '\\s*:\\s*');
-        if (fields.length === 0) fields = candidates(escapedLabel + '\\s+').filter(field => /分/.test(field));
+        return identified;
+    }
+    const scoreFields = fieldsByQuestion('分数');
+    const commentFields = fieldsByQuestion('评语');
+    const subScores = config.subQuestions.map((sq, index) => {
+        const label = labels[index];
+        const escapedLabel = escape(label);
+        let fields = scoreFields[index];
+        // 保留旧模型将父题号写为单个括号子题的格式；多个子题时不把其中一个冒充父题。
+        if (fields.length === 0 && labelGroups.get(label).length === 1) {
+            const bracketLabels = Array.from(scoreText.matchAll(new RegExp(prefix + '(' + escapedLabel + '\\(\\d+\\))\\s*(?:分数\\s*)?:', 'gm')), m => m[1]);
+            const aliases = [...new Set(bracketLabels)];
+            if (aliases.length === 1 && !labelGroups.has(aliases[0])) {
+                fields = candidates(escape(aliases[0]) + '\\s*(?:分数\\s*)?:\\s*');
+            }
+            if (fields.length === 0) fields = candidates(escapedLabel + '\\s*:\\s*');
+            if (fields.length === 0) fields = candidates(escapedLabel + '\\s+').filter(field => /分/.test(field));
+        }
         const scores = fields.map(field => parseSubQuestionScoreValue(field, sq.maxScore));
         // 缺失、无效或互相矛盾的重复字段保留待核查状态，不补零或取任意一条。
         const score = scores.length > 0 && scores.every(value => value !== null && value === scores[0]) ? scores[0] : null;
-        const commentPattern = (prefix + escapedLabel + '\\s*评语\\s*:\\s*(.+?)(?=\\n|$)').replace(/\\s/g, '[^\\S\\r\\n]');
-        const commentMatch = clean.match(new RegExp(commentPattern, 'm'));
-        return { id: sq.id, label: sq.label, score, maxScore: sq.maxScore, comment: commentMatch ? commentMatch[1].trim() : '' };
+        const comment = commentFields[index][0]?.trim() || '';
+        return { id: sq.id, label: sq.label, score, maxScore: sq.maxScore, comment };
     });
     const score = subScores.length > 0 && subScores.every(item => item.score !== null)
         ? Math.round(subScores.reduce((sum, item) => sum + item.score, 0) * 1e8) / 1e8 : null;

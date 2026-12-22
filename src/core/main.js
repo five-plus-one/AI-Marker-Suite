@@ -374,6 +374,25 @@ async function startAutoGrading(resumeAttempts = 0) {
             return;
         }
 
+        const warning = typeof ScoreCalculator !== 'undefined' &&
+            ScoreCalculator.rubricWarning?.(extractFieldText(presetConfig.rubric), presetConfig.scoring);
+        const state = window.aiGradingState;
+        if (!warning) state.acceptedStepWarning = null;
+        else {
+            const key = JSON.stringify([runContext.taskId, runContext.presetName, configRevision, warning]);
+            if (state.acceptedStepWarning !== key) {
+                const proceed = await showConfirmModal(warning + ' 确定按当前步长继续批改吗？取消可返回设置。');
+                requireCurrentGradingContext(runContext);
+                if (!proceed || configRevision !== gradingSettingsRevision()) {
+                    stopAutoGrading();
+                    openSettingsPanel();
+                    switchSettingsPage('grading');
+                    return;
+                }
+                state.acceptedStepWarning = key;
+            }
+        }
+
         // 获取工作流信息（用于双评判断）
         const workflowId = presetConfig.workflowId;
         const sourceWorkflow = workflowId ? (PresetManager.getGradingWorkflow?.(presetConfig) ?? WorkflowManager.getWorkflow(workflowId)) : null;
@@ -587,6 +606,7 @@ async function startAutoGrading(resumeAttempts = 0) {
         const makeRequest = (current, workflowSnapshot, revision) => ({
             ...current, workflowSnapshot, settingsRevision: revision,
             outputObservation: { upgraded: false }, diagnosticGradingId,
+            diagnosticScope: { taskId: runContext.taskId, preset: runContext.presetName },
             outputLimitKey: JSON.stringify({
                 preset: runContext.presetName, workflow: workflowSnapshot, model: current.model, endpoint: current.endpoint,
                 outputLimitEnabled: current.outputLimitEnabled !== false, maxOutputTokens: current.maxOutputTokens || 2048
@@ -684,10 +704,11 @@ async function startAutoGrading(resumeAttempts = 0) {
             showAutoSubmitDialog(finalScore, result.comment, dialogUnitScores, {
                 runContext,
                 scoringDetails,
+                adjustments: breakdown.adjustments,
                 answerStatus: getGradingAnswerStatus(result),
                 dualEval: result.dualEval || null,
                 gradingModel: result.gradingModel,
-                rawScore: result.rawScore || result.score,
+                rawScore: result.rawScore ?? result.score,
                 diligence: {
                     level: diligenceLevel,
                     reason: result.diligenceReason || '',
@@ -885,7 +906,8 @@ async function runInitBody() {
         await finishMarkerAccount();
         return;
     }
-    await new Promise(resolve => setTimeout(resolve, 2000));
+    // 自行等待评分控件的适配器可以在站内跳转后立即检测。
+    if (!window.__AI_MARKER_ADAPTER__?.detectOnHashChange) await new Promise(resolve => setTimeout(resolve, 2000));
 
     // 检测是否在工具页面
     if (isToolsPageMode()) {
@@ -902,6 +924,10 @@ async function runInitBody() {
     let isMarkingPage = await detectMarkingPage();
     if (!isCurrentPage()) return;
     if (!isMarkingPage) {
+        if (adapter?.detectOnHashChange) {
+            createHistoryOnlyButton();
+            return;
+        }
         // 第一次检测失败，等待后重试
         await new Promise(resolve => setTimeout(resolve, 2000));
         if (!isCurrentPage()) return;
@@ -1060,6 +1086,7 @@ async function runInitBody() {
 }
 
 const adapter = window.__AI_MARKER_ADAPTER__;
+if (adapter?.detectOnHashChange) window.addEventListener('hashchange', recoverMarkingUIIfReady);
 console.log(`🚀 ${adapter ? adapter.name : 'AI-Marker-Suite'} 打分助手加载中...`);
 console.log(`📌 [诊断] 脚本版本: ${SCRIPT_CONFIG.VERSION} | 平台: ${adapter ? adapter.name : '未知'} | 浏览器: ${navigator.userAgent.match(/(Chrome|Firefox|Edge)\/[\d.]+/)?.[0] || '未知'} | 时间: ${new Date().toLocaleString()}`);
 
@@ -1082,7 +1109,7 @@ async function runNewTaskOnboardingFlow(currentUrlId) {
     // SPA 导航到阅卷页面时，先确保 UI 已创建（按钮 + 设置面板）
     // 必须在 early return 之前调用，否则新题目引导/无 API Key 时面板不会出现
     // init 内部有防重复创建的 guard，不会产生重复 UI
-    setTimeout(init, 1000);
+    if (!window.__AI_MARKER_ADAPTER__?.detectOnHashChange) setTimeout(init, 1000);
 
     const boundPreset = PresetManager.data.bindings[currentUrlId];
 

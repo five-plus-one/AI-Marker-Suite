@@ -1253,7 +1253,10 @@ function callAIOnce(prompt, base64DataArray, config, onStreamUpdate, extraImages
             || (config.gradingRequest && !config[STUDENT_GRADING_EVIDENCE] && studentGate.kept.length === 0)
             || (allImages.length === 0 && rawImageCount > 0)) {
             // 剔除后无图 = 显式失败（宁可不取）：绝不让 AI 对空图评分
-            return reject(new Error('答题卡图片均不可用（废图剔除后无有效图片），请人工核查后继续批改'));
+            return reject(Object.assign(
+                new Error('答题卡图片均不可用（废图剔除后无有效图片），请人工核查后继续批改'),
+                { code: 'AI_IMAGE_INVALID', imageGateReasons: studentGate.removed.map(item => item.reason) }
+            ));
         }
         // 部分剔除时必须告知 AI 只剩残卷（返修②）：误杀真面板时 AI 不得对残卷"照常出分"而不知情。
         // 剔除计数三来源合并：本层兜底剔除 + main.js 主流程剔除（config，显式 0 权威）+ 回评/纠错剔除（aiGradingState 兜底）
@@ -1584,7 +1587,16 @@ function classifyTransientError(error, policy) {
 
 // 每次先遵循用户设置。截断重试遵循模型支持的输出参数。
 async function callAI(prompt, base64DataArray, config, onStreamUpdate, extraImages) {
-    config = { ...config, signal: config.signal || window.aiGradingState.abortController?.signal };
+    const inputConfig = config || {};
+    const gradingState = typeof window !== 'undefined' ? window.aiGradingState : undefined;
+    console.log('[AI请求] 进入调用', {
+        provider: inputConfig.provider || '',
+        model: inputConfig.model || '',
+        imageCount: Array.isArray(base64DataArray) ? base64DataArray.length : 0,
+        hasApiKey: Boolean(inputConfig.apiKey || inputConfig.officialAccountId),
+        officialApiLine: inputConfig.officialApiLine || ''
+    });
+    config = { ...inputConfig, signal: inputConfig.signal || gradingState?.abortController?.signal };
     if (typeof DiagnosticLog !== 'undefined') config.diagnosticCallId = DiagnosticLog.traceId();
     const selection = config.officialApiLine || (config.provider === '5plus1官方' ? getOfficialApiLine(config) : '');
     if (selection) await refreshOfficialApiRoutes();

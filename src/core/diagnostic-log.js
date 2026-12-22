@@ -324,8 +324,18 @@ const DiagnosticLog = (() => {
         return fields;
     }
 
+    function gradingScope(context) {
+        if (!context || (!context.taskId && !context.presetName)) return {};
+        return diagnosticSnapshot({
+            taskIdentifier: context.taskId, presetName: context.presetName,
+            questionLabel: context.questionBaseline?.units?.map(unit => unit.label).join('、')
+        }, { secrets: diagnosticSecrets() });
+    }
+
     function capture(level, source, message, args = [], details) {
-        const entry = { ...identity(), level, source, message, sourceMessage: message, session };
+        const context = window.aiGradingState?.activeRun;
+        const scope = details?.gradingId || details?.taskId ? {} : gradingScope(context);
+        const entry = { ...identity(), ...scope, level, source, message, sourceMessage: message, session };
         const secrets = diagnosticSecrets();
         entry.page = diagnosticSnapshot(window.location.href, { limit: 4096, secrets });
         entry.frame = window === window.top ? 'top' : 'embedded';
@@ -344,7 +354,7 @@ const DiagnosticLog = (() => {
                 if (!runIds.has(context)) runIds.set(context, ++runSequence);
                 run = runIds.get(context);
             }
-            gradingJournal.append({ ...identity(), session, run, event, details, ...errorFields(error) }, persist);
+            gradingJournal.append({ ...identity(), ...gradingScope(context), session, run, event, details, ...errorFields(error) }, persist);
         } catch (_) { /* 采集失败不影响阅卷。 */ }
     }
 
@@ -406,6 +416,8 @@ const DiagnosticLog = (() => {
             const attemptId = this.traceId();
             const startedAt = Date.now();
             const request = {
+                taskId: config.diagnosticScope?.taskId, preset: config.diagnosticScope?.preset,
+                questionLabel: config.diagnosticScope?.questionLabel,
                 callId, attemptId, model: diagnosticModelId(config.model, config.apiKey),
                 endpoint: endpointHost(config.endpoint),
             };
