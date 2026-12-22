@@ -7,7 +7,7 @@ function saveQuestionOnboardingPreference(disabled) {
     } catch (_) { return false; }
 }
 
-let settingsViewportCleanup, settingsActionToolbar;
+let settingsViewportCleanup, settingsActionToolbar, cloudToolbar;
 
 const ANSWER_CHECK_SETTING_IDS = {
     blankPositive: 'answer-check-blank-positive',
@@ -960,12 +960,21 @@ function createSettingsPanel(options) {
                 <div class="form-section">
                     <div class="section-header"><h4>云端方案</h4></div>
                     <div class="section-body">
-                        <div class="mode-desc" id="cloud-status" role="status">首次使用请在工具站登录，然后回到本页。同步前可确认是否覆盖本地方案。</div>
-                        <div class="fp-embedded-action-choices">
-                            <button type="button" class="preset-btn" id="cloud-share">分享当前方案</button>
-                            <button type="button" class="preset-btn" id="cloud-list">拉取云端方案</button>
-                            <button type="button" class="preset-btn" id="cloud-sync">从云端同步更新</button>
-                            <button type="button" class="preset-btn" id="cloud-push">保存到云端</button>
+                        <div class="fp-embedded-setting-row">
+                            <strong id="cloud-current"></strong>
+                            <button type="button" class="fp-embedded-text-link" id="cloud-preset-open" data-fp-tooltip="在工具站整理、编辑或下载方案">管理云端方案</button>
+                        </div>
+                        <div class="mode-desc" id="cloud-status" role="status"></div>
+                        <div id="cloud-inbox" hidden>
+                            <button type="button" class="preset-btn" id="cloud-preset-receive" data-fp-tooltip="确认后导入并切换方案">接收云端方案</button>
+                        </div>
+                        <div class="fp-embedded-action-choices" id="cloud-actions">
+                            <button type="button" class="preset-btn" id="cloud-push" data-fp-tooltip="将当前方案保存到五加一账号">保存到云端</button>
+                            <button type="button" class="preset-btn" id="cloud-list" data-fp-tooltip="从账号中选择要使用的方案">打开云端方案</button>
+                            <button type="button" class="preset-btn" id="cloud-share" data-fp-tooltip="保存后生成分享码和链接">分享当前方案</button>
+                        </div>
+                        <div id="cloud-linked" hidden>
+                            <button type="button" class="fp-embedded-text-link" id="cloud-sync" data-fp-tooltip="确认后用云端版本替换本地内容">获取最新版本</button>
                         </div>
                         <div class="form-group" id="cloud-library" hidden>
                             <label for="cloud-files">我的云端方案</label>
@@ -973,9 +982,12 @@ function createSettingsPanel(options) {
                             <button type="button" class="preset-btn" id="cloud-pull">导入并切换</button>
                         </div>
                         <div class="form-group">
+                            <button type="button" id="cloud-import-toggle" class="fp-embedded-text-link" aria-controls="cloud-import-box" aria-expanded="false" data-fp-tooltip="输入他人发来的分享码或链接">使用分享码</button>
+                            <div id="cloud-import-box" hidden>
                             <label for="cloud-key">分享码或分享链接</label>
                             <input type="text" id="cloud-key" placeholder="输入分享码或粘贴链接" autocomplete="off" maxlength="256">
-                            <button type="button" class="preset-btn" id="cloud-import">导入并切换到分享方案</button>
+                            <button type="button" class="preset-btn" id="cloud-import">打开分享方案</button>
+                            </div>
                         </div>
                         <div id="cloud-result" hidden>
                             <div class="mode-desc">持有链接或分享码的人可以查看最新内容。在工具站取消分享后，两者同时失效。</div>
@@ -984,11 +996,7 @@ function createSettingsPanel(options) {
                             <div class="form-group"><label for="cloud-url">分享链接</label><input id="cloud-url" readonly>
                             <button type="button" class="preset-btn" id="cloud-copy-url">复制链接</button></div>
                         </div>
-                        <div class="fp-embedded-action-choices">
-                            <button type="button" class="preset-btn" id="cloud-preset-send">在工具站核对后上传</button>
-                            <button type="button" class="preset-btn" id="cloud-preset-open">管理云端方案</button>
-                            <button type="button" class="preset-btn" id="cloud-preset-receive">接收云端方案</button>
-                        </div>
+
                     </div>
                 </div>
                 <div class="form-section">
@@ -1709,17 +1717,28 @@ function createSettingsPanel(options) {
     }
 
     const presetFileInput = panel.querySelector('#import-preset-file');
-    const cloud = id => panel.querySelector('#cloud-' + id);
+    const cloudControls = new Map(Array.from(panel.querySelectorAll('[id^=cloud-]'), el => [el.id.slice(6), el]));
+    const cloud = id => cloudControls.get(id);
     const cloudStatus = message => { cloud('status').textContent = message; };
     let cloudBusy = false;
+    const refreshInbox = () => {
+        if (typeof MARKER_PRESET_IN === 'undefined') return;
+        const incoming = GM_getValue(MARKER_PRESET_IN);
+        cloud('inbox').hidden = !incoming || incoming.expires <= Date.now();
+        if (!cloud('inbox').hidden) cloud('preset-receive').textContent = '接收「' + incoming.document.name + '」';
+    };
+    panel.addEventListener('marker-account-refresh', refreshInbox);
+    window.addEventListener('focus', refreshInbox);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshInbox(); });
+    if (typeof GM_addValueChangeListener === 'function') GM_addValueChangeListener(MARKER_PRESET_IN, refreshInbox);
     const cloudErrors = {
-        sign_in_required: '请先登录五加一账号，再回到这里重试。',
+        sign_in_required: '未能连接账号，请重新选择刚才的操作并完成登录。',
         changed: '云端已更新，请先同步最新内容，再决定是否保存本地修改。',
-        missing_source: '当前账号下找不到原方案，请重新拉取云端方案。',
+        missing_source: '当前账号下找不到原方案，请重新打开云端方案。',
         invalid_preset: '请先保存完整的参考答案和评卷标准。',
         quota_exceeded: '云端空间不足，请先整理方案。',
         not_found: '方案已删除或分享已取消，请核对分享码。',
-        duplicate_name: '云端已有同名方案，请先拉取该方案，或为本地方案改名。',
+        duplicate_name: '云端已有同名方案，请先打开该方案，或为本地方案改名。',
         invalid_location: '请检查方案名称和所在文件夹。',
         storage_busy: '当前使用人数较多，请稍后重试。',
         item_limit: '方案数量已达上限，请先整理云端方案。'
@@ -1733,17 +1752,25 @@ function createSettingsPanel(options) {
         cloudBusy = true;
         cloud('result').hidden = true;
         try {
+            if (needsLogin && markerPresetSession()) {
+                try { await requestCloudPreset({ action: 'list' }); }
+                catch (err) { if (err.status !== 401) throw err; }
+            }
             if (needsLogin && !markerPresetSession()) {
                 const nonce = markerRandomHex(16);
                 GM_setValue(PRESET_CONNECT, { nonce, expires: Date.now() + 180000 });
-                cloudStatus('请在工具站登录五加一账号，完成后回到本页。');
-                GM_openInTab(MARKER_TOOLS_ORIGIN + '/#presets', { active: true, setParent: true });
-                for (let i = 0; i < 180 && !markerPresetSession() && GM_getValue(PRESET_CONNECT)?.nonce === nonce; i++)
-                    await new Promise(resolve => setTimeout(resolve, 1000));
-                if (!markerPresetSession()) throw Error('sign_in_required');
+                cloudStatus('正在连接五加一账号。请在工具站完成登录，然后返回阅卷页继续。');
+                const loginTab = GM_openInTab(MARKER_TOOLS_ORIGIN + '/#presets', { active: true, setParent: true });
+                const deadline = Date.now() + 180000;
+                while (Date.now() < deadline && !markerPresetSession() && GM_getValue(PRESET_CONNECT)?.nonce === nonce && !loginTab?.closed)
+                    await new Promise(resolve => setTimeout(resolve, 500));
+                if (!markerPresetSession()) {
+                    if (GM_getValue(PRESET_CONNECT)?.nonce === nonce) GM_deleteValue(PRESET_CONNECT);
+                    throw Error('sign_in_required');
+                }
             }
             if (!idle()) return cloudStatus('当前批改状态已变化，请重新操作。');
-            cloudStatus('正在读取云端方案…');
+            cloudStatus('正在处理「' + name + '」…');
             await action(name, idle);
         } catch (err) {
             cloudStatus(cloudErrors[err.code] || cloudErrors[err.message] || '暂时无法操作云端方案，请稍后重试。');
@@ -1762,6 +1789,7 @@ function createSettingsPanel(options) {
         if (!await showConfirmModal(prompt) || !idle()) return cloudStatus('已取消同步。');
         if (!await importSinglePreset(portable, { idle, replace: !!localName })) return cloudStatus('本地方案保持不变。');
         markerSource(name, { id: source.id, share: source.share, revision: doc.revision });
+        updateCloudSummary();
         cloudStatus('已切换到「' + name + '」。可随时同步最新内容。');
     }
     cloudClick('list', async () => {
@@ -1790,9 +1818,11 @@ function createSettingsPanel(options) {
         const prompt = share ? '分享「' + escapeSettingsHtml(name) + '」？持有链接或分享码的人将能查看题目、配图、答案、评分规则和后续更新。请确认没有学生个人信息。'
             : '将「' + escapeSettingsHtml(name) + '」保存到云端？若正在分享，分享内容也会更新。';
         if (!await showConfirmModal(prompt) || !idle()) return cloudStatus('已取消操作。');
+        cloudStatus(share ? '正在生成分享码…' : '正在保存到云端…');
         const doc = portableMarkerPreset(name, PresetManager.data.list[name]);
         const item = await publishMarkerPreset(doc, markerSource(name), share);
-        cloudStatus(share ? '分享已就绪。' : '已保存到云端。');
+        updateCloudSummary();
+        cloudStatus(share ? '分享已就绪。' : '「' + name + '」已保存到云端。');
         if (share) {
             cloud('code').value = item.code;
             cloud('url').value = MARKER_TOOLS_ORIGIN + '/#presets=' + item.share;
@@ -1804,7 +1834,12 @@ function createSettingsPanel(options) {
         try { await navigator.clipboard.writeText(input.value); cloudStatus('已复制。'); }
         catch (_) { input.focus(); input.select(); cloudStatus('内容已选中，请手动复制。'); }
     };
-    panel.querySelector('#cloud-preset-send').onclick = () => openMarkerPresets(true);
+    cloud('import-toggle').onclick = () => {
+        const box = cloud('import-box');
+        box.hidden = !box.hidden;
+        cloud('import-toggle').setAttribute('aria-expanded', String(!box.hidden));
+        if (!box.hidden) cloud('key').focus();
+    };
     panel.querySelector('#cloud-preset-open').onclick = () => openMarkerPresets(false);
     panel.querySelector('#cloud-preset-receive').onclick = async () => {
         if (window.aiGradingState.isRunning || window.aiGradingState.isPaused) return showToast('请先结束当前批改。');
@@ -1812,13 +1847,17 @@ function createSettingsPanel(options) {
         const incoming = GM_getValue(MARKER_PRESET_IN, null);
         if (!incoming || incoming.expires <= Date.now()) {
             GM_deleteValue(MARKER_PRESET_IN);
-            return showToast('请先在工具站选择方案，点击“发送到脚本”');
+            refreshInbox();
+            return showToast('请在工具站选择方案，点击“发送到阅卷页”。');
         }
         if (!await showConfirmModal(`接收方案「${escapeSettingsHtml(incoming.document.name)}」并切换到该方案？`)) return;
         if (await importSinglePreset(incoming.document, { idle: () => !window.aiGradingState.isRunning &&
             !window.aiGradingState.isPaused && !window.aiGradingState.hasUnsavedChanges })) {
             if (incoming.source) markerSource(incoming.document.name, incoming.source);
-            GM_deleteValue(MARKER_PRESET_IN);
+            if (GM_getValue(MARKER_PRESET_IN)?.expires === incoming.expires) GM_deleteValue(MARKER_PRESET_IN);
+            refreshInbox();
+            updateCloudSummary();
+            cloudStatus('已接收并切换到「' + incoming.document.name + '」。');
         }
     };
     // 注意：批改页的按钮在 shell 重组时动态创建，绑定放到重组完成后（见文件末尾 buildSettingsShell 内）
@@ -2256,6 +2295,7 @@ function openSettingsPanel() {
         if (typeof HomeworkAnalysis !== 'undefined') HomeworkAnalysis.mountSettings(panel);
         panel.style.setProperty('display', 'flex', 'important');
         settingsViewportCleanup ??= FivePlusOneEmbeddedUI.fitVisualViewport(panel, dockFloatingButtons);
+        cloudToolbar ??= FivePlusOneEmbeddedUI.enhanceToolbar(panel.querySelector('#cloud-actions'), { textLabels: true, moreLabel: '更多方案操作' });
         settingsActionToolbar ??= FivePlusOneEmbeddedUI.enhanceToolbar(panel.querySelector('.settings-secondary-actions'), {
             textLabels: true,
             moreLabel: '更多设置操作',
@@ -2283,6 +2323,8 @@ function closeSettingsPanel({ immediate = false } = {}) {
     }
     settingsViewportCleanup?.();
     settingsViewportCleanup = null;
+    cloudToolbar?.destroy();
+    cloudToolbar = null;
     settingsActionToolbar?.destroy();
     settingsActionToolbar = null;
     if (overlay) { overlay.style.opacity = '0'; overlay.style.pointerEvents = 'none'; }
@@ -2352,18 +2394,27 @@ function renderPresetDropdown() {
     select.value = PresetManager.data.active;
 }
 
+function updateCloudSummary() {
+    const name = PresetManager.data.active;
+    const source = typeof markerSource === 'function' && markerSource(name);
+    document.getElementById('cloud-current').textContent = '当前方案 · ' + name;
+    document.getElementById('cloud-linked').hidden = !source;
+    const saveButton = document.getElementById('cloud-push');
+    if (saveButton) saveButton.textContent = source?.share ? '保存为我的副本' : '保存到云端';
+    cloudToolbar?.layout();
+    document.getElementById('cloud-status').textContent = source?.share
+        ? '来自他人分享。保存副本后可独立修改。'
+        : source?.id ? '已关联云端。修改后请再次保存到云端。'
+            : '仅保存在本机。保存到云端后，可在其他电脑上打开。';
+}
+
 function fillFormFromActivePreset() {
     const shareResult = document.getElementById('cloud-result');
     if (shareResult) {
         shareResult.hidden = true;
         for (const id of ['cloud-code', 'cloud-url', 'cloud-key']) document.getElementById(id).value = '';
-        let source;
-        try { source = markerSource(PresetManager.data.active); }
-        catch (_) { /* 本地存储暂不可读时保留设置面板。 */ }
-        document.getElementById('cloud-status').textContent = source?.share
-            ? '已关联分享方案。同步时会读取分享者的最新版本。'
-            : source?.id ? '已关联我的云端方案。同步可取回最新内容，保存可上传本地修改。'
-                : '首次使用请在工具站登录，然后回到本页。同步前可确认是否覆盖本地方案。';
+        document.getElementById('cloud-library').hidden = true;
+        updateCloudSummary();
     }
     // 设置面板可能未创建（如在非阅卷页面），直接返回
     if (!document.getElementById('ai-grading-settings')) return;
