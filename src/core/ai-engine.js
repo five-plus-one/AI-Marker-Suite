@@ -1497,8 +1497,10 @@ function callAIOnce(prompt, base64DataArray, config, onStreamUpdate, extraImages
                 settled = true;
                 diagnosticOutcome = 'network-error';
                 if (diagnostic) reportTransport('network-error', res);
-                const error = Object.assign(new Error('网络连接中断，请检查网络后重试'), { code: 'AI_NETWORK' });
-                error.routeUnavailable = !hasResponse(res);
+                const responseStarted = hasResponse(res);
+                const error = Object.assign(new Error('网络连接中断，请检查网络后重试'), {
+                    code: 'AI_NETWORK', responseStarted, routeUnavailable: !responseStarted
+                });
                 rejectTransportFailure(error, res);
             },
             onabort(res) {
@@ -1507,7 +1509,10 @@ function callAIOnce(prompt, base64DataArray, config, onStreamUpdate, extraImages
                 diagnosticOutcome = 'cancelled';
                 if (diagnostic) reportTransport('aborted');
                 if (signal?.aborted) return reject(new Error('用户主动暂停'));
-                rejectTransportFailure(Object.assign(new Error('网络连接中断，请检查网络后重试'), { code: 'AI_NETWORK' }), res);
+                const responseStarted = hasResponse(res);
+                rejectTransportFailure(Object.assign(new Error('网络连接中断，请检查网络后重试'), {
+                    code: 'AI_NETWORK', responseStarted, routeUnavailable: !responseStarted
+                }), res);
             },
             ontimeout: function(res) {
                 if (settled) return;
@@ -1574,7 +1579,7 @@ function classifyTransientError(error, policy) {
     const msg = (error && error.message) || '';
     if (msg.indexOf('用户主动暂停') !== -1) return null;              // 用户操作，不重试
     if (error?.code === 'AI_CONTENT_FILTER') return '触发内容过滤';
-    if (error?.code === 'AI_NETWORK') return error.routeUnavailable ? '网络连接中断' : null;
+    if (error?.code === 'AI_NETWORK') return '网络连接中断';
     if (msg.indexOf('请求超时') !== -1) {
         // 超时时服务端可能仍在生成，重试会重复计费 —— 由 retryOnTimeout 控制
         return policy.retryOnTimeout ? '请求超时' : null;
@@ -1648,6 +1653,8 @@ async function callAI(prompt, base64DataArray, config, onStreamUpdate, extraImag
             return result;
         } catch (error) {
             withGradingModel(error, config);
+            // 已收到响应头或部分正文后，状态可能已被服务端消费。保留本次结果，
+            // 避免重复计费和重复写入。尚未收到响应的网络中断仍会进入重试。
             if (config.signal?.aborted || (line && (error.responseStarted || error.code === 'AI_RESPONSE_INCOMPLETE'))) throw error;
             const authOutage = line && error.code === 'AI_ROUTE_UNAVAILABLE';
             if (authOutage) {
