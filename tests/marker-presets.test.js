@@ -46,7 +46,7 @@ function bridge() {
         apiKey: 'private', scoring: { units: [{ label: '一', maxScore: 10, token: 'private' }] },
         studentAnswer: 'private', provider: { key: 'private' }
     };
-    const replies = [], window = { aiGradingState: {}, postMessage: data => replies.push(data),
+    const replies = [], window = { aiGradingState: {}, postMessage: data => data.type === 'marker-preset-result' ? replies.push(data) : assert.equal(data.type, 'marker-preset-ready'),
         addEventListener: (type, handler) => { window[type] = handler; } };
     window.top = window;
     const ctx = { window, crypto: { getRandomValues: webcrypto.getRandomValues.bind(webcrypto) },
@@ -123,4 +123,25 @@ test('过期上传失效，接收仅暂存并等待教师确认', () => {
     assert.ok(incoming.expires > Date.now());
     assert.equal(ctx.PresetManager.data.active, 'test');
     assert.equal(ctx.PresetManager.data.list['新方案'], undefined);
+});
+
+test('工具站与脚本沙箱使用不同窗口代理时支持双向传递', () => {
+    const { ctx, storage, send, replies } = bridge();
+    const page = ctx.unsafeWindow = {};
+    ctx.window.top = page;
+    page.top = {};
+    ctx.installMarkerPresetTransfer();
+    assert.equal(ctx.window.message, undefined);
+    page.top = page;
+    ctx.installMarkerPresetTransfer();
+    ctx.openMarkerPresets(true);
+    const read = { action: 'read', nonce: ctx.location.hash.slice('#presets=local-'.length) };
+    send(read, { source: {} });
+    send(read, { source: page, origin: 'https://example.org' });
+    assert.equal(replies.length, 0);
+    send(read, { source: page });
+    const document = replies.pop().document;
+    send({ action: 'receive', document }, { source: page });
+    assert.equal(replies.pop().ok, true);
+    assert.equal(storage.get('ai-marker-preset-incoming').document.name, document.name);
 });
