@@ -45,7 +45,11 @@ window.getChannelName=window.getBuildChannel=window.getBuildChannelLabel=()=> 'd
   assert(['mode-normal','answer-preview','rubric-preview','scoring-units-list'].every(id=>!document.getElementById(id).closest('.collapsed')),'常用批改设置直接展开');
   if(window.__captureBrowserFixture) await window.__captureBrowserFixture('grading-settings');
   document.querySelector('.settings-nav-item[data-page="plan"]').click();
-  assert(['cloud-preset-open','cloud-preset-send','cloud-preset-receive'].every(id=>document.getElementById(id).getClientRects().length),'云端方案操作位于方案页');
+  assert(['cloud-preset-open','cloud-push'].every(id=>document.getElementById(id).getClientRects().length),'云端方案操作位于方案页');
+  assert(document.getElementById('cloud-inbox').hidden && document.getElementById('cloud-linked').hidden,'本机方案仅展示可用操作');
+  document.getElementById('cloud-import-toggle').click();
+  assert(document.activeElement.id==='cloud-key','展开分享码后可直接输入');
+  document.getElementById('cloud-import-toggle').click();
   const originalMark = window.markUnsavedChanges;
   let dirty = 0;
   window.markUnsavedChanges = () => { dirty++; };

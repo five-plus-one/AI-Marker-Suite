@@ -79,6 +79,8 @@ function openMarkerPresets(send) {
     } catch (_) { showToast('暂时无法打开云端方案，请稍后重试'); }
 }
 
+let presetConnectionState = '';
+
 function installMarkerPresetTransfer() {
     const page = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
     if (page !== page.top || location.origin !== MARKER_TOOLS_ORIGIN || location.pathname !== '/') return;
@@ -86,6 +88,10 @@ function installMarkerPresetTransfer() {
         const data = event.data;
         if ((event.source !== window && event.source !== page) || event.origin !== MARKER_TOOLS_ORIGIN || data?.type !== 'marker-preset-transfer'
             || typeof data.id !== 'string' || data.id.length > 64 || !location.hash.startsWith('#presets')) return;
+        if (data.action === 'status') {
+            window.postMessage({ type: 'marker-preset-connection', state: presetConnectionState }, MARKER_TOOLS_ORIGIN);
+            return;
+        }
         const reply = { type: 'marker-preset-result', id: data.id, ok: false };
         try {
             if (data.action === 'read' && /^[a-f0-9]{32}$/.test(data.nonce) && location.hash === '#presets=local-' + data.nonce) {
@@ -138,16 +144,26 @@ async function finishPresetConnection() {
         || location.hash !== '#presets') return;
     const request = GM_getValue(PRESET_CONNECT);
     if (!request || request.expires <= Date.now()) return;
+    const announce = state => {
+        presetConnectionState = state;
+        window.postMessage({ type: 'marker-preset-connection', state }, MARKER_TOOLS_ORIGIN);
+    };
+    announce('pending');
     try {
         const response = await fetch(PRESET_ENDPOINT, { method: 'POST', credentials: 'same-origin', redirect: 'error',
             headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'authorize' }) });
-        if (!response.ok) return;
+        if (response.status === 401) return;
+        if (!response.ok) throw Error('connection_failed');
         const data = await response.json();
         if (GM_getValue(PRESET_CONNECT)?.nonce !== request.nonce || Date.now() >= request.expires
-            || !/^mps_[a-f0-9]{64}$/.test(data.grant) || !Number.isSafeInteger(data.expires)) return;
+            || !/^mps_[a-f0-9]{64}$/.test(data.grant) || !Number.isSafeInteger(data.expires)) throw Error('connection_failed');
         GM_setValue(PRESET_SESSION, { grant: data.grant, expires: data.expires });
         GM_deleteValue(PRESET_CONNECT);
-    } catch (_) { /* The grading tab keeps the sign-in action available. */ }
+        announce('ready');
+    } catch (_) {
+        if (GM_getValue(PRESET_CONNECT)?.nonce === request.nonce) GM_deleteValue(PRESET_CONNECT);
+        announce('failed');
+    }
 }
 
 async function requestCloudPreset(command) {
