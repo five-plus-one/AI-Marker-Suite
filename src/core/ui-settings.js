@@ -7,7 +7,7 @@ function saveQuestionOnboardingPreference(disabled) {
     } catch (_) { return false; }
 }
 
-let settingsViewportCleanup, settingsActionToolbar, cloudToolbar;
+let settingsViewportCleanup, settingsActionToolbar, cloudToolbar, inboxTimer;
 
 const ANSWER_CHECK_SETTING_IDS = {
     blankPositive: 'answer-check-blank-positive',
@@ -1730,7 +1730,7 @@ function createSettingsPanel(options) {
     panel.addEventListener('marker-account-refresh', refreshInbox);
     window.addEventListener('focus', refreshInbox);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshInbox(); });
-    const inboxTimer = setInterval(() => { if (!document.hidden && !cloudBusy) refreshInbox(); }, 1000);
+    inboxTimer = setInterval(() => { if (!document.hidden && !cloudBusy) refreshInbox(); }, 1000);
     const cloudErrors = {
         sign_in_required: '未能连接账号，请重新选择刚才的操作并完成登录。',
         changed: '云端已更新，请先同步最新内容，再决定是否保存本地修改。',
@@ -2321,7 +2321,7 @@ function closeSettingsPanel({ immediate = false } = {}) {
         panel.dispatchEvent(new Event('marker-quick-model-refresh'));
         panel.dispatchEvent(new Event('marker-wallet-refresh'));
     }
-    clearInterval(inboxTimer);
+    if (inboxTimer) { clearInterval(inboxTimer); inboxTimer = null; }
     settingsViewportCleanup?.();
     settingsViewportCleanup = null;
     cloudToolbar?.destroy();
