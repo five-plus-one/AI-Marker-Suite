@@ -104,7 +104,7 @@ function createMultiPaperGrader(adapter, config, mode = 'normal') {
             return { ...record, reviewRequired: true, retryReason: '暂未获得完整分数',
                 message: gradingFailureMessage(withGradingModel(missingGradingScore(), record.gradingModel)) };
         }
-        return { ...record, scores, score: finalScore, subScores: finalUnitScores || record.subScores,
+        return { ...record, scores, score: finalScore, adjustments: breakdown?.adjustments, subScores: finalUnitScores || record.subScores,
             message: answerStatus === 'partial' ? '部分作答不清，已保留可确认的得分' : '',
             blank: isExplicitlyBlankGradingResult(result), diligence: bonus > 0
                 ? { level: diligenceLevel, bonus, decayFactor: breakdown?.decayFactor || 0 } : null };

@@ -401,7 +401,7 @@ function openMarkdownEditor(options) {
     fileInput.addEventListener('change', function () {
         const files = fileInput.files;
         for (let i = 0; i < files.length; i++) {
-            addImageFromFile(files[i], textarea, images, schedulePreview);
+            addImageFromFile(files[i], textarea, images, schedulePreview, callConfig);
         }
         fileInput.value = '';
     });
@@ -1002,10 +1002,22 @@ function showAIRecognitionModal(imageBase64Array, targetImages, callConfig, onCo
         }
     }
 
+    const recognitionMeta = {
+        imageCount: Array.isArray(imageBase64Array) ? imageBase64Array.length : 0,
+        imageSizes: (imageBase64Array || []).map(function (item) { return typeof item === 'string' ? item.length : 0; }),
+        provider: callConfig?.provider || '',
+        model: callConfig?.model || '',
+        officialApiLine: callConfig?.officialApiLine || '',
+        hasApiKey: Boolean(callConfig?.apiKey || callConfig?.officialAccountId)
+    };
+    console.log('[AI识别] 准备调用模型', recognitionMeta);
+
     if (typeof callAI === 'function') {
-        callAI(recognitionPrompt, imageBase64Array, callConfig, function (fullText) {
-            var cleaned = fullText.replace(/^```markdown\s*/i, '').replace(/\s*```\s*$/, '');
-            throttledRender(cleaned);
+        Promise.resolve().then(function () {
+            return callAI(recognitionPrompt, imageBase64Array, callConfig, function (fullText) {
+                var cleaned = fullText.replace(/^```markdown\s*/i, '').replace(/\s*```\s*$/, '');
+                throttledRender(cleaned);
+            });
         }).then(function (fullText) {
             // 刷新节流期内的最终内容
             if (_throttleTimer) { clearTimeout(_throttleTimer); _throttleTimer = null; }
@@ -1016,9 +1028,10 @@ function showAIRecognitionModal(imageBase64Array, targetImages, callConfig, onCo
             confirmBtn.disabled = false;
             confirmBtn.textContent = '确认插入';
         }).catch(function (err) {
+            console.error('[AI识别] 请求失败', { error: err, meta: recognitionMeta });
             const failure = document.createElement('div');
             failure.style.cssText = 'color:#D93025;padding:20px;';
-            failure.textContent = '识别失败：' + gradingFailureMessage(err);
+            failure.textContent = '识别失败：' + gradingFailureMessage(err, '识别请求未完成，请重试');
             bodyEl.replaceChildren(failure);
         });
     } else {

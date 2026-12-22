@@ -57,7 +57,7 @@ function fixture(site = host) {
         if (topic.markingNum > 0) show('B');
     }
     show('A');
-    return { adapter, page, vm, image, layer, topic, show, saved, input, button, automatic, step };
+    return { adapter, page, root, vm, image, layer, topic, show, saved, input, button, automatic, step };
 }
 
 test('精准教学从我的进度进入解答题，按考试、阅卷组和题目区分任务', () => {
@@ -183,7 +183,7 @@ function classPaper() {
     return f;
 }
 
-test('知心慧学班级阅卷识别已阅卷并保留原分', async () => {
+test('知心慧学缺少原分副本时保留已阅分数', async () => {
     const { adapter, topic, layer, input, saved } = classPaper();
     topic.markedNum = 31;
     topic.markingNum = 0;
@@ -222,4 +222,102 @@ test('知心慧学班级阅卷校验班级、考试、题型与图片归属', ()
         change(f);
         assert.equal(f.adapter.prepareGrading(), false, String(change));
     }
+});
+
+function reviewedPaper(score = 3) {
+    const f = classPaper();
+    Object.assign(f.topic, { markedNum: 31, markingNum: 0 });
+    Object.assign(f.layer.answer, { status: 1, scoring: score, studentName: '学生甲' });
+    f.input.value = String(score);
+    f.vm.topicStudentListIndex = 0;
+    f.vm.topicStudentList = [[{ ...f.layer.answer }]];
+    f.button.click = () => {
+        f.saved.push(f.layer.answer.scoring);
+        f.vm.topicStudentList[0] = [{ ...f.layer.answer }];
+    };
+    return f;
+}
+
+test('班级回评可重新取图，逐份确认后改分并核对平台保存副本', async () => {
+    const { adapter, input, saved, topic } = reviewedPaper(0);
+    assert.equal(adapter.prepareGrading(), true);
+    assert.equal(adapter.requiresGradingConfirmation(), true);
+    const [url] = await adapter.gatherAnswerImages();
+    assert.equal(await adapter.fetchImageAsBase64(url), 'image');
+    assert.equal(await adapter.fillScores([2]), true);
+    assert.equal(input.value, '0');
+    assert.equal(await adapter.submitGrade(), false);
+    assert.equal(input.value, '0');
+    assert.equal(await adapter.fillScores([2]), true);
+    assert.equal(await adapter.submitGrade({ confirmedByUser: true }), true);
+    assert.equal(await adapter.submitGrade({ confirmedByUser: true }), false);
+    assert.equal(input.value, '2');
+    assert.deepEqual(saved, [2]);
+    assert.equal(topic.markingNum, 0);
+    assert.equal(adapter.getPostSubmitNotice(), '');
+    assert.equal(adapter.requiresGradingConfirmation(), false);
+});
+
+test('班级回评首次确认后自动进入下一份并继续改分', async () => {
+    const f = reviewedPaper(0);
+    const { adapter, input, layer, vm } = f;
+    assert.equal(adapter.prepareGrading(), true);
+    const [url] = await adapter.gatherAnswerImages();
+    assert.equal(await adapter.fillScores([2]), true);
+    assert.equal(await adapter.submitGrade({ confirmedByUser: true }), true);
+    f.show('B');
+    Object.assign(layer.answer, { status: 1, scoring: 1, studentName: '学生乙' });
+    input.value = '1';
+    vm.topicStudentList = [[{ ...layer.answer }]];
+    assert.equal(await adapter.waitForNextPaper(url), true);
+    assert.equal(adapter.requiresGradingConfirmation(), false);
+    await adapter.gatherAnswerImages();
+    assert.equal(await adapter.fillScores([2]), true);
+    assert.equal(await adapter.submitGrade(), true);
+});
+
+test('回评时换人、手工改分、保存副本未更新均不能确认成功', async () => {
+    for (const change of [f => f.show('B'), f => f.input.value = '1', f => f.vm.topicStudentList[0][0].scoring = 1,
+        f => f.button.click = () => {}, f => f.vm.query.clazzId = 'other']) {
+        const f = reviewedPaper();
+        f.adapter._gatheredPaperSnapshot = f.adapter._paperSnapshot();
+        assert.equal(await f.adapter.fillScores([3]), true);
+        change(f);
+        assert.equal(await f.adapter.submitGrade({ confirmedByUser: true }), false);
+        assert.deepEqual(f.saved, []);
+    }
+});
+
+test('班级阅卷按考试关联班级和题目，只按需读取与画布一致的可见学生姓名', () => {
+    const f = reviewedPaper();
+    const { adapter, vm, root } = f;
+    vm.examGroup = { examName: '语文测试', clazzes: [{ clazzId: '11', clazzName: '一班' }, { clazzId: vm.query.clazzId, clazzName: '二班' }] };
+    const query = root.querySelector;
+    const label = { getClientRects: () => [{}], innerText: '学生姓名：学生甲' };
+    root.querySelector = key => key === '.correct-jdt-stuname' ? label : query(key);
+    const info = adapter.getHomeworkContext();
+    assert.equal(info.assignment, '10');
+    assert.equal(info.group, vm.query.clazzId);
+    assert.equal(info.questionId, '30');
+    assert.equal(info.className, '二班');
+    assert.equal(info.studentName, undefined);
+    assert.equal(adapter.getHomeworkContext(true).studentName, '学生甲');
+    assert.equal(adapter.getHomeworkContext(true).studentId, 'A');
+    label.innerText = '学生姓名：学生乙';
+    assert.equal(adapter.getHomeworkContext(true), null);
+    label.getClientRects = () => [];
+    assert.equal(adapter.getHomeworkContext(true), null);
+    assert.equal(fixture().adapter.getHomeworkContext(true), null);
+});
+
+test('我的进度进入班级阅卷时等待平台选题，题号就绪后自动检测', async () => {
+    const { page, adapter } = classPaper();
+    const route = page.location.hash;
+    assert.equal(adapter.detectOnHashChange, true);
+    for (const path of ['#/marking/taskv2?examGroupId=10', route.replace('/30?', '/0?')]) {
+        page.location.hash = path;
+        assert.equal(await adapter.detectMarkingPage(), false);
+    }
+    page.location.hash = route;
+    assert.equal(await adapter.detectMarkingPage(), true);
 });

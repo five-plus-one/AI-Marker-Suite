@@ -39,6 +39,9 @@
  * @property {() => boolean} shouldInitialize
  *   脚本启动时调用，判断当前页面是否属于该平台（轻量级 URL 检查）
  *
+ * @property {boolean} [detectOnHashChange]
+ *   路由变化时立即检测阅卷页，由适配器等待评分控件就绪。
+ *
  * @property {() => Promise<boolean>} detectMarkingPage
  *   检测当前页面是否为批改页面（需包含答题卡图片和分数输入框）
  *

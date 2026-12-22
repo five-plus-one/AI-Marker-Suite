@@ -87,7 +87,7 @@ function grabFrom(src, name) {
     return m[0];
 }
 
-async function runMainFlow({ paperGuard, changePaper }) {
+async function runMainFlow({ paperGuard, changePaper, confirmStep }) {
     const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'core', 'main.js'), 'utf8');
     const engineSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'core', 'ai-engine.js'), 'utf8');
     const parts = [
@@ -117,6 +117,10 @@ async function runMainFlow({ paperGuard, changePaper }) {
         rubric: { text: '评分标准', images: [], format: 'plain' },
         scoring: { roundStep: 1, roundMethod: 'round' },
     };
+    if (confirmStep !== undefined) {
+        presetConfig.rubric.text = '答对一个给1分';
+        presetConfig.scoring.roundStep = 2;
+    }
     if (paperGuard !== undefined) presetConfig.paperGuard = paperGuard;
 
     const sandbox = {
@@ -150,7 +154,10 @@ async function runMainFlow({ paperGuard, changePaper }) {
             diligenceLevel: 0, subScores: null,
         }),
         recordOutputLimitOutcome: () => {},
+        showConfirmModal: async message => { calls.warning = message; return confirmStep; },
+        switchSettingsPage: page => { calls.page = page; },
         ScoreCalculator: {
+            rubricWarning: vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../src/core/score.js'), 'utf8') + '\nScoreCalculator.rubricWarning'),
             calculate: () => ({ finalScore: 8, finalUnitScores: null, bonus: 0, breakdown: { decayFactor: 0, accuracyScore: 8 } }),
         },
         showStreamPanel: () => {}, updateStreamPanel: () => {}, hideStreamPanel: () => {},
@@ -195,4 +202,14 @@ test('行为：enabled=true 且答卷未变化——放行零影响（复查命�
     assert.strictEqual(calls.gather, 2, '初始取图 + 校验复查一次（命中即返回，不再复查）');
     assert.strictEqual(calls.fill, 1, '未变化必须照常填分');
     assert.strictEqual(calls.dialog, 1);
+});
+
+test('旧方案步长冲突时，返回设置先于取图与填分，确认后可继续', async () => {
+    const cancel = await runMainFlow({ confirmStep: false });
+    assert.match(cancel.warning, /给1分.*2 分/);
+    assert.strictEqual(cancel.page, 'grading');
+    assert.strictEqual(cancel.gather, 0);
+    assert.strictEqual(cancel.fill, 0);
+    const proceed = await runMainFlow({ confirmStep: true });
+    assert.strictEqual(proceed.fill, 1);
 });
