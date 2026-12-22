@@ -103,7 +103,7 @@ test('多个括号子题不冒充父题，已配置子题不被父题重复计�
     assert.deepEqual(values(overlap), [null, 2]);
 });
 
-test('重复大题标签按评分单元顺序解析，不把同名小题合并', () => {
+test('带评分项标识的分数和评语按标识归属，支持乱序输出', () => {
     const duplicateConfig = {
         subQuestions: [
             { id: 'a', label: '13-1', maxScore: 1 },
@@ -118,17 +118,20 @@ test('重复大题标签按评分单元顺序解析，不把同名小题合并',
         '【作答状态】可辨认',
         '【答案复述】示例',
         '【评分依据】按评分单元逐项核对。',
-        '【评分依据】按评分单元逐项核对。',
-        'a（13-1）分数：1',
-        'b（13-1）分数：0',
+        'f（13-3）分数：0',
+        'b(13-1)分数：0',
+        'b(13-1)评语：结论有误',
         'c（13-2）分数：2',
         'd（13-2）分数：1',
         'e（13-3）分数：2',
-        'f（13-3）分数：0',
+        'a（13-1）分数：1',
+        'a（13-1）评语：步骤正确',
         '【得分】6'
     ].join('\n');
     const result = ctx.parseSubQuestionResponse(text, duplicateConfig);
     assert.deepEqual(values(result), [1, 0, 2, 1, 2, 0]);
+    assert.equal(result.subScores[0].comment, '步骤正确');
+    assert.equal(result.subScores[1].comment, '结论有误');
     assert.equal(result.score, 6);
 });
 
@@ -144,14 +147,35 @@ test('重复大题标签兼容旧模型的顺序式输出', () => {
     const text = [
         '【答案复述】示例',
         '【评分依据】按评分单元逐项核对。',
-        '【评分依据】按评分单元逐项核对。',
+        '13-2分数：2',
         '13-1分数：1',
         '13-1分数：0',
-        '13-2分数：2',
         '13-2分数：1',
         '【得分】4'
     ].join('\n');
     const result = ctx.parseSubQuestionResponse(text, duplicateConfig);
     assert.deepEqual(values(result), [1, 0, 2, 1]);
     assert.equal(result.score, 4);
+});
+
+test('同名分项数量不符或带标识的分项缺失时保留待核对状态', () => {
+    const duplicateConfig = {
+        subQuestions: [
+            { id: 'a', label: '13-1', maxScore: 3 },
+            { id: 'b', label: '13-1', maxScore: 3 },
+            { id: 'c', label: '13-2', maxScore: 3 },
+        ]
+    };
+    for (const [lines, expected] of [
+        [['13-1分数：1'], [null, null, 3]],
+        [['13-1分数：1', '13-1分数：2', '13-1分数：3'], [null, null, 3]],
+        [['b（13-1）分数：2', '13-1分数：1'], [null, 2, 3]],
+        [['a（13-1）分数：', 'b（13-1）分数：2'], [null, 2, 3]],
+        [['a（13-1）分数：1', 'a（13-1）分数：2', 'b（13-1）分数：2'], [null, 2, 3]]
+    ]) {
+        const text = ['【分数计算】', ...lines, '13-2分数：3', '【得分】6'].join('\n');
+        const result = ctx.parseSubQuestionResponse(text, duplicateConfig);
+        assert.deepEqual(values(result), expected);
+        assert.equal(result.score, null);
+    }
 });
