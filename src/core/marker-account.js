@@ -80,10 +80,11 @@ function openMarkerPresets(send) {
 }
 
 function installMarkerPresetTransfer() {
-    if (window !== window.top || location.origin !== MARKER_TOOLS_ORIGIN || location.pathname !== '/') return;
+    const page = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
+    if (page !== page.top || location.origin !== MARKER_TOOLS_ORIGIN || location.pathname !== '/') return;
     window.addEventListener('message', event => {
         const data = event.data;
-        if (event.source !== window || event.origin !== MARKER_TOOLS_ORIGIN || data?.type !== 'marker-preset-transfer'
+        if ((event.source !== window && event.source !== page) || event.origin !== MARKER_TOOLS_ORIGIN || data?.type !== 'marker-preset-transfer'
             || typeof data.id !== 'string' || data.id.length > 64 || !location.hash.startsWith('#presets')) return;
         const reply = { type: 'marker-preset-result', id: data.id, ok: false };
         try {
@@ -109,6 +110,7 @@ function installMarkerPresetTransfer() {
         } catch (_) { reply.ok = false; }
         window.postMessage(reply, MARKER_TOOLS_ORIGIN);
     });
+    if (location.hash.startsWith('#presets')) window.postMessage({ type: 'marker-preset-ready' }, MARKER_TOOLS_ORIGIN);
 }
 
 const PRESET_SESSION = 'aimarker-presets-session-v1';
