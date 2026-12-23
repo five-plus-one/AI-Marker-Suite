@@ -1,7 +1,7 @@
 // 小乐优阅：原生题块、评分项和答卷绑定，保存响应确认后继续。
 const XiaoleyouyueAdapter = {
     id: 'xiaoleyouyue', name: '小乐优阅', iconUrl: '',
-    urlPatterns: ['*://yy.eduer.co/pages/exam/review/review.aspx*'],
+    urlPatterns: ['https://yy.eduer.co/pages/exam/review/review.aspx*'],
     shouldInitialize() {
         return window.location.hostname === 'yy.eduer.co'
             && window.location.pathname === '/pages/exam/review/review.aspx';
@@ -60,24 +60,40 @@ const XiaoleyouyueAdapter = {
                     || Object.entries(pending.route).some(([k, v]) => data.getAll(k).length !== 1 || data.get(k) !== v)
                     || data.getAll('key').length !== 1 || data.getAll('scores').length !== 1 || data.getAll('code').length !== 1
                     || !Array.isArray(scores) || scores.length !== pending.scores.length
-                    || scores.some((s, i) => String(s?.id) !== pending.units[i].id || s.score !== pending.scores[i])) {
+                    || scores.some((s, i) => String(s.id) !== pending.units[i].id || s.score !== pending.scores[i])) {
                     pending.failed = true; xhr.abort(); return;
                 }
                 pending.request = xhr;
-                xhr.done(result => { pending.saved = !!result && [1, 2].includes(result.state); pending.failed = !pending.saved; });
+                xhr.done(result => {
+                    pending.saved = !!result && [1, 2].includes(result.state); pending.failed = !pending.saved;
+                    // 平台可能在 code=11 的保存响应中直接带回下一份答卷，
+                    // 此时不会再发送 code=10，需立即登记图片回执。
+                    if (pending.saved && result?.data?.key && Array.isArray(result.data.papers)) {
+                        this._paperReceipts ||= new Map();
+                        this._paperReceipts.set(result.data.key, { key: result.data.key, papers: result.data.papers });
+                        this._paper = this._paperReceipts.get(this._page().pageKey) || null;
+                    }
+                });
                 xhr.fail(() => { pending.failed = true; });
             }
             if (!data || !['3', '10', '21'].includes(data.get('code'))) return;
             const epoch = this._epoch = (this._epoch || 0) + 1;
             this._loading = true; this._observedRead = true; this._paper = null;
+            this._paperReceipts ||= new Map();
+            const currentKey = this._page().pageKey;
+            if (data.get('code') === '10' || !this._submitted || currentKey === this._submitted.paperKey) {
+                this._paperReceipts.delete(currentKey);
+            }
             xhr.done(result => {
-                if (this._epoch !== epoch) return;
-                this._loading = false;
                 const route = this._route();
                 if (data.get('code') === '10' && result?.state === 1 && result.data?.key && route
                     && Object.entries(route).every(([k, v]) => data.getAll(k).length === 1 && data.get(k) === v)) {
-                    this._paper = { key: result.data.key, papers: result.data.papers };
+                    // code=10 回执可能晚于后续 code=21/3 读取完成。按答卷键
+                    // 保存回执，避免后到的旧请求覆盖当前答卷。
+                    this._paperReceipts.set(result.data.key, { key: result.data.key, papers: result.data.papers });
+                    this._paper = this._paperReceipts.get(this._page().pageKey) || null;
                 }
+                if (this._epoch === epoch) this._loading = false;
             });
             xhr.fail(() => { if (this._epoch === epoch) this._loading = false; });
         });
@@ -89,7 +105,8 @@ const XiaoleyouyueAdapter = {
         if (!task || !this._observing || this._loading || w.pageLocking || w.pageExpandLoading || w.pageExpandOpen
             || !w.pageIsNew || typeof w.pageKey !== 'string' || !w.pageKey || this._blocked()
             || !Number.isInteger(w.pageIndex?.cur) || w.pageIndex.cur !== w.pageIndex.max) return null;
-        if (this._observedRead && this._paper?.key !== w.pageKey) return null;
+        const paper = this._paperReceipts?.get(w.pageKey) || this._paper;
+        if (this._observedRead && paper?.key !== w.pageKey) return null;
         const inputs = Array.from(w.document.querySelectorAll('.quickmenu > .qlist > li .score-input'));
         if (inputs.length !== task.units.length || inputs.some((el, i) => !this._visible(el) || el.disabled || el.readOnly
             || el.closest('li')?.firstElementChild?.textContent.trim() !== task.units[i].label
@@ -106,8 +123,8 @@ const XiaoleyouyueAdapter = {
                 || url.port || url.username || url.password || !url.searchParams.get('x-oss-process')?.startsWith('image/crop,')
                 || !img.complete || !this._visible(img) || img.naturalWidth !== size.width || img.naturalHeight !== size.height
                 || !(size.width > 0) || !(size.height > 0)
-                || this._paper && (this._paper.papers[i].path !== url.href
-                    || this._paper.papers[i].size?.width !== size.width || this._paper.papers[i].size?.height !== size.height)) return null;
+            || paper && (paper.papers[i].path !== url.href
+                || paper.papers[i].size?.width !== size.width || paper.papers[i].size?.height !== size.height)) return null;
             urls.push(url.href);
         }
         return { ...task, paperKey: w.pageKey, inputs, urls,
@@ -156,7 +173,7 @@ const XiaoleyouyueAdapter = {
         const s = this._state(), w = this._page(), fail = message => { this.lastFillError = message; return false; };
         if (!s || this._imageSnapshot?.identity !== s.identity
             || s.inputs.some((el, i) => el !== this._imageSnapshot.inputs[i])) return fail('答卷已切换，请重新批改');
-        if (!Array.isArray(scores) || scores.length !== s.units.length || Array.from(scores).some((score, i) => {
+        if (!Array.isArray(scores) || scores.length !== s.units.length || scores.some((score, i) => {
             const u = s.units[i];
             return typeof score !== 'number' || !Number.isFinite(score) || score < 0 || score > u.max
                 || Math.abs(score * 100 - Math.round(score * 100)) > 1e-7
@@ -202,12 +219,17 @@ const XiaoleyouyueAdapter = {
     async waitForNextPaper(_oldImageUrl, guard = {}) {
         const previous = this._submitted;
         if (!previous || guard.paperId && guard.paperId !== previous.identity || guard.taskId && guard.taskId !== previous.key) return false;
+        // 读取下一份时平台可能在同一答卷上重复发起 ReviewAction 请求。
+        // `_epoch` 用于让旧读取结果失效，不能参与这里的稳定性判断，否则
+        // 同一份新答卷会因为后台重复读取而一直被当成“仍在变化”。
         let candidate = null;
         for (let i = 0; i < 150; i++) {
             if (guard.signal?.aborted || this.getTaskIdentifier() !== previous.key) return false;
-            const s = this._state(), changed = s && s.paperKey !== previous.paperKey && s.identity !== previous.identity;
-            if (changed && candidate === s.identity) return true;
-            candidate = changed ? s.identity : null;
+            const s = this._state();
+            const stableKey = s && JSON.stringify([s.paperKey, s.urls]);
+            const changed = s && s.paperKey !== previous.paperKey && stableKey;
+            if (changed && candidate === stableKey) return true;
+            candidate = changed ? stableKey : null;
             await new Promise(resolve => setTimeout(resolve, 100));
         }
         return false;
