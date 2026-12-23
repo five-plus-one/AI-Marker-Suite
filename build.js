@@ -344,7 +344,7 @@ const BUILD_CONFIGS = [
                 '/^https?:\/\/\\d+\\.\\d+\\.\\d+\\.\\d+:\\d+\\//',  // IP:端口 部署（光大阅卷等）
             ],
             icon: 'https://www.zhixue.com/favicon.ico',
-            grant: ['GM_xmlhttpRequest', 'GM_setValue', 'GM_getValue', 'GM_listValues', 'GM_deleteValue', 'GM_registerMenuCommand', 'GM_openInTab', 'GM_addValueChangeListener', 'unsafeWindow'],
+            grant: ['GM_xmlhttpRequest', 'GM_setValue', 'GM_getValue', 'GM_listValues', 'GM_deleteValue', 'GM_addValueChangeListener', 'GM_removeValueChangeListener', 'GM_registerMenuCommand', 'GM_openInTab', 'unsafeWindow'],
             connect: [
                 'api.ai.five-plus-one.com',
                 'api-hk.ai.five-plus-one.com',

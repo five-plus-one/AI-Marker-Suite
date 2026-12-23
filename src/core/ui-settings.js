@@ -1743,20 +1743,63 @@ function createSettingsPanel(options) {
         storage_busy: '当前使用人数较多，请稍后重试。',
         item_limit: '方案数量已达上限，请先整理云端方案。'
     };
-    async function cloudAction(action, needsLogin = true) {
+    const cloudReady = () => {
+        const state = window.aiGradingState;
+        const batch = typeof activeMultiPaperReview === 'undefined' ? null : activeMultiPaperReview?.review.view();
+        return !state.isRunning && !isGradingContextCurrent(state.activeRun) && !state.hasUnsavedChanges
+            && (!batch || (!batch.submitting && (batch.paused || batch.stopped)));
+    };
+    let pendingCloudDraft;
+    function refreshCloudDraft() {
+        if (!pendingCloudDraft) return;
+        const { key, tab, doc, source, listener } = pendingCloudDraft;
+        const saved = GM_getValue(key);
+        if (saved?.document && saved.expires > Date.now() && !tab?.closed) return;
+        pendingCloudDraft = undefined;
+        if (typeof GM_removeValueChangeListener === 'function' && listener != null) GM_removeValueChangeListener(listener);
+        GM_deleteValue(key);
+        if (!saved?.result) return cloudStatus('可重新打开当前方案并保存到云端。');
+        const current = PresetManager.data.list[doc.name];
+        if (!current || !current.answer || !current.rubric || JSON.stringify(markerSource(doc.name)) !== JSON.stringify(source)
+            || JSON.stringify(portableMarkerPreset(doc.name, current)) !== JSON.stringify(doc)) {
+            return cloudStatus('云端已保存。请打开云端方案核对当前本地修改。');
+        }
+        markerSource(doc.name, saved.result);
+        updateCloudSummary();
+        cloudStatus('「' + doc.name + '」已保存到云端。');
+    }
+    window.addEventListener('focus', refreshCloudDraft);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshCloudDraft(); });
+    function openSavedPresetDraft(name) {
+        const doc = portableMarkerPreset(name, PresetManager.data.list[name]);
+        const source = markerSource(name);
+        pendingCloudDraft = { ...openMarkerPresetDraft(doc, source), doc, source };
+        if (typeof GM_addValueChangeListener === 'function' && typeof GM_removeValueChangeListener === 'function') {
+            pendingCloudDraft.listener = GM_addValueChangeListener(pendingCloudDraft.key, refreshCloudDraft);
+        }
+        cloudStatus('已在工具站打开「' + name + '」。请核对后保存到云端。');
+    }
+    async function cloudAction(action, openDraft = false) {
         if (cloudBusy) return;
         const state = window.aiGradingState;
         const name = PresetManager.data.active;
-        const idle = () => !state.isRunning && !state.isPaused && !state.hasUnsavedChanges && name === PresetManager.data.active;
-        if (!idle()) return cloudStatus(state.hasUnsavedChanges ? '请先保存当前方案的修改。' : '请先结束当前批改，再操作云端方案。');
+        const revision = gradingSettingsRevision();
+        const idle = () => cloudReady() && name === PresetManager.data.active && gradingSettingsRevision() === revision;
+        if (!idle()) return cloudStatus(state.hasUnsavedChanges ? '请先保存当前方案的修改。' : '请先暂停批改，再操作云端方案。');
+        refreshCloudDraft();
+        if (openDraft && pendingCloudDraft) return cloudStatus('请在已打开的工具站标签页确认保存。');
+        cancelGradingResume();
         cloudBusy = true;
         cloud('result').hidden = true;
         try {
-            if (needsLogin && markerPresetSession()) {
+            if (markerPresetSession()) {
                 try { await requestCloudPreset({ action: 'list' }); }
                 catch (err) { if (err.status !== 401) throw err; }
             }
-            if (needsLogin && !markerPresetSession()) {
+            if (!markerPresetSession() && openDraft && idle()) {
+                return openSavedPresetDraft(name);
+            }
+            if (!markerPresetSession()) {
                 const nonce = markerRandomHex(16);
                 GM_setValue(PRESET_CONNECT, { nonce, expires: Date.now() + 180000 });
                 cloudStatus('正在连接五加一账号。请在工具站完成登录，然后返回阅卷页继续。');
@@ -1773,10 +1816,13 @@ function createSettingsPanel(options) {
             cloudStatus('正在处理「' + name + '」…');
             await action(name, idle);
         } catch (err) {
+            if (openDraft && err.status === 401 && idle()) {
+                try { return openSavedPresetDraft(name); } catch (draftError) { err = draftError; }
+            }
             cloudStatus(cloudErrors[err.code] || cloudErrors[err.message] || '暂时无法操作云端方案，请稍后重试。');
         } finally { cloudBusy = false; }
     }
-    const cloudClick = (id, fn) => { cloud(id).onclick = () => cloudAction(fn); };
+    const cloudClick = (id, fn) => { cloud(id).onclick = () => cloudAction(fn, id === 'push'); };
     async function pullCloud(source, idle, localName) {
         const doc = await requestCloudPreset(source.share
             ? { action: 'open', share: source.share } : { action: 'read', id: source.id });
@@ -1842,8 +1888,12 @@ function createSettingsPanel(options) {
     };
     panel.querySelector('#cloud-preset-open').onclick = () => openMarkerPresets(false);
     panel.querySelector('#cloud-preset-receive').onclick = async () => {
-        if (window.aiGradingState.isRunning || window.aiGradingState.isPaused) return showToast('请先结束当前批改。');
-        if (window.aiGradingState.hasUnsavedChanges) return showToast('请先保存当前方案');
+        if (!cloudReady()) return showToast(window.aiGradingState.hasUnsavedChanges
+            ? '请先保存当前方案。' : '请先暂停批改，再接收云端方案。');
+        cancelGradingResume();
+        const name = PresetManager.data.active;
+        const revision = gradingSettingsRevision();
+        const idle = () => cloudReady() && PresetManager.data.active === name && revision === gradingSettingsRevision();
         const incoming = GM_getValue(MARKER_PRESET_IN, null);
         if (!incoming || incoming.expires <= Date.now()) {
             GM_deleteValue(MARKER_PRESET_IN);
@@ -1851,8 +1901,7 @@ function createSettingsPanel(options) {
             return showToast('请在工具站选择方案，点击“发送到阅卷页”。');
         }
         if (!await showConfirmModal(`接收方案「${escapeSettingsHtml(incoming.document.name)}」并切换到该方案？`)) return;
-        if (await importSinglePreset(incoming.document, { idle: () => !window.aiGradingState.isRunning &&
-            !window.aiGradingState.isPaused && !window.aiGradingState.hasUnsavedChanges })) {
+        if (await importSinglePreset(incoming.document, { idle: () => idle() && GM_getValue(MARKER_PRESET_IN)?.expires === incoming.expires })) {
             if (incoming.source) markerSource(incoming.document.name, incoming.source);
             if (GM_getValue(MARKER_PRESET_IN)?.expires === incoming.expires) GM_deleteValue(MARKER_PRESET_IN);
             refreshInbox();
@@ -1886,6 +1935,7 @@ function createSettingsPanel(options) {
                 if (!ok) { presetFileInput.value = ''; return; }
             }
             if (options.idle && !options.idle()) return false;
+            if (options.idle && window.aiGradingState.isPaused) stopAutoGrading();
             // 合并导入：只写入该方案，不影响其他方案/供应商/工作流
             // 导入净化（#296）+ 显式恢复意图解除只读降级（#297）
             PresetManager.data.list[importName] = PresetManager.sanitizePreset(data.preset);
