@@ -64,6 +64,27 @@ function portableMarkerPreset(name, source) {
     return { type: 'ai-marker-preset', name, preset };
 }
 
+const markerPresetRevision = /^[a-f0-9]{32}$/;
+
+function markerOwnedPresetLink(value) {
+    return typeof value?.id === 'string' && markerPresetRevision.test(value.id)
+        && typeof value.revision === 'string' && markerPresetRevision.test(value.revision)
+        ? { id: value.id, revision: value.revision } : null;
+}
+
+function openMarkerPresetDraft(document, source) {
+    const nonce = markerRandomHex(16);
+    const key = MARKER_PRESET_OUT + ':' + nonce;
+    GM_setValue(key, { document, source, expires: Date.now() + 600000 });
+    try {
+        const tab = GM_openInTab(MARKER_TOOLS_ORIGIN + '/#presets=local-' + nonce, { active: true, setParent: true });
+        return { key, tab };
+    } catch (error) {
+        GM_deleteValue(key);
+        throw error;
+    }
+}
+
 function openMarkerPresets(send) {
     try {
         let hash = '#presets';
@@ -94,13 +115,40 @@ function installMarkerPresetTransfer() {
         }
         const reply = { type: 'marker-preset-result', id: data.id, ok: false };
         try {
-            if (data.action === 'read' && /^[a-f0-9]{32}$/.test(data.nonce) && location.hash === '#presets=local-' + data.nonce) {
+            const localDraft = typeof data.nonce === 'string' && markerPresetRevision.test(data.nonce)
+                && location.hash === '#presets=local-' + data.nonce;
+            if (data.action === 'read' && localDraft) {
+                const key = MARKER_PRESET_OUT + ':' + data.nonce;
+                const draft = GM_getValue(key);
+                if (draft && draft.expires <= Date.now()) GM_deleteValue(key);
+                if (draft?.document && draft.expires > Date.now()) {
+                    reply.document = draft.document;
+                    reply.source = markerOwnedPresetLink(draft.source);
+                    reply.confirmable = true;
+                    reply.ok = true;
+                    window.postMessage(reply, MARKER_TOOLS_ORIGIN);
+                    return;
+                }
                 const saved = GM_getValue(MARKER_PRESET_OUT);
                 if (saved && saved.expires <= Date.now()) GM_deleteValue(MARKER_PRESET_OUT);
                 if (saved?.nonce === data.nonce && saved.expires > Date.now()) {
                     reply.document = saved.document;
                     reply.ok = true;
                     GM_deleteValue(MARKER_PRESET_OUT);
+                }
+            } else if (['saved', 'discard'].includes(data.action) && localDraft) {
+                const key = MARKER_PRESET_OUT + ':' + data.nonce;
+                const draft = GM_getValue(key);
+                const result = markerOwnedPresetLink(data.source);
+                if (draft?.document && draft.expires > Date.now()
+                    && (data.action === 'discard' || (result && (!draft.source?.id || draft.source.id === result.id)))) {
+                    GM_setValue(key, { expires: draft.expires, result: data.action === 'saved' ? result : null });
+                    if (data.action === 'saved' && !markerPresetSession()) {
+                        void authorizeMarkerPresets().then(auth => {
+                            if (auth && !markerPresetSession()) GM_setValue(PRESET_SESSION, auth);
+                        }).catch(() => {});
+                    }
+                    reply.ok = true;
                 }
             } else if (data.action === 'receive' && data.document?.type === 'ai-marker-preset') {
                 const document = portableMarkerPreset(data.document.name, data.document.preset);
@@ -138,6 +186,16 @@ function markerPresetSession() {
     return /^mps_[0-9a-f]{64}$/.test(auth?.grant) && auth.expires * 1000 > Date.now() ? auth : null;
 }
 
+async function authorizeMarkerPresets() {
+    const response = await fetch(PRESET_ENDPOINT, { method: 'POST', credentials: 'same-origin', redirect: 'error',
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'authorize' }) });
+    if (response.status === 401) return null;
+    if (!response.ok) throw Error('connection_failed');
+    const { grant, expires } = await response.json();
+    if (!/^mps_[a-f0-9]{64}$/.test(grant) || !Number.isSafeInteger(expires)) throw Error('connection_failed');
+    return { grant, expires };
+}
+
 // Only a recent request from the script can link the signed-in teacher portal.
 async function finishPresetConnection() {
     if (window !== window.top || location.origin !== MARKER_TOOLS_ORIGIN || location.pathname !== '/'
@@ -150,14 +208,10 @@ async function finishPresetConnection() {
     };
     announce('pending');
     try {
-        const response = await fetch(PRESET_ENDPOINT, { method: 'POST', credentials: 'same-origin', redirect: 'error',
-            headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'authorize' }) });
-        if (response.status === 401) return;
-        if (!response.ok) throw Error('connection_failed');
-        const data = await response.json();
-        if (GM_getValue(PRESET_CONNECT)?.nonce !== request.nonce || Date.now() >= request.expires
-            || !/^mps_[a-f0-9]{64}$/.test(data.grant) || !Number.isSafeInteger(data.expires)) throw Error('connection_failed');
-        GM_setValue(PRESET_SESSION, { grant: data.grant, expires: data.expires });
+        const auth = await authorizeMarkerPresets();
+        if (!auth) return;
+        if (GM_getValue(PRESET_CONNECT)?.nonce !== request.nonce || Date.now() >= request.expires) throw Error('connection_failed');
+        GM_setValue(PRESET_SESSION, auth);
         GM_deleteValue(PRESET_CONNECT);
         announce('ready');
     } catch (_) {
@@ -168,7 +222,7 @@ async function finishPresetConnection() {
 
 async function requestCloudPreset(command) {
     const auth = markerPresetSession();
-    if (!auth) throw Error('sign_in_required');
+    if (!auth) throw Object.assign(Error('sign_in_required'), { status: 401 });
     try {
         const result = await markerServiceRequest(PRESET_ENDPOINT, command, auth.grant, undefined, 'POST', 60000);
         if (markerPresetSession()?.grant !== auth.grant) throw Error('sign_in_required');
@@ -176,7 +230,7 @@ async function requestCloudPreset(command) {
     } catch (err) {
         if (err.status === 401) {
             if (markerPresetSession()?.grant === auth.grant) GM_deleteValue(PRESET_SESSION);
-            throw Error('sign_in_required');
+            throw Object.assign(Error('sign_in_required'), { status: 401 });
         }
         throw err;
     }
