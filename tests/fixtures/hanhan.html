@@ -35,7 +35,7 @@ window.GM_xmlhttpRequest = options => { queueMicrotask(() => options.onerror?.()
         let checks = 0, submissions = 0;
         const check = (value, message) => { checks++; if (!value) throw Error(message); };
         let onSave;
-        const saved = new Promise(resolve => { onSave = resolve; });
+        let saved = new Promise(resolve => { onSave = resolve; });
         document.querySelector('button').onclick = async () => {
             submissions++;
             const response = await fetch('/__fixture/save', {
@@ -138,6 +138,40 @@ window.GM_xmlhttpRequest = options => { queueMicrotask(() => options.onerror?.()
         check(!adapter.submitGrade() && submissions === 1, '同一份一键给分结果只交一次');
         check(await adapter.waitForNextPaper(oldImage, { paperWaitKeys }), '保存后识别同题下一份');
         check(JSON.stringify(question) === JSON.stringify(adapter.getQuestionContext()), '同题换卷保留题号基准');
+
+        const selectChoice = index => {
+            history.replaceState(null, '', '#/marking/grading?questionId=72&choiceIndex=' + index);
+        };
+        const chosen = { questionId: 72, choiceIndex: 0, score: 1 };
+        const alternate = { questionId: 72, choiceIndex: 1, score: 1 };
+        mark.readOverInfo = {
+            questionId: 72,
+            questions: [{ questionId: 73, choiceIndex: 0, score: 1 }, alternate, chosen],
+            urls: [image.src],
+            haveJoin: false,
+            autoSubmit: 1
+        };
+        mark.questionScore = null;
+        selectChoice(2);
+        check(!adapter.fillScores([1]) && mark.questionScore === null, '原站题目列表没有当前选做序号时等待');
+        selectChoice(0);
+        mark.readOverInfo.questions.push({ ...chosen });
+        check(!adapter.fillScores([1]) && mark.questionScore === null, '原站存在多个同题同选项时不填分');
+        mark.readOverInfo.questions.pop();
+        chosen.score = 0.5;
+        check(!adapter.fillScores([1]) && mark.questionScore === null, '分数不能超过当前选做题的满分');
+        check(adapter.fillScores([0.5]) && score.value === '0.5' && mark.questionScore === 0.5
+            && submissions === 1, '新版一键给分填入小数并等待确认');
+        chosen.score = 1;
+        check(adapter.fillScores([1]) && score.value === '1' && mark.questionScore === 1, '新版一键给分填写总分');
+        selectChoice(1);
+        check(!adapter.submitGrade() && submissions === 1, '切换选做题后旧结果不可提交');
+        selectChoice(0);
+        check(adapter.fillScores([1]), '重新读取当前选做题后可填写总分');
+        saved = new Promise(resolve => { onSave = resolve; });
+        check(adapter.submitGrade() && await saved && submissions === 2, '新版一键给分通过原站按钮提交一次');
+        check(!adapter.submitGrade() && submissions === 2, '新版一键给分确认后不重复提交');
+
         title.textContent = '第73题（2分）';
         check(adapter.getQuestionContext()?.question.endsWith(':73'), '题号变化可被识别');
         title.hidden = true;
