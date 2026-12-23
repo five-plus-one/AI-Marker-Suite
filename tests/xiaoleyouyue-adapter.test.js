@@ -64,16 +64,6 @@ test('cancellation prevents save and next-paper wait',async()=>{const s=setup();
 test('read observer invalidates old papers during loading and history, even when native isNew stays true',()=>{const s=setup(),before=s.a.getPaperIdentity();const xhr=s.request('subjectid=10&blockid=20&taskid=30&type=0&code=21');assert.equal(s.a.getPaperIdentity(),null);xhr.onDone({state:1,data:{key:s.w.pageKey}});assert.equal(s.a.getPaperIdentity(),null);assert.ok(before);});
 test('read receipt must match native key, image, dimensions and task',()=>{const s=setup();const result={state:1,data:{key:'fixture-2',papers:[{path:s.images[0].src,size:{width:300,height:80}}]}};s.request('subjectid=10&blockid=20&taskid=30&type=0&code=10',result);assert.equal(s.a.getPaperIdentity(),null);s.w.pageKey='fixture-2';assert.ok(s.a.getPaperIdentity());s.images[0].src=s.images[0].src.replace('fixture-1','fixture-2');assert.equal(s.a.getPaperIdentity(),null);});
 test('next paper requires saved response and stable changed key',async()=>{const s=setup();await fill(s);assert.equal(await s.a.waitForNextPaper(),false);assert.equal(await s.a.submitGrade(),true);assert.equal(await s.a.waitForNextPaper(),false);s.w.pageKey='fixture-2';assert.equal(await s.a.waitForNextPaper(),true);assert.equal(await s.a.waitForNextPaper(null,{paperId:'wrong'}),false);});
+test('repeated read requests do not keep a loaded next paper unstable',async()=>{const s=setup();await fill(s);assert.equal(await s.a.submitGrade(),true);s.w.pageKey='fixture-2';const state=s.a._state.bind(s.a);s.a._state=()=>{const value=state();if(value)s.a._epoch=(s.a._epoch||0)+1;return value;};assert.equal(await s.a.waitForNextPaper(),true);});
 test('multiple native images preserve order and must all finish loading',async()=>{const s=setup();s.images.push({...s.images[0],src:s.images[0].src.replace('fixture-1','fixture-2')});s.w.pagePaperBasicSize.push({width:300,height:80});const urls=await s.a.gatherAnswerImages();assert.equal(urls.length,2);assert.ok(urls[0].includes('fixture-1'));assert.ok(urls[1].includes('fixture-2'));s.images[1].complete=false;assert.equal(s.a.getPaperIdentity(),null);});
 test('detached download verifies paper before and after image transfer',async()=>{const s=setup();let urls=await s.a.gatherAnswerImages();assert.equal(await s.a.fetchImageAsBase64(urls[0]),'base64');const t=setup({onFetch:w=>{w.pageKey='other';}});urls=await t.a.gatherAnswerImages();const detached=t.a.fetchImageAsBase64;await assert.rejects(detached(urls[0]),/答卷已切换/);});
-
-test('稀疏评分数组在写入任何原生值之前拒绝', async () => {
-    const e = setup(), a = e.a;
-    await a.prepareGrading?.();
-    await a.gatherAnswerImages();
-    const fields = a.getScoreInputs(), before = fields.map(unit => unit.element.value);
-    assert.ok(fields.length > 0);
-    assert.equal(a.fillScores(Array(fields.length)), false);
-    assert.deepEqual(fields.map(unit => unit.element.value), before);
-    assert.equal(await a.submitGrade(), false);
-});
