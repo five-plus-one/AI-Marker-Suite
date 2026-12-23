@@ -71,7 +71,10 @@ const XiaoleyouyueAdapter = {
             const epoch = this._epoch = (this._epoch || 0) + 1;
             this._loading = true; this._observedRead = true; this._paper = null;
             this._paperReceipts ||= new Map();
-            this._paperReceipts.delete(this._page().pageKey);
+            const currentKey = this._page().pageKey;
+            if (data.get('code') === '10' || !this._submitted || currentKey === this._submitted.paperKey) {
+                this._paperReceipts.delete(currentKey);
+            }
             xhr.done(result => {
                 const route = this._route();
                 if (data.get('code') === '10' && result?.state === 1 && result.data?.key && route
