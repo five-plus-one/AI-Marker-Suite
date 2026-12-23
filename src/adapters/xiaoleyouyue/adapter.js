@@ -70,14 +70,18 @@ const XiaoleyouyueAdapter = {
             if (!data || !['3', '10', '21'].includes(data.get('code'))) return;
             const epoch = this._epoch = (this._epoch || 0) + 1;
             this._loading = true; this._observedRead = true; this._paper = null;
+            this._paperReceipts ||= new Map();
+            this._paperReceipts.delete(this._page().pageKey);
             xhr.done(result => {
-                if (this._epoch !== epoch) return;
-                this._loading = false;
                 const route = this._route();
                 if (data.get('code') === '10' && result?.state === 1 && result.data?.key && route
                     && Object.entries(route).every(([k, v]) => data.getAll(k).length === 1 && data.get(k) === v)) {
-                    this._paper = { key: result.data.key, papers: result.data.papers };
+                    // code=10 回执可能晚于后续 code=21/3 读取完成。按答卷键
+                    // 保存回执，避免后到的旧请求覆盖当前答卷。
+                    this._paperReceipts.set(result.data.key, { key: result.data.key, papers: result.data.papers });
+                    this._paper = this._paperReceipts.get(this._page().pageKey) || null;
                 }
+                if (this._epoch === epoch) this._loading = false;
             });
             xhr.fail(() => { if (this._epoch === epoch) this._loading = false; });
         });
@@ -89,7 +93,8 @@ const XiaoleyouyueAdapter = {
         if (!task || !this._observing || this._loading || w.pageLocking || w.pageExpandLoading || w.pageExpandOpen
             || !w.pageIsNew || typeof w.pageKey !== 'string' || !w.pageKey || this._blocked()
             || !Number.isInteger(w.pageIndex?.cur) || w.pageIndex.cur !== w.pageIndex.max) return null;
-        if (this._observedRead && this._paper?.key !== w.pageKey) return null;
+        const paper = this._paperReceipts?.get(w.pageKey) || this._paper;
+        if (this._observedRead && paper?.key !== w.pageKey) return null;
         const inputs = Array.from(w.document.querySelectorAll('.quickmenu > .qlist > li .score-input'));
         if (inputs.length !== task.units.length || inputs.some((el, i) => !this._visible(el) || el.disabled || el.readOnly
             || el.closest('li')?.firstElementChild?.textContent.trim() !== task.units[i].label
@@ -106,8 +111,8 @@ const XiaoleyouyueAdapter = {
                 || url.port || url.username || url.password || !url.searchParams.get('x-oss-process')?.startsWith('image/crop,')
                 || !img.complete || !this._visible(img) || img.naturalWidth !== size.width || img.naturalHeight !== size.height
                 || !(size.width > 0) || !(size.height > 0)
-                || this._paper && (this._paper.papers[i].path !== url.href
-                    || this._paper.papers[i].size?.width !== size.width || this._paper.papers[i].size?.height !== size.height)) return null;
+            || paper && (paper.papers[i].path !== url.href
+                || paper.papers[i].size?.width !== size.width || paper.papers[i].size?.height !== size.height)) return null;
             urls.push(url.href);
         }
         return { ...task, paperKey: w.pageKey, inputs, urls,
