@@ -64,7 +64,16 @@ const XiaoleyouyueAdapter = {
                     pending.failed = true; xhr.abort(); return;
                 }
                 pending.request = xhr;
-                xhr.done(result => { pending.saved = !!result && [1, 2].includes(result.state); pending.failed = !pending.saved; });
+                xhr.done(result => {
+                    pending.saved = !!result && [1, 2].includes(result.state); pending.failed = !pending.saved;
+                    // 平台可能在 code=11 的保存响应中直接带回下一份答卷，
+                    // 此时不会再发送 code=10，需立即登记图片回执。
+                    if (pending.saved && result?.data?.key && Array.isArray(result.data.papers)) {
+                        this._paperReceipts ||= new Map();
+                        this._paperReceipts.set(result.data.key, { key: result.data.key, papers: result.data.papers });
+                        this._paper = this._paperReceipts.get(this._page().pageKey) || null;
+                    }
+                });
                 xhr.fail(() => { pending.failed = true; });
             }
             if (!data || !['3', '10', '21'].includes(data.get('code'))) return;
