@@ -107,6 +107,7 @@ const HanhanAdapter = {
             const pending = this._oneClickFill;
             const native = element.readOnly && this._getOneClickScoreContext(element);
             if (!pending || !native || native.paper !== pending.paper || native.identity !== pending.identity
+                || native.question !== pending.question || pending.score > native.maxScore
                 || element.value.trim() === '' || Number(element.value) !== pending.score
                 || native.mark.questionScore !== pending.score) return false;
             this._oneClickFill = null;
@@ -154,6 +155,15 @@ const HanhanAdapter = {
         return [{ element: inputs[0], label: '总分', index: 0, maxScore: this._readQuestion()?.maxScore }];
     },
 
+    _readNativeQuestion(paper, questionId) {
+        if (paper.question?.score != null || !Array.isArray(paper.questions)) return paper.question;
+
+        const choiceIndex = new URLSearchParams(window.location.hash.split('?')[1] || '').get('choiceIndex');
+        const matches = paper.questions.filter(question => String(question?.questionId) === questionId
+            && (choiceIndex === null || String(question.choiceIndex) === choiceIndex));
+        return matches.length === 1 ? matches[0] : null;
+    },
+
     _getOneClickScoreContext(element) {
         const pageWindow = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
         const app = pageWindow.document.getElementById('app');
@@ -163,16 +173,17 @@ const HanhanAdapter = {
         const questionId = this._questionId();
         if (typeof store?.commit !== 'function' || !app.contains(element) || Number(mark?.markingType) !== 2
             || !questionId || !paper || String(paper.questionId ?? paper.question?.questionId) !== questionId
-            || mark.haveJoin || mark.IsSubItemscoring || mark.batchGrading || mark.markReview
+            || mark.haveJoin || paper.haveJoin || mark.IsSubItemscoring || mark.batchGrading || mark.markReview
             || mark.reviewProps?.readonly || mark.feedBack || paper.judged || paper.checked || Number(paper.scored) === 1) return null;
 
-        const maxScore = Number(paper.question?.score);
+        const question = this._readNativeQuestion(paper, questionId);
+        const maxScore = Number(question?.score);
         const nativeImages = new Set(MarkingPaper.imageKeys(Array.isArray(paper.urls) ? paper.urls : []));
         const displayed = MarkingPaper.snapshot(HANHAN_SELECTORS.ANSWER_IMAGE);
         if (!Number.isFinite(maxScore) || maxScore <= 0 || !displayed.ready
             || nativeImages.size !== new Set(displayed.keys).size
             || displayed.keys.some(key => !nativeImages.has(key))) return null;
-        return { store, mark, paper, maxScore, identity: displayed.identity };
+        return { store, mark, paper, question, maxScore, identity: displayed.identity };
     },
 
     fillScores(scores) {
@@ -203,7 +214,7 @@ const HanhanAdapter = {
             if (native.mark.questionScore !== score || !element.isConnected) return false;
             setter.call(element, score);
             if (element.value.trim() === '' || Number(element.value) !== score) return false;
-            this._oneClickFill = { paper: native.paper, identity: native.identity, score };
+            this._oneClickFill = { paper: native.paper, question: native.question, identity: native.identity, score };
             return true;
         }
 
