@@ -145,3 +145,60 @@ test('工具站与脚本沙箱使用不同窗口代理时支持双向传递', ()
     assert.equal(replies.pop().ok, true);
     assert.equal(storage.get('ai-marker-preset-incoming').document.name, document.name);
 });
+
+test('工具站待上传方案可跨刷新读取，保存后只回传有效关联', () => {
+    const { ctx, send, replies, storage } = bridge();
+    const source = { id: 'a'.repeat(32), revision: 'b'.repeat(32) };
+    const doc = ctx.portableMarkerPreset('测试', ctx.PresetManager.data.list.test);
+    ctx.installMarkerPresetTransfer();
+    const draft = ctx.openMarkerPresetDraft(doc, source);
+    const nonce = ctx.location.hash.slice('#presets=local-'.length);
+    send({ action: 'read', nonce });
+    assert.equal(replies.pop().confirmable, true);
+    send({ action: 'read', nonce });
+    const reply = replies.pop();
+    assert.equal(reply.document.name, '测试');
+    assert.equal(reply.source.id, source.id);
+    assert.doesNotMatch(JSON.stringify(reply), /private/);
+    send({ action: 'saved', nonce, source: { id: 'c'.repeat(32), revision: 'd'.repeat(32) } });
+    assert.equal(replies.pop().ok, false);
+    send({ action: 'saved', nonce, source: { id: source.id, revision: 'd'.repeat(32) } });
+    assert.equal(replies.pop().ok, true);
+    assert.equal(storage.get(draft.key).result.revision, 'd'.repeat(32));
+    send({ action: 'read', nonce });
+    assert.equal(replies.pop().ok, false);
+});
+
+test('暂停时可带草稿保存，进行中的批改和未保存编辑仍须先处理', async () => {
+    const { ctx, storage } = bridge();
+    const file = fs.readFileSync(path.join(__dirname, '../src/core/ui-settings.js'), 'utf8');
+    const section = file.slice(file.indexOf('    const cloudReady ='), file.indexOf('    const cloudClick', file.indexOf('    const cloudReady =')));
+    const statuses = [];
+    let cancelCount = 0;
+    Object.assign(ctx, {
+        cloudStatus: message => statuses.push(message),
+        cloud: () => ({}),
+        document: { addEventListener() {} },
+        isGradingContextCurrent: context => !!context?.manual,
+        gradingSettingsRevision: () => 1,
+        cancelGradingResume: () => { cancelCount++; }
+    });
+    vm.runInContext('const cloudErrors = {}; let cloudBusy = false;\n' + section, ctx);
+    const state = ctx.window.aiGradingState;
+    state.isRunning = true;
+    await ctx.cloudAction(() => assert.fail('must not upload'), true);
+    assert.match(statuses.pop(), /请先暂停/);
+    state.isRunning = false;
+    state.isPaused = true;
+    state.hasUnsavedChanges = true;
+    await ctx.cloudAction(() => assert.fail('must not upload'), true);
+    assert.match(statuses.pop(), /请先保存/);
+    state.hasUnsavedChanges = false;
+    storage.set('aimarker-presets-session-v1', { grant: 'mps_' + 'a'.repeat(64), expires: Math.floor(Date.now() / 1000) + 60 });
+    ctx.GM_xmlhttpRequest = ({ onload }) => onload({ status: 401, responseText: '{"error":"sign_in_required"}' });
+    await ctx.cloudAction(() => assert.fail('must wait for confirmation'), true);
+    assert.match(ctx.location.hash, /^#presets=local-[a-f0-9]{32}$/);
+    const nonce = ctx.location.hash.split('-').at(-1);
+    assert.equal(storage.get('ai-marker-preset-outgoing:' + nonce).document.name, 'test');
+    assert.equal(cancelCount, 1);
+});
