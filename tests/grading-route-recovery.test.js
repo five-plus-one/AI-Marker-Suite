@@ -191,7 +191,6 @@ test('已收到成功响应头、已输出或错误回调带有响应时保护�
         req => req.onerror({ responseHeaders: 'Content-Type: text/event-stream' }),
         req => { req.onprogress({ loaded: 128 }); req.onerror(); },
         req => { req.onreadystatechange({ readyState: 2, status: 500 }); req.onerror(); },
-        req => req.onabort(),
         req => { req.onprogress({ responseText: stream }); req.ontimeout(); },
         req => { req.onprogress({ responseText: stream }); req.onerror(); },
         req => { req.onprogress({ responseText: stream }); req.onload(outage()); },
@@ -203,6 +202,12 @@ test('已收到成功响应头、已输出或错误回调带有响应时保护�
         await assert.rejects(a.call(), error => error.code !== 'AI_ROUTE_UNAVAILABLE' && !/额外/.test(error.message));
         assert.deepEqual(a.urls, [primary]);
     }
+});
+
+test('未收到响应的网络中止按普通瞬态错误重试', async () => {
+    const a = setup(req => req.onabort(), ok);
+    assert.equal(await a.call(), '收到');
+    assert.deepEqual(a.urls, [primary, backup]);
 });
 
 test('计费限制、令牌失效或模型权限问题保留原因', async () => {

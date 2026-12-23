@@ -1230,7 +1230,9 @@ function callAIOnce(prompt, base64DataArray, config, onStreamUpdate, extraImages
         !officialModelAccess.ids.has(config.model)) {
         return Promise.reject(fail(Object.assign(new Error('当前令牌无权使用此模型，请切换模型'), { code: 'AI_MODEL_ACCESS' })));
     }
-    const signal = config.signal || window.aiGradingState.abortController?.signal;
+    const signal = config.signal || (config.gradingRequest
+        ? window.aiGradingState.abortController?.signal
+        : undefined);
     let abortRequest, timeout, diagnosticRequest, diagnosticUsage, diagnosticResponseText;
     let diagnosticOutcome = 'error';
     return new Promise((resolve, reject) => {
@@ -1495,8 +1497,10 @@ function callAIOnce(prompt, base64DataArray, config, onStreamUpdate, extraImages
                 settled = true;
                 diagnosticOutcome = 'network-error';
                 if (diagnostic) reportTransport('network-error', res);
-                const error = Object.assign(new Error('网络连接中断，请检查网络后重试'), { code: 'AI_NETWORK' });
-                error.routeUnavailable = !hasResponse(res);
+                const responseStarted = hasResponse(res);
+                const error = Object.assign(new Error('网络连接中断，请检查网络后重试'), {
+                    code: 'AI_NETWORK', responseStarted, routeUnavailable: !responseStarted
+                });
                 rejectTransportFailure(error, res);
             },
             onabort(res) {
@@ -1505,7 +1509,10 @@ function callAIOnce(prompt, base64DataArray, config, onStreamUpdate, extraImages
                 diagnosticOutcome = 'cancelled';
                 if (diagnostic) reportTransport('aborted');
                 if (signal?.aborted) return reject(new Error('用户主动暂停'));
-                rejectTransportFailure(Object.assign(new Error('网络连接中断，请检查网络后重试'), { code: 'AI_NETWORK' }), res);
+                const responseStarted = hasResponse(res);
+                rejectTransportFailure(Object.assign(new Error('网络连接中断，请检查网络后重试'), {
+                    code: 'AI_NETWORK', responseStarted, routeUnavailable: !responseStarted
+                }), res);
             },
             ontimeout: function(res) {
                 if (settled) return;
@@ -1572,7 +1579,7 @@ function classifyTransientError(error, policy) {
     const msg = (error && error.message) || '';
     if (msg.indexOf('用户主动暂停') !== -1) return null;              // 用户操作，不重试
     if (error?.code === 'AI_CONTENT_FILTER') return '触发内容过滤';
-    if (error?.code === 'AI_NETWORK') return error.routeUnavailable ? '网络连接中断' : null;
+    if (error?.code === 'AI_NETWORK') return '网络连接中断';
     if (msg.indexOf('请求超时') !== -1) {
         // 超时时服务端可能仍在生成，重试会重复计费 —— 由 retryOnTimeout 控制
         return policy.retryOnTimeout ? '请求超时' : null;
@@ -1596,7 +1603,10 @@ async function callAI(prompt, base64DataArray, config, onStreamUpdate, extraImag
         hasApiKey: Boolean(inputConfig.apiKey || inputConfig.officialAccountId),
         officialApiLine: inputConfig.officialApiLine || ''
     });
-    config = { ...inputConfig, signal: inputConfig.signal || gradingState?.abortController?.signal };
+    // 评分请求由主流程显式传入本轮 signal。编辑器中的 AI 识别和润色请求
+    // 不能继承已经结束或暂停的批改轮次，否则请求会在发出前直接被取消。
+    const gradingSignal = inputConfig.gradingRequest ? gradingState?.abortController?.signal : undefined;
+    config = { ...inputConfig, signal: inputConfig.signal || gradingSignal };
     if (typeof DiagnosticLog !== 'undefined') config.diagnosticCallId = DiagnosticLog.traceId();
     const selection = config.officialApiLine || (config.provider === '5plus1官方' ? getOfficialApiLine(config) : '');
     if (selection) await refreshOfficialApiRoutes();
@@ -1643,6 +1653,8 @@ async function callAI(prompt, base64DataArray, config, onStreamUpdate, extraImag
             return result;
         } catch (error) {
             withGradingModel(error, config);
+            // 已收到响应头或部分正文后，状态可能已被服务端消费。保留本次结果，
+            // 避免重复计费和重复写入。尚未收到响应的网络中断仍会进入重试。
             if (config.signal?.aborted || (line && (error.responseStarted || error.code === 'AI_RESPONSE_INCOMPLETE'))) throw error;
             const authOutage = line && error.code === 'AI_ROUTE_UNAVAILABLE';
             if (authOutage) {
