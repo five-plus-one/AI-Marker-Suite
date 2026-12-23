@@ -1934,7 +1934,6 @@ function createSettingsPanel(options) {
                 if (!ok) { presetFileInput.value = ''; return; }
             }
             if (options.idle && !options.idle()) return false;
-            if (options.idle && window.aiGradingState.isPaused) stopAutoGrading();
             // 合并导入：只写入该方案，不影响其他方案/供应商/工作流
             // 导入净化（#296）+ 显式恢复意图解除只读降级（#297）
             PresetManager.data.list[importName] = PresetManager.sanitizePreset(data.preset);
@@ -1943,6 +1942,10 @@ function createSettingsPanel(options) {
             if (typeof PresetManager.migrateAll === 'function') PresetManager.migrateAll();
             PresetManager._writeDisabled = false;
             if (PresetManager.save() === false) return;
+            if (options.idle) {
+                if (window.aiGradingState.isPaused) stopAutoGrading();
+                if (typeof activeMultiPaperReview !== 'undefined') activeMultiPaperReview?.dispose();
+            }
             if (typeof markerSource === 'function') markerSource(importName, null);
             renderPresetDropdown();
             fillFormFromActivePreset();
