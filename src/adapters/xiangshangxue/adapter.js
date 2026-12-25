@@ -1,17 +1,44 @@
-// 享尚学阅卷：沿用原生取图、给分与保存流程。
+// 享尚学阅卷：沿用原生取图、给分与保存流程；支持单卷阅卷与 xmyjbatch 批量阅卷。
+const XIANGSHANGXUE_HOSTS = new Set(['xinluolk.fjjxhl.com', 'lyyj.fjjxhl.com']);
+const XIANGSHANGXUE_BATCH_HOSTS = new Set(['xmyjbatch.fjjxhl.com']);
+const XIANGSHANGXUE_BATCH_IMG_HOSTS = new Set(['apptest.fjjxhl.com']);
+const XIANGSHANGXUE_BATCH_PATH = '/shiyue/xm/yuejuanApp/index.php/Home/Small/index';
+const XIANGSHANGXUE_BATCH_LIST_PATH = '/shiyue/xm/yuejuanApp/index.php/Home/Small/get_tea_listinfo';
+const XIANGSHANGXUE_BATCH_UPLOAD_PATH = '/shiyue/xm/yuejuanApp/index.php/Home/Small/piliang_upload_answer';
+const XIANGSHANGXUE_BATCH_ANOMALY_PATH = '/shiyue/xm/yuejuanApp/index.php/Home/Small/pc_mark_anomaly';
 const XiangshangxueAdapter = {
     id: 'xiangshangxue', name: '享尚学阅卷', iconUrl: '',
-    urlPatterns: ['*://xinluolk.fjjxhl.com/lypaper/Base/lyReadPaper.aspx*'],
+    urlPatterns: [
+        '*://xinluolk.fjjxhl.com/lypaper/Base/lyReadPaper.aspx*',
+        '*://lyyj.fjjxhl.com/lypaper/Base/lyReadPaper.aspx*',
+        '*://xmyjbatch.fjjxhl.com/shiyue/xm/yuejuanApp/index.php/Home/Small/index*'
+    ],
+    _isSingleRoute(page) {
+        return XIANGSHANGXUE_HOSTS.has(page?.location?.hostname)
+            && page.location.pathname === '/lypaper/Base/lyReadPaper.aspx';
+    },
+    _batchRoute(page) {
+        if (!XIANGSHANGXUE_BATCH_HOSTS.has(page?.location?.hostname)
+            || page.location.pathname !== XIANGSHANGXUE_BATCH_PATH) return null;
+        let url;
+        try { url = new URL(page.location.href); } catch (_) { return null; }
+        const q = url.searchParams;
+        const teaid = q.get('teaid'), teachercode = q.get('teachercode')?.trim();
+        if (q.getAll('teaid').length !== 1 || !/^[1-9]\d*$/.test(teaid || '')
+            || q.getAll('teachercode').length !== 1 || !teachercode) return null;
+        return { teaid, teachercode };
+    },
     shouldInitialize() {
-        return window.location.hostname === 'xinluolk.fjjxhl.com'
-            && window.location.pathname === '/lypaper/Base/lyReadPaper.aspx';
+        return this._isSingleRoute(window) || !!this._batchRoute(window);
+    },
+    isMultiPaperMode() {
+        return !!this._batchRoute(window);
     },
     _page() {
         const root = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
         try {
             const page = root;
-            return page?.location.hostname === 'xinluolk.fjjxhl.com'
-                && page.location.pathname === '/lypaper/Base/lyReadPaper.aspx' ? page : null;
+            return this._isSingleRoute(page) || this._batchRoute(page) ? page : null;
         } catch (_) { return null; }
     },
     _visible(el) {
@@ -48,6 +75,7 @@ const XiangshangxueAdapter = {
             key: JSON.stringify([route, question, units, allowed, integer]) };
     },
     _observe() {
+        if (this.isMultiPaperMode()) return this._observeBatch();
         const w = this._page();
         if (!w?.jQuery?.ajax || this._observedPage === w) return;
         const adapter = this, ajax = w.jQuery.ajax;
@@ -114,7 +142,8 @@ const XiangshangxueAdapter = {
         const d = w.document;
         if (['selecttea', 'backmarkwindow', 'errorsubmitwindow', 'box5', 'box6', 'box7', 'selectwindow'].some(id => this._visible(d.getElementById(id)))) return null;
         const images = Array.from(d.querySelectorAll('#myimg img.teaimg'));
-        const parts = String(w.teapics || '').split(';').filter(Boolean);
+        const teapicsRaw = typeof w.teapics === 'string' ? w.teapics : (d.getElementById('teapics')?.value || '');
+        const parts = String(teapicsRaw).split(';').filter(Boolean);
         if (!images.length || images.length !== parts.length) return null;
         const urls = [];
         for (const img of images) {
@@ -129,9 +158,9 @@ const XiangshangxueAdapter = {
         return { ...task, page: w, paper: String(w.paperrowid), position: String(w.teapos), pjsign: String(w.pjsign), urls,
             identity: JSON.stringify([task.key, String(w.paperrowid), String(w.teapos), String(w.pjsign), this._epoch, urls]) };
     },
-    getTaskIdentifier() { return this._task()?.key || null; },
-    getPaperIdentity() { return this._state()?.identity || null; },
-    isMarkingPage() { return !!this._state(); },
+    getTaskIdentifier() { return this.isMultiPaperMode() ? (this._batchTask()?.key || null) : (this._task()?.key || null); },
+    getPaperIdentity() { return this.isMultiPaperMode() ? null : (this._state()?.identity || null); },
+    isMarkingPage() { return this.isMultiPaperMode() ? !!this.readMultiPaperSnapshot() : !!this._state(); },
     async detectMarkingPage() {
         for (let i = 0; i < 75; i++) {
             if (this.isMarkingPage()) return true;
@@ -140,11 +169,19 @@ const XiangshangxueAdapter = {
         return false;
     },
     getScoreInputs() {
+        if (this.isMultiPaperMode()) {
+            const t = this._batchTask();
+            return t ? [{ index: 0, label: t.question, maxScore: t.max, roundStep: t.step }] : [];
+        }
         const s = this._state();
         return s ? s.units.map((u, index) => ({ element: s.inputs[index], index, label: u.label, maxScore: u.max,
             roundStep: s.integer ? 1 : 0.01 })) : [];
     },
     getQuestionContext() {
+        if (this.isMultiPaperMode()) {
+            const t = this._batchTask();
+            return t ? { question: t.question, units: [{ label: t.question, maxScore: t.max }] } : null;
+        }
         const t = this._task();
         return t ? { question: t.question, units: t.units.map(u => ({ label: u.label, maxScore: u.max })) } : null;
     },
@@ -156,8 +193,21 @@ const XiangshangxueAdapter = {
         return !auto.checked && this.getPaperIdentity() === s.identity;
     },
     async gatherAnswerImages() { this._imageSnapshot = this._state(); return this._imageSnapshot?.urls.slice() || []; },
-    async fetchImageAsBase64(url, signal) {
-        const a = XiangshangxueAdapter, snapshot = a._imageSnapshot;
+    async fetchImageAsBase64(url, signal, options) {
+        const a = XiangshangxueAdapter;
+        if (a.isMultiPaperMode()) {
+            const owner = () => {
+                const batch = a.readMultiPaperSnapshot();
+                const row = batch?.papers.find(p => p.imageUrls.includes(url));
+                return row && JSON.stringify([batch.taskKey, row.key, row.revision]);
+            };
+            const id = owner();
+            if (!id || signal?.aborted) throw Error('答卷已切换，请重新读取');
+            const data = await fetchImageAsBase64(url, signal, { ...options, autoRefreshOn403: false });
+            if (signal?.aborted || owner() !== id) throw Error('答卷已切换，请重新读取');
+            return data;
+        }
+        const snapshot = a._imageSnapshot;
         if (!snapshot || !snapshot.urls.includes(url) || a.getPaperIdentity() !== snapshot.identity) throw Error('答卷已切换，请重新读取');
         const data = await fetchImageAsBase64(url, signal);
         if (a.getPaperIdentity() !== snapshot.identity) throw Error('答卷已切换，请重新读取');
@@ -221,9 +271,305 @@ const XiangshangxueAdapter = {
         }
         return false;
     },
-    isRegradeMode() { const w = this._page(); return !!w && (Number(w.gettype) !== 1 || Number(w.xmod) !== 0 || !!w.isSwitchPaper); }
+    isRegradeMode() {
+        if (this.isMultiPaperMode()) return false;
+        const w = this._page();
+        return !!w && (Number(w.gettype) !== 1 || Number(w.xmod) !== 0 || !!w.isSwitchPaper);
+    },
+    isGradingTaskComplete() {
+        if (!this.isMultiPaperMode()) return false;
+        const w = this._page(), vm = this._batchVm();
+        return !!this._batchComplete && !!this._batchRoute(w) && Array.isArray(vm?.ruleForm?.tableData) && vm.ruleForm.tableData.length === 0;
+    },
+    _batchVm() {
+        const w = this._page();
+        return w && this._batchRoute(w) ? (w.document.getElementById('app')?.__vue__ || null) : null;
+    },
+    _batchTask() {
+        const w = this._page(), route = this._batchRoute(w), vm = this._batchVm();
+        if (!route || !vm) return null;
+        const question = String(vm.smallcode ?? '').trim();
+        const max = this._number(vm.fullscore);
+        const step = this._number(vm.step);
+        if (!question || !(max > 0) || !(step > 0)) return null;
+        const examname = String(vm.examname ?? '').trim();
+        const key = JSON.stringify([this.id, 'batch', route.teaid, route.teachercode, examname, question, max, step]);
+        return { route, question, max, step, examname, key };
+    },
+    _parseBatchUploadPayload(raw) {
+        if (raw && typeof raw === 'object') {
+            return {
+                teaid: String(raw.teaid ?? ''),
+                teachercode: String(raw.teachercode ?? ''),
+                studentArr: Array.isArray(raw.student_arr) ? raw.student_arr : null
+            };
+        }
+        if (typeof raw === 'string') {
+            const params = new URLSearchParams(raw);
+            if (params.getAll('teaid').length !== 1 || params.getAll('teachercode').length !== 1) return null;
+            const rows = new Map();
+            for (const [k, v] of params.entries()) {
+                const m = /^student_arr\[(\d+)\]\[(examcode|score)\]$/.exec(k);
+                if (!m) continue;
+                const idx = Number(m[1]);
+                if (!rows.has(idx)) rows.set(idx, {});
+                const row = rows.get(idx);
+                if (Object.prototype.hasOwnProperty.call(row, m[2])) return null;
+                row[m[2]] = v;
+            }
+            const studentArr = [];
+            for (let i = 0; i < rows.size; i++) {
+                if (!rows.has(i)) return null;
+                studentArr.push(rows.get(i));
+            }
+            return { teaid: params.get('teaid'), teachercode: params.get('teachercode'), studentArr };
+        }
+        return null;
+    },
+    _observeBatch() {
+        const w = this._page();
+        if (!w?.jQuery?.ajax || this._observedPage === w) return;
+        const adapter = this, ajax = w.jQuery.ajax;
+        this._observedPage = w;
+        this._batchLoading = false;
+        this._batchEpoch = (this._batchEpoch || 0) + 1;
+        this._batchReceipt = null;
+        this._batchComplete = false;
+        w.jQuery.ajax = function (options, ...args) {
+            let url;
+            try { url = new URL(options?.url, w.location.href); } catch (_) { return ajax.call(this, options, ...args); }
+            if (url.origin !== w.location.origin) return ajax.call(this, options, ...args);
+            const path = url.pathname;
+            const isList = path === XIANGSHANGXUE_BATCH_LIST_PATH;
+            const isUpload = path === XIANGSHANGXUE_BATCH_UPLOAD_PATH;
+            const isAnomaly = path === XIANGSHANGXUE_BATCH_ANOMALY_PATH;
+            if (!isList && !isUpload && !isAnomaly) return ajax.call(this, options, ...args);
+
+            const pending = isUpload ? adapter._batchSaving : null;
+            if (isUpload && pending) {
+                const method = String(options.type || options.method || 'GET').toUpperCase();
+                const payload = adapter._parseBatchUploadPayload(options.data);
+                const routeNow = adapter._batchRoute(w);
+                const valid = !pending.dispatched && method === 'POST' && !pending.signal?.aborted
+                    && pending.isCurrent() && routeNow?.teaid === pending.route.teaid
+                    && routeNow?.teachercode === pending.route.teachercode
+                    && adapter.getTaskIdentifier() === pending.taskKey
+                    && payload && payload.teaid === pending.route.teaid
+                    && payload.teachercode === pending.route.teachercode
+                    && Array.isArray(payload.studentArr) && payload.studentArr.length === pending.entries.length
+                    && payload.studentArr.every((item, i) => {
+                        const rawScore = item?.score;
+                        const num = rawScore === '' || rawScore == null ? NaN : Number(rawScore);
+                        return String(item?.examcode ?? '') === pending.entries[i].key
+                            && Number.isFinite(num) && Math.abs(num - pending.entries[i].score) < 1e-7;
+                    });
+                if (!valid) {
+                    pending.finish('blocked');
+                    return false;
+                }
+                pending.onDispatch?.();
+                pending.dispatched = true;
+            }
+
+            const epoch = adapter._batchEpoch = (adapter._batchEpoch || 0) + 1;
+            if (isList || isUpload) adapter._batchLoading = true;
+            const success = options.success, error = options.error, complete = options.complete;
+            return ajax.call(this, { ...options,
+                success(result, ...rest) {
+                    if (isList && adapter._batchEpoch === epoch) {
+                        adapter._batchLoading = false;
+                        if (result && typeof result === 'object' && Number(result.code) === 200 && Array.isArray(result.data)) {
+                            adapter._batchReceipt = result.data.map(item => ({
+                                examcode: String(item?.examcode ?? ''),
+                                urls: Array.isArray(item?.data) ? item.data.map(d => String(d?.url ?? '')) : []
+                            }));
+                            adapter._batchComplete = result.data.length === 0;
+                        } else {
+                            adapter._batchReceipt = null;
+                            adapter._batchComplete = false;
+                        }
+                    } else if (isUpload) {
+                        if (adapter._batchEpoch === epoch) adapter._batchLoading = false;
+                        if (pending) {
+                            const ok = result && typeof result === 'object' && Number(result.code) === 200
+                                && adapter._page() === w && adapter.getTaskIdentifier() === pending.taskKey;
+                            pending.finish(ok ? 'saved' : 'unknown');
+                        }
+                    } else if (isAnomaly && Number(result?.code) === 200) {
+                        adapter._batchEpoch = (adapter._batchEpoch || 0) + 1;
+                        adapter._batchReceipt = null;
+                    }
+                    try { return success?.call(this, result, ...rest); }
+                    finally { if ((isList || isUpload) && adapter._batchEpoch === epoch) adapter._batchLoading = false; }
+                },
+                error(...rest) {
+                    if ((isList || isUpload) && adapter._batchEpoch === epoch) adapter._batchLoading = false;
+                    if (pending) pending.finish('unknown');
+                    return error?.apply(this, rest);
+                },
+                complete(...rest) {
+                    if ((isList || isUpload) && adapter._batchEpoch === epoch) adapter._batchLoading = false;
+                    return complete?.apply(this, rest);
+                }
+            }, ...args);
+        };
+    },
+    _batchBlocked(w, vm) {
+        if (this._batchLoading || vm.dataloading || vm.tableloading || vm.picDialog || vm.ansDialog || vm.showImageViewer) return true;
+        return Array.from(w.document.querySelectorAll(
+            '.el-loading-mask, .el-dialog__wrapper, .el-message-box__wrapper, .el-image-viewer__wrapper'
+        )).some(el => this._visible(el));
+    },
+    _batch() {
+        this._observeBatch();
+        const w = this._page(), task = this._batchTask(), vm = this._batchVm();
+        if (!task || !vm || this._observedPage !== w || this._batchBlocked(w, vm) || this._batchComplete) return null;
+        const tableData = vm.ruleForm?.tableData;
+        const cards = Array.from(w.document.querySelectorAll('ul.paperList > li'));
+        if (!Array.isArray(tableData) || !tableData.length || cards.length !== tableData.length) return null;
+        const receipt = this._batchReceipt;
+        if (receipt && receipt.length !== tableData.length) return null;
+        const seen = new Set(), papers = [];
+        for (let i = 0; i < cards.length; i++) {
+            const item = tableData[i], card = cards[i];
+            const key = String(item?.examcode ?? '').trim();
+            if (!key || seen.has(key) || !this._visible(card) || !Array.isArray(item.data) || !item.data.length) return null;
+            if (receipt && receipt[i]?.examcode !== key) return null;
+            seen.add(key);
+            const imgs = Array.from(card.querySelectorAll('.flex1 img'));
+            if (imgs.length !== item.data.length) return null;
+            const urls = [];
+            for (let j = 0; j < imgs.length; j++) {
+                const img = imgs[j];
+                let url, dataUrl, receiptUrl;
+                try {
+                    url = new URL(img.src);
+                    dataUrl = new URL(item.data[j]?.url, w.location.href);
+                    if (receipt && receipt[i]?.urls[j]) receiptUrl = new URL(receipt[i].urls[j], w.location.href);
+                } catch (_) { return null; }
+                const allowedHost = url.origin === w.location.origin
+                    || XIANGSHANGXUE_BATCH_IMG_HOSTS.has(url.hostname)
+                    || XIANGSHANGXUE_HOSTS.has(url.hostname);
+                if (!allowedHost || (url.protocol !== 'https:' && url.protocol !== 'http:')
+                    || url.href !== dataUrl.href
+                    || (receiptUrl && receiptUrl.href !== url.href)
+                    || !this._visible(img) || !img.complete || !(img.naturalWidth > 0) || !(img.naturalHeight > 0)) return null;
+                urls.push(url.href);
+            }
+            const input = card.querySelector('.numberDom input.el-input__inner');
+            if (!input || !this._visible(input) || input.disabled || input.readOnly) return null;
+            const label = card.querySelector('.paperTop span')?.textContent.trim() || ('序号 ' + (i + 1));
+            const revision = JSON.stringify([key, this._batchEpoch || 0, urls]);
+            papers.push({ key, revision, label, imageUrls: urls, item, card, input });
+        }
+        const papernum = String(vm.papernum ?? '').trim();
+        const button = Array.from(w.document.querySelectorAll('button.optionBtn1'))
+            .find(el => el.textContent.includes('提交批改结果')) || null;
+        const ready = !!button && this._visible(button) && !button.disabled
+            && /^[1-9]\d*$/.test(papernum) && Number(papernum) <= 200;
+        return { task, vm, page: w, button, papers, ready };
+    },
+    readMultiPaperSnapshot() {
+        const batch = this._batch();
+        if (!batch) return null;
+        return {
+            taskKey: batch.task.key,
+            question: batch.task.question,
+            maxScore: batch.task.max,
+            step: batch.task.step,
+            allowMaxScore: true,
+            papers: batch.papers.map(({ key, revision, label, imageUrls }) => ({ key, revision, label, imageUrls })),
+            submissionReady: batch.ready,
+            submitTogether: true
+        };
+    },
+    getMultiPaperWaitingMessage() { return '请等待当前批次答卷和图片加载完成'; },
+    prepareMultiPaper() {
+        return this._batch()?.ready ? '' : this.getMultiPaperWaitingMessage();
+    },
+    async submitMultiPaperGroup(group) {
+        const batch = this._batch();
+        if (!batch?.ready || this._batchSaving || group.signal?.aborted || !group.isCurrent()
+            || group.taskKey !== batch.task.key || group.papers.length !== batch.papers.length) return 'blocked';
+        const targets = new Map(group.papers.map(p => [p.key, p]));
+        const entries = batch.papers.map(paper => {
+            const target = targets.get(paper.key);
+            const score = target?.scores?.[0];
+            if (!target || target.revision !== paper.revision || target.scores?.length !== 1
+                || typeof score !== 'number' || !Number.isFinite(score)
+                || score < 0 || score > batch.task.max
+                || Math.abs(score * 100 - Math.round(score * 100)) > 1e-7
+                || (score !== batch.task.max && Math.abs(score / batch.task.step - Math.round(score / batch.task.step)) > 1e-7)) {
+                return null;
+            }
+            return { ...paper, score };
+        });
+        if (entries.some(v => !v)) return 'blocked';
+
+        const previousScores = entries.map(e => e.item.stu_score);
+        let outcome = 'blocked';
+        let dispatched = false;
+        try {
+            for (const entry of entries) {
+                entry.item.stu_score = entry.score;
+            }
+            batch.vm.$forceUpdate?.();
+            await new Promise(resolve => typeof batch.vm.$nextTick === 'function' ? batch.vm.$nextTick(resolve) : setTimeout(resolve, 0));
+
+            const afterFill = this._batch();
+            if (!afterFill?.ready || afterFill.button !== batch.button || afterFill.task.key !== group.taskKey
+                || afterFill.papers.length !== entries.length || group.signal?.aborted || !group.isCurrent()
+                || afterFill.papers.some((paper, i) => {
+                    const inputVal = paper.input.value;
+                    return paper.revision !== entries[i].revision || paper.item !== entries[i].item
+                        || Math.abs(Number(paper.item.stu_score) - entries[i].score) > 1e-7
+                        || !paper.input.isConnected || inputVal === '' || !Number.isFinite(Number(inputVal))
+                        || Math.abs(Number(inputVal) - entries[i].score) > 1e-7;
+                })) {
+                return 'blocked';
+            }
+
+            outcome = await new Promise(resolve => {
+                let settled = false;
+                const finish = status => {
+                    if (settled) return;
+                    settled = true;
+                    clearTimeout(dispatchTimer);
+                    clearTimeout(responseTimer);
+                    resolve(status);
+                };
+                const dispatchTimer = setTimeout(() => {
+                    if (!this._batchSaving?.dispatched) finish('blocked');
+                }, 1500);
+                const responseTimer = setTimeout(() => {
+                    finish(this._batchSaving?.dispatched ? 'unknown' : 'blocked');
+                }, 20000);
+                this._batchSaving = {
+                    route: batch.task.route,
+                    taskKey: batch.task.key,
+                    entries,
+                    signal: group.signal,
+                    isCurrent: group.isCurrent,
+                    onDispatch() { dispatched = true; group.onDispatch?.(); },
+                    dispatched: false,
+                    finish
+                };
+                batch.button.click();
+            });
+            return outcome;
+        } finally {
+            this._batchSaving = null;
+            if (outcome === 'blocked' && !dispatched) {
+                entries.forEach((entry, i) => { entry.item.stu_score = previousScores[i]; });
+                batch.vm.$forceUpdate?.();
+            }
+        }
+    }
 };
 if (XiangshangxueAdapter.shouldInitialize()) {
     XiangshangxueAdapter._observe();
+    if (XiangshangxueAdapter.isMultiPaperMode()) {
+        document.addEventListener('DOMContentLoaded', () => XiangshangxueAdapter._observe(), { once: true });
+    }
     window.__AI_MARKER_ADAPTER__ = XiangshangxueAdapter;
 }

@@ -3,7 +3,7 @@
 
 const SCRIPT_CONFIG = {
     /** 当前脚本版本号，修改此处即可同步更新所有引用 */
-    VERSION: '1.21.78.2',
+    VERSION: '1.21.79.5',
 
     /** 轻量级更新检查 UL（优先使用，~1KB）—— stable 渠道默认值 */
     MANIFEST_URL: 'https://auto-update.aimarking.five-plus-one.com/ota/manifest.json',
@@ -36,8 +36,9 @@ const SCRIPT_CONFIG = {
     /** 默认 AI 端点 */
     DEFAULT_ENDPOINT: 'https://api.ai.five-plus-one.com/v1/chat/completions',
     SHANGHAI_ENDPOINT: 'https://api-sh.ai.five-plus-one.com/v1/chat/completions',
-    API_MODELS_URL: 'https://api.aimarking.five-plus-one.com/v1/api-models.json',
+    API_MODELS_URL: 'https://api.aimarking.five-plus-one.com/v2/api-models.json',
     API_ROUTING_URL: 'https://api.aimarking.five-plus-one.com/v1/api-endpoints.json',
+    API_NOTICES_URL: 'https://api.aimarking.five-plus-one.com/v1/api-notices.json',
 
     /** 默认模型 */
     DEFAULT_MODEL: 'aimarker-fast',
@@ -47,8 +48,16 @@ const SCRIPT_CONFIG = {
      * 运行时从远端 manifest.json 加载，此处作为构建时的数据源
      */
     CHANGELOG: {
+        '1.21.79.5': [
+            '【新平台】希沃魔方智慧考阅（晨计阅卷系统，teacher.chenji100.com）支持在线阅卷，自动识别答卷切图、当前题满分与步长，点击分值并确认提交换卷。',
+            '【新平台】享尚学阅卷新增支持 lyyj.fjjxhl.com 单小题与多小题阅卷，以及 xmyjbatch.fjjxhl.com 批量阅卷（同屏多卷评分与整批提交）。',
+            '【新平台】小乐优阅新增支持 yy.2tt.net 域名入口，并支持单评初评与批量阅卷整批提交。',
+            '【新功能】支持云端公告（弹窗与顶部横幅，支持 Markdown 与定向推送）及旧版本更新提醒与停用保护。',
+            '【优化】全新浅色模型选择器支持快捷档、国产模型分组、实时闲时倍率与左侧详情菜单，双评竖向直出并内联常用参数；内置各模型默认思考深度与可调档位，提高默认回答长度上限至 4096，添加第三方供应商改用独立配置弹窗。',
+            '【修复】云教智学支持带括号等非纯数字小题号与更多答题卡图片路径；出现“当前任务已过期”弹窗时自动停止批改并点击“刷新任务”重新获取答卷。'
+        ],
         '1.21.78.2': [
-            '【修复】小乐优阅提交后直接返回下一份答卷时，助手可以继续批改，不再误报加载超时。',
+            '【修复】小乐优阅提交后直接返回下一份答卷时，助手可以继续批改，不再误报加载超时。'
         ],
         '1.21.78.1': [
             '【修复】暂停批改后可以保存、分享或切换云端方案。',
