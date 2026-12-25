@@ -14,7 +14,9 @@ function setup(options = {}) {
     keyboard.nextElementSibling = { click() { keyboard.checked = true; } };
     const url = 'https://yyaitantao.oss-cn-shenzhen.aliyuncs.com/fixture-1.png?x-oss-process=image%2Fcrop%2Cw_300%2Ch_80%2Cx_0%2Cy_0';
     const images = [{ src: url, complete: true, naturalWidth: 300, naturalHeight: 80, getClientRects: () => [1] }];
-    const w = { location: new URL('https://yy.eduer.co/pages/exam/review/review.aspx?subjectid=10&blockid=20&id=30&type=0'),
+    const host = options.host || 'yy.eduer.co';
+    const path = options.path || '/pages/exam/review/review.aspx';
+    const w = { location: new URL(`https://${host}${path}?subjectid=10&blockid=20&id=30&type=0`),
         HTMLInputElement: Input, pageQuestionList: [{id:40,title:'17(3.4)',score:3,step:{type:0,score:''},koufen:false}],
         pageKey:'fixture-1', pageIndex:{cur:8,max:8},pageIsNew:true,pageLocking:false,
         pagePaperBasicSize:[{width:300,height:80}],getComputedStyle:()=>({display:'block',visibility:'visible'}),
@@ -70,3 +72,198 @@ test('late paper receipt survives an interleaved read request',async()=>{const s
 test('save response with next paper is accepted without a follow-up read',async()=>{let next;const s=setup({response:{state:1,data:{key:'fixture-2',papers:[{path:'https://yyaitantao.oss-cn-shenzhen.aliyuncs.com/fixture-2.png?x-oss-process=image%2Fcrop%2Cw_300%2Ch_80%2Cx_0%2Cy_0',size:{width:300,height:80}}]}},onSaveResponse:w=>{next=w;w.pageKey='fixture-2';w.document.querySelectorAll('.review_body > ul > li > img')[0].src='https://yyaitantao.oss-cn-shenzhen.aliyuncs.com/fixture-2.png?x-oss-process=image%2Fcrop%2Cw_300%2Ch_80%2Cx_0%2Cy_0';}});await fill(s);assert.equal(await s.a.submitGrade(),true);assert.ok(next);assert.equal(await s.a.waitForNextPaper(),true);});
 test('multiple native images preserve order and must all finish loading',async()=>{const s=setup();s.images.push({...s.images[0],src:s.images[0].src.replace('fixture-1','fixture-2')});s.w.pagePaperBasicSize.push({width:300,height:80});const urls=await s.a.gatherAnswerImages();assert.equal(urls.length,2);assert.ok(urls[0].includes('fixture-1'));assert.ok(urls[1].includes('fixture-2'));s.images[1].complete=false;assert.equal(s.a.getPaperIdentity(),null);});
 test('detached download verifies paper before and after image transfer',async()=>{const s=setup();let urls=await s.a.gatherAnswerImages();assert.equal(await s.a.fetchImageAsBase64(urls[0]),'base64');const t=setup({onFetch:w=>{w.pageKey='other';}});urls=await t.a.gatherAnswerImages();const detached=t.a.fetchImageAsBase64;await assert.rejects(detached(urls[0]),/答卷已切换/);});
+
+test('稀疏评分数组在写入任何原生值之前拒绝', async () => {
+    const e = setup(), a = e.a;
+    await a.prepareGrading?.();
+    await a.gatherAnswerImages();
+    const fields = a.getScoreInputs(), before = fields.map(unit => unit.element.value);
+    assert.ok(fields.length > 0);
+    assert.equal(a.fillScores(Array(fields.length)), false);
+    assert.deepEqual(fields.map(unit => unit.element.value), before);
+    assert.equal(await a.submitGrade(), false);
+});
+
+test('兼容 yy.2tt.net 域名完成完整初评与换卷，并拒绝非阅卷路径或近似域名', async () => {
+    const s = setup({ host: 'yy.2tt.net' });
+    assert.equal(s.a.shouldInitialize(), true);
+    assert.equal(s.a.isMarkingPage(), true);
+    assert.ok(s.a.getTaskIdentifier());
+    assert.equal(await fill(s, [2]), true);
+    assert.equal(await s.a.submitGrade(), true);
+    assert.equal(JSON.parse(s.sent().get('scores'))[0].score, 2);
+    s.w.pageKey = 'fixture-2';
+    assert.equal(await s.a.waitForNextPaper(), true);
+
+    for (const opts of [
+        { host: 'yy.2tt.net.example.com' },
+        { host: 'yy.2tt.net.example.com', path: '/pages/exam/review/review_batch.aspx' },
+        { host: 'yy.2tt.net', path: '/manage/index' },
+        { host: 'yy.2tt.net', path: '/pages/exam/review/list.aspx' },
+    ]) {
+        const bad = setup(opts);
+        assert.equal(bad.a, undefined);
+    }
+});
+
+function setupBatch(options = {}) {
+    const host = options.host || 'yy.2tt.net';
+    const url = new URL(`https://${host}/pages/exam/review/review_batch.aspx?subjectid=10&blockid=20&id=30&type=0`);
+    const questions = options.questions || [{ id: 40, title: '二.21', score: 6, step: { type: 0, score: '' }, koufen: false }];
+    const display = { value: options.display || '4' };
+    const auto = { checked: options.autoChecked ?? true };
+    const hide = { checked: options.hideChecked ?? true };
+    const filter = [], requests = [], cache = new WeakMap();
+    let clicks = 0;
+    const mkBtn = (card, value) => {
+        const classes = new Set();
+        const btn = {
+            isConnected: true,
+            getClientRects: () => [1],
+            getAttribute: name => name === 'data-value' ? String(value) : null,
+            classList: {
+                add: c => classes.add(c),
+                remove: c => classes.delete(c),
+                contains: c => classes.has(c),
+            },
+            click() {
+                card._buttons.forEach(b => b.classList.remove('current'));
+                classes.add('current');
+                jQuery(card).data('score', Number(value));
+            },
+        };
+        return btn;
+    };
+    const mkCard = key => {
+        const imgUrl = `https://yyaitantao.oss-cn-shenzhen.aliyuncs.com/${key}.png?x-oss-process=image%2Fcrop%2Cw_300%2Ch_80%2Cx_0%2Cy_0&x-oss-date=example`;
+        const img = { src: imgUrl, complete: true, naturalWidth: 300, naturalHeight: 80, getClientRects: () => [1] };
+        const card = {
+            classList: { contains: c => c === 'paperitem' },
+            getClientRects: () => [1],
+            getAttribute: name => name === 'data-key' ? key : null,
+            _buttons: [],
+            querySelector(sel) {
+                if (sel === '.keyboard > .current') return card._buttons.find(b => b.classList.contains('current')) || null;
+                return null;
+            },
+            querySelectorAll(sel) {
+                if (sel === '.keyboard > li[bin-event="item_score"]') return card._buttons;
+                if (sel === '.piclist > img') return [img];
+                return [];
+            },
+        };
+        card._buttons = [6, 0, 1, 2, 3, 4, 5, 6, -1].map(v => mkBtn(card, v));
+        cache.set(card, { key });
+        return card;
+    };
+    const cards = (options.keys || ['0_101', '0_102']).map(mkCard);
+    function jQuery(el) {
+        if (!cache.has(el)) cache.set(el, {});
+        const row = cache.get(el);
+        return {
+            data(k, ...args) { return args.length ? (row[k] = args[0]) : row[k]; },
+            removeData(k) { delete row[k]; },
+        };
+    }
+    jQuery.ajaxPrefilter = fn => filter.push(fn);
+    function request(data) {
+        const xhr = { done(fn) { this.onDone = fn; return this; }, fail(fn) { this.onFail = fn; return this; }, abort() { this.aborted = true; } };
+        for (const fn of filter) fn({ type: 'POST', url: '/pages/ReviewAction.ashx', data }, { data }, xhr);
+        requests.push({ xhr, data: new URLSearchParams(data) });
+        return xhr;
+    }
+    const button = {
+        getClientRects: () => [1],
+        getAttribute: () => null,
+        click() {
+            clicks++;
+            const papers = cards.map(card => ({
+                key: card.getAttribute('data-key'),
+                scores: [{ id: questions[0].id, score: jQuery(card).data('score') }],
+            }));
+            const p = new URLSearchParams({
+                subjectid: '10', blockid: '20', taskid: '30', type: '0', code: '11',
+                num: display.value, papers: JSON.stringify(papers),
+            });
+            options.mutate?.(p);
+            const xhr = request(p.toString());
+            if (xhr.aborted || options.noResponse) return;
+            if (options.fail) xhr.onFail?.();
+            else xhr.onDone?.(options.result || { state: 1, data: { papers: [] } });
+        },
+    };
+    const w = {
+        location: url, pageQuestionList: questions, pageLocking: false,
+        getComputedStyle: () => ({ display: 'block', visibility: 'visible' }),
+        jQuery, $: jQuery, layui: { form: { render() {} } },
+        document: {
+            addEventListener() {},
+            querySelector(sel) {
+                return ({
+                    'select[name="display_num"]': display,
+                    'a[bin-event="submit"]': button,
+                    'input[name="chk_auto_submit"]': auto,
+                    'input[name="chk_hide_scored_paper"]': hide,
+                })[sel] || null;
+            },
+            querySelectorAll(sel) {
+                if (sel.startsWith('.layui-layer')) return [];
+                if (sel === '.review_body > ul > li') return cards;
+                return [];
+            },
+        },
+    };
+    vm.runInNewContext(source, {
+        window: w, document: w.document, unsafeWindow: w, URL, URLSearchParams,
+        setTimeout: fn => { queueMicrotask(fn); return 1; }, clearTimeout() {},
+        fetchImageAsBase64: async () => 'base64-batch',
+    });
+    return { a: w.__AI_MARKER_ADAPTER__, w, cards, auto, hide, display, button, jQuery, requests, clicks: () => clicks };
+}
+
+test('yy.2tt.net 与 yy.eduer.co 批量阅卷支持整批读取、关闭自动项、整批提交与异常回滚', async () => {
+    for (const host of ['yy.2tt.net', 'yy.eduer.co']) {
+        const s = setupBatch({ host });
+        assert.equal(s.a.shouldInitialize(), true);
+        assert.equal(s.a.isMultiPaperMode(), true);
+        assert.equal(s.a.isMarkingPage(), true);
+        const snap = s.a.readMultiPaperSnapshot();
+        assert.equal(snap.submitTogether, true);
+        assert.equal(snap.papers.length, 2);
+        assert.deepEqual([...snap.allowedScores], [0, 1, 2, 3, 4, 5, 6]);
+        assert.equal(snap.submissionReady, false);
+        assert.equal(s.a.prepareMultiPaper(), '');
+        assert.equal(s.auto.checked, false);
+        assert.equal(s.hide.checked, false);
+        assert.equal(s.a.readMultiPaperSnapshot().submissionReady, true);
+        assert.equal(await s.a.fetchImageAsBase64(snap.papers[0].imageUrls[0]), 'base64-batch');
+
+        const group = {
+            taskKey: snap.taskKey,
+            isCurrent: () => true,
+            papers: [
+                { key: snap.papers[0].key, revision: snap.papers[0].revision, scores: [5] },
+                { key: snap.papers[1].key, revision: snap.papers[1].revision, scores: [0] },
+            ],
+        };
+        assert.equal(await s.a.submitMultiPaperGroup(group), 'saved');
+        assert.equal(s.clicks(), 1);
+        assert.deepEqual(JSON.parse(s.requests[0].data.get('papers')), [
+            { key: '0_101', scores: [{ id: 40, score: 5 }] },
+            { key: '0_102', scores: [{ id: 40, score: 0 }] },
+        ]);
+    }
+
+    const blocked = setupBatch({ host: 'yy.2tt.net', autoChecked: false, hideChecked: false });
+    const snap = blocked.a.readMultiPaperSnapshot();
+    const res = await blocked.a.submitMultiPaperGroup({
+        taskKey: snap.taskKey,
+        isCurrent: () => true,
+        onDispatch() { throw new Error('模拟回执失败'); },
+        papers: snap.papers.map(p => ({ key: p.key, revision: p.revision, scores: [3] })),
+    });
+    assert.equal(res, 'blocked');
+    assert.equal(blocked.requests[0].xhr.aborted, true);
+    assert.equal(blocked.jQuery(blocked.cards[0]).data('score'), undefined);
+    assert.equal(blocked.cards[0].querySelector('.keyboard > .current'), null);
+});

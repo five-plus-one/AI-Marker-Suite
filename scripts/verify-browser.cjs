@@ -181,7 +181,7 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
             'dameijia', 'kaow', 'txdat', 'txdat-trial', 'bolexue', 'bolexue-multi', 'bolexue-trial', 'bolexue-review',
             'jiukexing-ready', 'jiukexing-multi', 'jiukexing-late', 'jiukexing-spa', 'zhixue', 'zhixue-homework',
             'zhixue-continuity-exam', 'zhixue-continuity-homework', 'zhixue-multi-paper', 'zhixue-multi-paper-container', 'haofenshu', 'yuandingbang',
-            'hanhan', 'xinjiaoyu', 'schcur', 'wzedu-ready', 'wzedu-keyboard', 'wzedu-late', 'wzedu-spa', 'wzedu-bound', 'wzedu-review', 'youfen-ready', 'aitanjiu-single', 'aitanjiu-trial', 'aitanjiu-units', 'aitanjiu-batch', 'xiaoleyouyue-ready', 'xiaoleyouyue-multi', 'xiaoleyouyue-late', 'xiaoxianai-ready', 'xiaoxianai-late', 'xiaoxianai-spa', 'xiaoxianai-exam', 'huixue-ready', 'huixue-late', 'huixue-spa', 'huizhou-ready', 'huizhou-late', 'huizhou-spa', 'xiangshangxue-ready', 'xiangshangxue-multi', 'xiangshangxue-late', 'qimingdaren', 'jsedutech', 'jsedutech-hheduc']
+            'hanhan', 'xinjiaoyu', 'schcur', 'wzedu-ready', 'wzedu-keyboard', 'wzedu-late', 'wzedu-spa', 'wzedu-bound', 'wzedu-review', 'youfen-ready', 'aitanjiu-single', 'aitanjiu-trial', 'aitanjiu-units', 'aitanjiu-batch', 'xiaoleyouyue-ready', 'xiaoleyouyue-multi', 'xiaoleyouyue-late', 'xiaoleyouyue-2tt', 'xiaoleyouyue-2tt-batch', 'xiaoxianai-ready', 'xiaoxianai-late', 'xiaoxianai-spa', 'xiaoxianai-exam', 'huixue-ready', 'huixue-late', 'huixue-spa', 'huizhou-ready', 'huizhou-late', 'huizhou-spa', 'xiangshangxue-ready', 'xiangshangxue-multi', 'xiangshangxue-late', 'qimingdaren', 'jsedutech', 'jsedutech-hheduc']
             .filter(fixture => !selected || fixture === selected || (!exact && fixture.startsWith(selected + '-')));
         if (!fixtures.length) throw Error('Unknown browser fixture');
         let consoleMessages = [];
@@ -413,7 +413,7 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
                 } else if (url.origin === 'https://hnaitantao.oss-cn-qingdao.aliyuncs.com' && url.pathname.startsWith('/fixture-')) {
                     body = '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="96"><rect width="320" height="96" fill="white"/><text x="12" y="48">18. Answer sheet</text></svg>';
                     type = 'image/svg+xml'; status = 200;
-                } else if (url.hostname === 'yy.eduer.co' && url.pathname === '/pages/exam/review/review.aspx') {
+                } else if (['yy.eduer.co', 'yy.2tt.net'].includes(url.hostname) && ['/pages/exam/review/review.aspx', '/pages/exam/review/review_batch.aspx'].includes(url.pathname)) {
                     body = xiaoleyouyueHtml; type = 'text/html; charset=utf-8'; status = 200;
                 } else if (url.hostname === 'yyaitantao.oss-cn-shenzhen.aliyuncs.com') {
                     body = '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="80"><rect width="300" height="80" fill="white"/><text x="10" y="40">Fixture answer 17(3.4)</text></svg>';
@@ -729,7 +729,14 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
             if (youfen) url = 'http://liankao.1000cb.com/Home/Mark?run=' + runId;
             if (aitanjiu) url = 'https://hn.2tt.net/pages/exam/review/' + (fixture === 'aitanjiu-batch' ? 'review_batch' : 'review')
                 + '.aspx?subjectid=10&blockid=20&id=30&type=0&run=' + runId + '&mode=' + fixture.slice('aitanjiu-'.length);
-            if (xiaoleyouyue) url = 'https://yy.eduer.co/pages/exam/review/review.aspx?subjectid=10&blockid=20&id=30&type=0&run=' + runId + '&mode=' + fixture.slice(13);
+            if (xiaoleyouyue) {
+                const is2tt = fixture === 'xiaoleyouyue-2tt' || fixture === 'xiaoleyouyue-2tt-batch';
+                const isBatch = fixture === 'xiaoleyouyue-2tt-batch';
+                const host = is2tt ? 'yy.2tt.net' : 'yy.eduer.co';
+                const page = isBatch ? 'review_batch.aspx' : 'review.aspx';
+                const modeName = isBatch ? 'batch' : (is2tt ? 'ready' : fixture.slice(13));
+                url = 'https://' + host + '/pages/exam/review/' + page + '?subjectid=10&blockid=20&id=30&type=0&run=' + runId + '&mode=' + modeName;
+            }
             if (xiaoxianai) url = 'https://ls.xiaoxianai.cn/webPaper/newMarkPaper?run=' + runId + '&mode=' + fixture.slice(11);
             await client.send('Emulation.setFocusEmulationEnabled', { enabled: fixture === 'embedded-ui' || fixture.startsWith('zhixue-multi-paper') || fixture.startsWith('dongni-multi-paper') });
             navigation++;

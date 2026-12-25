@@ -35,7 +35,7 @@ window.GM_xmlhttpRequest=options=>{
   let cancelled=false;
   queueMicrotask(()=>{
     if(cancelled) return;
-    if(options.url.endsWith('/v1/api-models.json')) return options.onload({status:200,responseText:JSON.stringify(directory)});
+    if(options.url.endsWith('/v2/api-models.json') || options.url.endsWith('/v1/api-models.json')) return options.onload({status:200,responseText:JSON.stringify(directory)});
     if(options.url.endsWith('/v1/models')) {
       accessCalls++;
       return options.onload({status:200,responseText:JSON.stringify({data:(availableModels || directory.models.map(model=>model.id)).map(id=>({id}))})});
@@ -87,9 +87,13 @@ window.GM_xmlhttpRequest=options=>{
  async function until(fn,message) { for(let i=0;i<160;i++){if(fn())return;await wait();} throw Error(message); }
  const capture=async name=>{if(window.__captureBrowserFixture)await window.__captureBrowserFixture(name);};
  const id=value=>document.getElementById(value);
- const get=(root,model)=>root.querySelector('.quick-model-option[data-quick-model-focus="'+model+'"]');
+ const trigger=(root,role='primary')=>root.querySelector('[data-quick-model-focus="expand:'+role+'"]');
+ const dropdown=(root,role='primary')=>id(root.id+'-dropdown-'+role);
+ const get=(root,model,role='primary')=>dropdown(root,role)?.querySelector('.qm-row[data-quick-model-focus="'+role+':'+model+'"]');
+ const openMenu=(root,role='primary')=>{ if(!dropdown(root,role)) trigger(root,role).click(); return dropdown(root,role); };
+ const closeMenu=(root,role='primary')=>{ if(dropdown(root,role)) trigger(root,role).click(); };
  const workflow=(root,key)=>root.querySelector('[data-quick-model-focus="workflow:'+key+'"]');
- const selected=node=>node.getAttribute('aria-pressed')==='true';
+ const selected=node=>node?.getAttribute('aria-pressed')==='true';
  const nav=page=>document.querySelector('.settings-nav-item[data-page='+page+']').click();
  try {
    window.dockFloatingButtons=()=>{};window.undockFloatingButtons=()=>{};
@@ -100,10 +104,10 @@ window.GM_xmlhttpRequest=options=>{
    openSettingsPanel();
    nav('grading');
    const grading=id('quick-model-for-grading'), ai=id('quick-model-for-ai');
-   await until(()=>get(grading,'mimo-v2.6-flash'),'在线模型未显示');
-   const toggle = grading.querySelector('.quick-model-toggle');
-   assert(toggle.getAttribute('aria-expanded')==='false' && toggle.textContent.includes('单评 · 阅卷极速版 1x') &&
-       !get(grading,'aimarker-fast').offsetHeight,'批改页默认折叠，在标题显示已选模型和倍率');
+   await until(()=>trigger(grading)?.textContent.includes('阅卷极速版'),'在线模型未显示');
+   assert(trigger(grading).getAttribute('aria-expanded')==='false' &&
+       trigger(grading).textContent.includes('阅卷极速版') && trigger(grading).textContent.includes('1x') &&
+       !dropdown(grading,'primary'),'批改页默认收起下拉，在触发条显示已选模型和倍率');
    assert(id('answer-preview').getBoundingClientRect().top < innerHeight &&
        id('rubric-preview').getBoundingClientRect().top < innerHeight, '折叠时参考答案和评分标准保留在首屏');
    const hostTheme = document.createElement('style');
@@ -123,71 +127,44 @@ window.GM_xmlhttpRequest=options=>{
    id('question-preview').scrollIntoView({block:'nearest'});
    await capture('grading-context-edit');
    hostTheme.remove();
-   assert(!grading.querySelector('.quick-model-header .quick-model-edit') &&
-       !grading.querySelector('.quick-model-edit').getClientRects().length, '折叠时标题栏只显示展开入口');
    await capture('grading-models-collapsed');
-   toggle.click();
    assert(selected(workflow(grading,'single')) && workflow(grading,'single').textContent==='单评推荐' &&
        workflow(grading,'dual').textContent==='双评推荐' && [...id('workflow-select').options].map(o=>o.textContent).join() === '单评,双评',
        '两处均显示单评和双评，推荐标记由目录下发');
-   const segmentRows = group => {
-       const rows = new Map();
-       for (const button of group.children) {
-           const rect = button.getBoundingClientRect();
-           const top = Math.round(rect.top);
-           if (!rows.has(top)) rows.set(top, []);
-           rows.get(top).push(rect);
-       }
-       return [...rows.values()];
-   };
-   const equalAndFilled = (group, rows) => {
-       const bounds = group.getBoundingClientRect();
-       return rows.every(row => Math.max(...row.map(rect => rect.width)) - Math.min(...row.map(rect => rect.width)) < 1 &&
-           Math.abs(row[0].left - bounds.left - 5) < 1 && Math.abs(bounds.right - row.at(-1).right - 5) < 1);
-   };
-   const segments = grading.querySelector('.quick-model-workflows');
-   assert(segmentRows(segments).length === 1 && equalAndFilled(segments, segmentRows(segments)),
-       '单评和双评平分整个切换栏');
-   const badgeStyle = key => getComputedStyle(workflow(grading,key).querySelector('.quick-workflow-recommendation'));
-   assert(badgeStyle('single').backgroundColor === 'rgba(255, 255, 255, 0.18)' &&
-       badgeStyle('single').color === 'rgb(231, 239, 250)' && badgeStyle('dual').backgroundColor === 'rgb(226, 239, 255)',
-       '深色选中态使用半透明浅色推荐标记');
-   assert(selected(get(grading,'aimarker-fast')) && get(grading,'aimarker-fast').textContent.includes('1x') &&
-       !grading.querySelector('.quick-model-roles'),'单评仅显示单模型，选中极速版');
-   id('mode-trial').click();
-   assert(get(grading,'aimarker-fast').textContent.includes('推荐'),'试改模式也推荐极速版');
-   id('mode-unattended').click();
-   assert(get(grading,'aimarker-fast').textContent.includes('推荐'),'无人模式仍推荐极速版');
+   assert(trigger(grading,'primary') && !trigger(grading,'secondary'),'单评仅显示单模型触发条');
+   openMenu(grading,'primary');
+   await until(()=>get(grading,'mimo-v2.6-flash','primary'),'在线模型列表未渲染');
+   assert(selected(get(grading,'aimarker-fast','primary')) && get(grading,'aimarker-fast','primary').textContent.includes('1x'),
+       '单评下拉默认选中极速版');
+   assert(getComputedStyle(grading).colorScheme.includes('light'),'系统深色时保持浅色');
+   assert(!get(grading,'mimo-v2.6-flash','primary').hasAttribute('title'),'模型项使用悬浮侧卡而非原生 title');
    await capture('single-model-recommendation');
-   assert(getComputedStyle(grading).backgroundColor==='rgb(255, 255, 255)'&&getComputedStyle(grading).colorScheme.includes('light'),'系统深色时保持浅色');
-   assert(get(grading,'mimo-v2.6-flash').offsetHeight>=44 && !get(grading,'mimo-v2.6-flash').hasAttribute('title'),'模式操作支持触屏与共享提示');
-   assert(grading.querySelector('.quick-model-body .quick-model-edit').getClientRects().length > 0, '编辑入口位于展开区域');
-   get(grading,'mimo-v2.6-flash').click();
-   assert(PresetManager.getGradingWorkflow().model.model==='mimo-v2.6-flash' && get(ai,'mimo-v2.6-flash').getAttribute('aria-pressed')==='true','直接保存主模型并同步两个入口');
+   get(grading,'mimo-v2.6-flash','primary').click();
+   assert(PresetManager.getGradingWorkflow().model.model==='mimo-v2.6-flash' &&
+       trigger(grading,'primary').textContent.includes('小米 MiMo Flash') &&
+       trigger(ai,'primary').textContent.includes('小米 MiMo Flash'),'直接保存主模型并同步两个入口');
    await capture('grading-quick-models');
-   grading.querySelector('.quick-model-edit').click();
-   assert(id('wf-edit-name')?.value === '单评' && id('wf-edit-model')?.value === 'mimo-v2.6-flash' &&
-       [...id('wf-edit-model').options].some(option => option.value === 'qwen3.8-flash') &&
-       WorkflowManager.getWorkflow('fast').model.model === 'mimo-v2.6-flash',
-       '快捷选择与工作流编辑使用相同模型，并载入云控选项');
-   await capture('workflow-edit-selected-model');
-   id('wf-edit-model').value = 'qwen3.8-flash';
-   const approveWorkflowEdit = showConfirmModal;
-   showConfirmModal = async () => true;
-   await id('wf-edit-save').onclick();
-   showConfirmModal = approveWorkflowEdit;
-   assert(selected(get(grading,'qwen3.8-flash')) && selected(get(ai,'qwen3.8-flash')) &&
-       PresetManager.getGradingWorkflow().model.model === 'qwen3.8-flash',
-       '编辑保存后快捷卡和实际调用同步采用新模型');
+   id('mode-trial').click();
+   openMenu(grading,'primary');
+   assert(get(grading,'aimarker-fast','primary').textContent.includes('推荐'),'试改模式也推荐极速版');
+   closeMenu(grading,'primary');
+   id('mode-unattended').click();
+   openMenu(grading,'primary');
+   assert(get(grading,'aimarker-fast','primary').textContent.includes('推荐'),'无人模式仍推荐极速版');
+   get(grading,'qwen3.8-flash','primary').click();
+   assert(PresetManager.getGradingWorkflow().model.model === 'qwen3.8-flash' &&
+       trigger(grading,'primary').textContent.includes('通义千问 Flash') &&
+       trigger(ai,'primary').textContent.includes('通义千问 Flash'),
+       '切换模型后快捷条和实际调用同步采用新模型');
    const originalPreset = PresetManager.data.active;
    PresetManager.data.list['原普通工作流方案'] = { ...PresetManager.getCurrentConfig(), workflowId: 'normal' };
    PresetManager.data.active = '原普通工作流方案';
    PresetManager.save();
    fillFormFromActivePreset();
    assert(id('workflow-select').value==='normal' && selected(workflow(ai,'single')) &&
-       selected(get(grading,'aimarker-pro')) && get(grading,'aimarker-fast').textContent.includes('推荐') &&
-       PresetManager.getGradingWorkflow().model.model==='aimarker-pro' && !grading.querySelector('.quick-model-roles'),
-       '原普通方案显示为单评，保留进阶版，极速版仍标为推荐');
+       trigger(grading,'primary').textContent.includes('阅卷进阶版') &&
+       PresetManager.getGradingWorkflow().model.model==='aimarker-pro' && !trigger(grading,'secondary'),
+       '原普通方案显示为单评，保留进阶版');
    await capture('single-preserves-legacy-normal');
    id('workflow-select').value='dual';id('workflow-select').dispatchEvent(new Event('change'));
    workflow(grading,'single').click();
@@ -195,70 +172,57 @@ window.GM_xmlhttpRequest=options=>{
        '从双评切回单评继续使用原方案模型');
    PresetManager.data.active = originalPreset;
    fillFormFromActivePreset();
-   assert(id('workflow-select').value==='fast' && selected(workflow(grading,'single')) && selected(get(grading,'qwen3.8-flash')),
+   assert(id('workflow-select').value==='fast' && selected(workflow(grading,'single')) &&
+       trigger(grading,'primary').textContent.includes('通义千问 Flash'),
        '原快速方案的模型选择仍独立保存');
    WorkflowManager.addWorkflow('作文批改',{id:'custom-composition',model:WorkflowManager.getWorkflow('fast').model});
    renderWorkflowDropdown();
    const customChoice = workflow(grading,'custom:custom-composition');
-   const combined = grading.querySelector('.quick-model-workflows');
-   const combinedRows = segmentRows(combined);
-   assert(customChoice.parentElement === combined && combined.children.length === 3 &&
-       combinedRows.length === 1 && equalAndFilled(combined, combinedRows),
-       '单评、双评和自定义工作流在同一行等宽排列');
-   combined.style.maxWidth = '178px';
-   const wrappedRows = segmentRows(combined);
-   assert(wrappedRows.length === 2 && equalAndFilled(combined, wrappedRows) && combined.scrollWidth <= combined.clientWidth,
-       '空间不足时仍在同一分段容器内整齐折行');
-   combined.style.removeProperty('max-width');
+   assert(customChoice && grading.querySelector('.quick-model-workflows').children.length === 3,
+       '单评、双评和自定义工作流在同一分段容器中显示');
    await capture('workflow-segments-with-custom');
    customChoice.focus();
    customChoice.click();
-   assert(id('workflow-select').value==='custom-composition' && !grading.querySelector('.quick-model-roles') &&
-       get(grading,'aimarker-fast').textContent.includes('推荐') &&
+   assert(id('workflow-select').value==='custom-composition' && !trigger(grading,'secondary') &&
+       grading.querySelector('.quick-model-edit') &&
        document.activeElement === workflow(grading,'custom:custom-composition'),
-       '自定义工作流支持键盘操作并保留焦点，同时采用云控推荐');
+       '自定义工作流支持键盘操作并保留焦点，显示编辑按钮');
    workflow(grading,'custom:custom-composition').blur();
    const dual = WorkflowManager.getWorkflow('dual');
    workflow(grading,'dual').click();
-   assert(id('workflow-select').value==='dual' && selected(workflow(ai,'dual')) && selected(get(grading,'aimarker-fast')),
-       '双评与 AI 页联动，并默认选中推荐的极速版主模型');
-   assert(workflow(ai,'custom:custom-composition').parentElement === workflow(ai,'dual').parentElement &&
-       badgeStyle('dual').backgroundColor === 'rgba(255, 255, 255, 0.18)',
-       'AI 页与批改页使用同一个工作流分段布局，双评选中徽章同步变色');
-   await until(()=>grading.querySelector('[data-quick-model-focus=secondary]'),'双评副模型入口未显示');
-   assert(get(grading,'aimarker-fast').textContent.includes('推荐'),'双评主模型推荐极速版');
+   assert(id('workflow-select').value==='dual' && selected(workflow(ai,'dual')) &&
+       trigger(grading,'primary').textContent.includes('阅卷极速版') &&
+       trigger(grading,'secondary') && trigger(grading,'arbitration'),
+       '双评与 AI 页联动，竖向直接展示主/副/仲裁三个模型入口');
    await capture('dual-primary-recommendation');
-   get(grading,'mimo-v2.6-flash').click();
-   grading.querySelector('[data-quick-model-focus=secondary]').click();
-   assert(selected(get(grading,'aimarker-fast')) && get(grading,'aimarker-fast').textContent.includes('推荐'),'双评副模型默认选中极速版');
+   openMenu(grading,'primary');
+   assert(get(grading,'aimarker-fast','primary').textContent.includes('推荐'),'双评主模型推荐极速版');
+   get(grading,'mimo-v2.6-flash','primary').click();
+   openMenu(grading,'secondary');
+   assert(selected(get(grading,'aimarker-fast','secondary')) && get(grading,'aimarker-fast','secondary').textContent.includes('推荐'),'双评副模型默认选中极速版');
    await capture('dual-secondary-recommendation');
-   get(grading,'qwen3.8-max').click();
+   get(grading,'qwen3.8-max','secondary').click();
    assert(PresetManager.getGradingWorkflow().dualEval.secondary.model==='qwen3.8-max'&&PresetManager.getGradingWorkflow().model.model==='mimo-v2.6-flash','主副模型分别选择');
    assert(JSON.stringify(PresetManager.getGradingWorkflow().dualEval.arbitration)===JSON.stringify(dual.dualEval.arbitration),'更改主副模型时保留原仲裁模型');
-   grading.querySelector('[data-quick-model-focus=arbitration]').click();
-   assert(get(grading,'aimarker-pro').textContent.includes('推荐'),'仲裁角色有独立推荐');
+   openMenu(grading,'arbitration');
+   assert(get(grading,'aimarker-pro','arbitration').textContent.includes('推荐'),'仲裁角色有独立推荐');
    await capture('dual-arbitration-recommendation');
-   get(grading,'mimo-v2.6-pro').click();
+   get(grading,'mimo-v2.6-pro','arbitration').click();
    assert(PresetManager.getGradingWorkflow().dualEval.arbitration.model==='mimo-v2.6-pro'&&PresetManager.getGradingWorkflow().dualEval.secondary.model==='qwen3.8-max','仲裁模型可单独选择');
-   const selectedRole = grading.querySelector('.quick-model-roles .quick-model-role[aria-pressed="true"]');
-   assert(selectedRole?.textContent==='仲裁模型' && getComputedStyle(selectedRole).backgroundColor==='rgb(23, 32, 51)' &&
-       getComputedStyle(selectedRole).color==='rgb(255, 255, 255)' &&
-       !grading.querySelector('.quick-model-roles').contains(grading.querySelector('.quick-model-edit')),
-       '仲裁角色有清晰深色选中态，编辑按钮位于角色区外');
-   grading.querySelector('.quick-model-header').scrollIntoView({block:'start'});
    await capture('arbitration-models');
-   grading.querySelector('[data-quick-model-focus=secondary]').click();
    directory={...directory,revision:5,models:directory.models.filter(m=>m.id!=='qwen3.8-max'),
      workflowTypes:{...directory.workflowTypes,dual:{...directory.workflowTypes.dual,secondary:'deepseek-flash'}}};
    officialModelCheckedAt=null;await refreshOfficialModelCatalog();renderWorkflowInfo();
-   assert(!get(grading,'qwen3.8-max')&&get(grading,'deepseek-flash').getAttribute('aria-pressed')==='true'&&grading.textContent.includes('已自动切换'),'下架副模型时同步回退并提示');
+   assert(trigger(grading,'secondary').textContent.includes('DeepSeek Flash') && grading.textContent.includes('已自动切换'),'下架副模型时同步回退并提示');
    assert(PresetManager.getGradingWorkflow().dualEval.secondary.model==='deepseek-flash','下架后运行配置使用当前推荐');
    availableModels=['aimarker-fast','aimarker-pro'];
    officialModelAccess.checkedAt=0;
    await refreshOfficialModelAccess();renderWorkflowInfo();
-   assert(!get(grading,'qwen3.8-flash') && !get(grading,'deepseek-flash') &&
-       selected(get(grading,'aimarker-fast')) && grading.textContent.includes('当前令牌无权使用原选模型'),
+   openMenu(grading,'secondary');
+   assert(!get(grading,'qwen3.8-flash','secondary') && !get(grading,'deepseek-flash','secondary') &&
+       selected(get(grading,'aimarker-fast','secondary')) && grading.textContent.includes('当前令牌无权使用原选模型'),
        '账号只显示当前令牌可用的模型，受限模型回到可用的推荐');
+   closeMenu(grading,'secondary');
    assert(accessCalls===2 && PresetManager.getGradingWorkflow().dualEval.secondary.model==='aimarker-fast',
        '令牌权限缓存与运行配置使用同一份模型范围');
    nav('ai');

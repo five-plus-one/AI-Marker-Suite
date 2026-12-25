@@ -417,11 +417,11 @@ if (spa) {
             const originalDialog = dialog();
             originalDialog.querySelector('#asd-batch-settings').click();
             await until(() => settings.classList.contains('open'), '同屏设置未打开');
-            document.querySelector('#quick-model-for-grading .quick-model-toggle').click();
-            const switchedModel = settings.querySelector('#quick-model-for-grading [data-quick-model-focus="fixture-new"]');
-            assert(switchedModel, '出现新的模型选项');
             window.__aiMarkdownData.rubric = {text:'新评分标准，按原字逐项核对。',images:[],format:'plain'};
             document.getElementById('mode-trial').click();
+            document.querySelector('#quick-model-for-grading [data-quick-model-focus="expand:primary"]').click();
+            const switchedModel = document.querySelector('#quick-model-for-grading-dropdown-primary [data-quick-model-focus$=":fixture-new"]');
+            assert(switchedModel, '出现新的模型选项');
             switchedModel.click();
             action('save-config-btn').click();
             await until(() => !settings.classList.contains('open'), '设置未保存');

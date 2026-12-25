@@ -187,7 +187,7 @@ test('Ling 关闭长思考发送 thinking.disabled 并保留输出上限', async
     assert.equal(await call(), '得分：8');
     assert.deepEqual(requests[0].thinking, { type: 'disabled' });
     assert.equal(Object.hasOwn(requests[0], 'reasoning_effort'), false);
-    assert.equal(requests[0].max_tokens, 2048);
+    assert.equal(requests[0].max_tokens, 4096);
 });
 
 test('非 Ling 模型不发送 Ling 思考参数，错误选择在请求前拒绝', async () => {
@@ -217,7 +217,7 @@ test('默认请求携带输出上限并取得思考后的评分正文', async ()
         event({ delta: {}, finish_reason: 'stop' }) + 'data: [DONE]\n\n';
     const { call, requests } = setup([{ body }]);
     assert.equal(await call(), '得分：12');
-    assert.equal(requests[0].max_tokens, 2048);
+    assert.equal(requests[0].max_tokens, 4096);
     assert.equal(requests.length, 1);
 });
 
@@ -228,7 +228,7 @@ test('输出上限截断时升级为接口额度重试一次', async () => {
     const { call, requests } = setup([{ body: truncated }, { body: full }]);
     assert.equal(await call(), '得分：8');
     assert.equal(requests.length, 2);
-    assert.equal(requests[0].max_tokens, 2048);
+    assert.equal(requests[0].max_tokens, 4096);
     assert.equal(Object.hasOwn(requests[1], 'max_tokens'), false);
 });
 

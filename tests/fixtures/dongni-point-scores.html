@@ -221,12 +221,14 @@ window.GM_xmlhttpRequest = request => {
             const drawer = byId('ai-grading-settings');
             await until(() => drawer.classList.contains('open'), '双评设置未打开');
             drawer.querySelector('[data-page="ai"]').click();
-            drawer.querySelector('#quick-model-for-ai .quick-model-edit').click();
-            await until(() => byId('wf-edit-dual'), '工作流编辑未打开');
-            byId('wf-edit-dual').click();
-            byId('wf-edit-sec-model').value = 'fixture-b';
-            await byId('wf-edit-save').onclick();
-            await until(() => !byId('wf-edit-dual'), '双评工作流未保存');
+            drawer.querySelector('#quick-model-for-ai [data-quick-model-focus="workflow:dual"]').click();
+            drawer.querySelector('#quick-model-for-ai [data-quick-model-focus="expand:primary"]').click();
+            document.querySelector('#quick-model-for-ai-dropdown-primary [data-quick-model-focus$=":fixture"]').click();
+            drawer.querySelector('#quick-model-for-ai [data-quick-model-focus="expand:secondary"]').click();
+            document.querySelector('#quick-model-for-ai-dropdown-secondary [data-quick-model-focus$=":fixture-b"]').click();
+            assert(PresetManager.getGradingWorkflow().dualEval?.enabled &&
+                PresetManager.getGradingWorkflow().model?.model === 'fixture' &&
+                PresetManager.getGradingWorkflow().dualEval?.secondary?.model === 'fixture-b', '双评工作流未保存');
             drawer.querySelector('.close-btn').click();
             errorStatus = 404;
             for (const failure of ['one','both']) {
