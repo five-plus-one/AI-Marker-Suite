@@ -460,97 +460,101 @@ function createSettingsPanel(options) {
                 transform: rotate(45deg); transition: transform 0.16s ease; margin-top: -2px;
             }
             #ai-grading-settings .qm-trigger[aria-expanded="true"] .qm-chevron { transform: rotate(225deg); margin-top: 2px; border-color: #2563eb; }
-            #ai-grading-settings .qm-dropdown {
-                position: absolute; top: calc(100% + 6px); left: 0; right: 0; z-index: 60;
+            .qm-dropdown-portal {
+                position: fixed !important; z-index: 2147483645 !important;
+                box-sizing: border-box !important;
+                font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", sans-serif !important;
+                color: #1a1a1a !important; font-size: 14px !important; line-height: 1.5 !important;
                 border: 1px solid #e2e8f0; border-radius: 12px; background: #fff;
-                box-shadow: 0 14px 36px rgba(15, 23, 42, 0.13), 0 2px 8px rgba(15, 23, 42, 0.05);
+                box-shadow: 0 14px 36px rgba(15, 23, 42, 0.16), 0 2px 8px rgba(15, 23, 42, 0.06);
                 overflow: visible; display: block;
             }
-            #ai-grading-settings .qm-dropdown[hidden] { display: none !important; }
-            #ai-grading-settings .qm-list {
+            .qm-dropdown-portal *, .qm-dropdown-portal *::before, .qm-dropdown-portal *::after { box-sizing: border-box; }
+            .qm-dropdown-portal p { margin: 0; }
+            .qm-dropdown-portal[hidden] { display: none !important; }
+            .qm-dropdown-portal .qm-list {
                 max-height: 360px; overflow-y: auto; padding: 6px;
                 scrollbar-width: thin; scrollbar-color: rgba(100, 116, 139, 0.25) transparent;
             }
-            #ai-grading-settings .qm-list::-webkit-scrollbar { width: 5px; }
-            #ai-grading-settings .qm-list::-webkit-scrollbar-track { background: transparent; }
-            #ai-grading-settings .qm-list::-webkit-scrollbar-thumb { background: rgba(100, 116, 139, 0.25); border-radius: 99px; }
-            #ai-grading-settings .qm-list::-webkit-scrollbar-thumb:hover { background: rgba(100, 116, 139, 0.42); }
-            #ai-grading-settings .qm-divider { height: 1px; background: #edf1f6; margin: 6px 8px; }
-            #ai-grading-settings .qm-group-title {
+            .qm-dropdown-portal .qm-list::-webkit-scrollbar { width: 5px; }
+            .qm-dropdown-portal .qm-list::-webkit-scrollbar-track { background: transparent; }
+            .qm-dropdown-portal .qm-list::-webkit-scrollbar-thumb { background: rgba(100, 116, 139, 0.25); border-radius: 99px; }
+            .qm-dropdown-portal .qm-list::-webkit-scrollbar-thumb:hover { background: rgba(100, 116, 139, 0.42); }
+            .qm-dropdown-portal .qm-divider { height: 1px; background: #edf1f6; margin: 6px 8px; }
+            .qm-dropdown-portal .qm-group-title {
                 padding: 4px 10px 3px; font-size: 11px; font-weight: 600; color: #94a3b8;
             }
-            #ai-grading-settings .qm-row {
+            .qm-dropdown-portal .qm-row {
                 width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px;
                 padding: 7px 10px; border: 0; border-radius: 8px; background: transparent; color: #1e293b; cursor: pointer;
-                text-align: start; font: inherit; font-size: 13px; min-height: 35px; transition: background 0.12s ease;
+                text-align: start; font-family: inherit; font-size: 13px; min-height: 35px; transition: background 0.12s ease;
             }
-            #ai-grading-settings .qm-row:hover, #ai-grading-settings .qm-row.is-active-hover { background: #f4f6f9; }
-            #ai-grading-settings .qm-row[aria-pressed="true"] { background: #eff6ff; }
-            #ai-grading-settings .qm-row-left { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; }
-            #ai-grading-settings .qm-row-name { font-weight: 500; color: #18202c; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-            #ai-grading-settings .qm-row[aria-pressed="true"] .qm-row-name { font-weight: 600; color: #1d4ed8; }
-            #ai-grading-settings .qm-badges { display: inline-flex; gap: 4px; flex-shrink: 0; }
-            #ai-grading-settings .qm-badge {
+            .qm-dropdown-portal .qm-row:hover, .qm-dropdown-portal .qm-row.is-active-hover { background: #f4f6f9; }
+            .qm-dropdown-portal .qm-row[aria-pressed="true"] { background: #eff6ff; }
+            .qm-dropdown-portal .qm-row-left { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; }
+            .qm-dropdown-portal .qm-row-name { font-weight: 500; color: #18202c; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+            .qm-dropdown-portal .qm-row[aria-pressed="true"] .qm-row-name { font-weight: 600; color: #1d4ed8; }
+            .qm-dropdown-portal .qm-badges { display: inline-flex; gap: 4px; flex-shrink: 0; }
+            .qm-dropdown-portal .qm-badge {
                 font-size: 10px; padding: 1px 6px; border-radius: 99px; background: #f1f5f9; color: #64748b; font-weight: 500; white-space: nowrap;
             }
-            #ai-grading-settings .qm-badge.is-highlight { background: #ecfdf5; color: #059669; }
-            #ai-grading-settings .qm-badge.is-rec { background: #eff6ff; color: #2563eb; }
-            #ai-grading-settings .qm-row-right { display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0; }
-            #ai-grading-settings .qm-row[aria-pressed="true"] .qm-mult { color: #2563eb; font-weight: 600; }
-            #ai-grading-settings .qm-check { width: 14px; color: #2563eb; font-weight: 700; text-align: center; font-size: 12px; }
-            #ai-grading-settings .qm-icon { width: 18px; height: 18px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
-            #ai-grading-settings .qm-icon svg { width: 17px; height: 17px; display: block; }
-            #ai-grading-settings .qm-side-card {
-                position: absolute; top: 0; right: calc(100% + 4px); width: 256px; z-index: 61;
+            .qm-dropdown-portal .qm-badge.is-highlight { background: #ecfdf5; color: #059669; }
+            .qm-dropdown-portal .qm-badge.is-rec { background: #eff6ff; color: #2563eb; }
+            .qm-dropdown-portal .qm-row-right { display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0; }
+            .qm-dropdown-portal .qm-mult { font-size: 12px; font-weight: 500; color: #64748b; font-variant-numeric: tabular-nums; }
+            .qm-dropdown-portal .qm-row[aria-pressed="true"] .qm-mult { color: #2563eb; font-weight: 600; }
+            .qm-dropdown-portal .qm-check { width: 14px; color: #2563eb; font-weight: 700; text-align: center; font-size: 12px; }
+            #ai-grading-settings .qm-icon, .qm-dropdown-portal .qm-icon { width: 18px; height: 18px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+            #ai-grading-settings .qm-icon svg, .qm-dropdown-portal .qm-icon svg { width: 17px; height: 17px; display: block; }
+            .qm-dropdown-portal .qm-side-card {
+                position: absolute; top: 0; right: calc(100% + 4px); width: 256px; z-index: 2;
                 background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 12px 13px;
-                box-shadow: 0 12px 32px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.05);
+                box-shadow: 0 12px 32px rgba(15, 23, 42, 0.16), 0 2px 6px rgba(15, 23, 42, 0.06);
                 display: grid; gap: 8px; min-height: 148px; align-content: start;
                 transition: top 0.12s ease;
             }
-            #ai-grading-settings .qm-side-card::after {
+            .qm-dropdown-portal .qm-side-card::after {
                 content: ''; position: absolute; top: 0; bottom: 0; right: -6px; width: 8px;
             }
-            @media (max-width: 540px) {
-                #ai-grading-settings .qm-side-card {
-                    position: static; width: auto; min-height: 0; border: 0; border-top: 1px solid #edf1f6;
-                    border-radius: 0 0 12px 12px; box-shadow: none; background: #fafbfd;
-                }
-                #ai-grading-settings .qm-side-card::after { display: none; }
+            .qm-dropdown-portal .qm-side-card.is-stacked {
+                position: static; width: auto; min-height: 0; border: 0; border-top: 1px solid #edf1f6;
+                border-radius: 0 0 12px 12px; box-shadow: none; background: #fafbfd;
             }
-            #ai-grading-settings .qm-side-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-            #ai-grading-settings .qm-side-title-wrap { display: flex; align-items: center; gap: 7px; min-width: 0; }
-            #ai-grading-settings .qm-side-title { font-size: 13.5px; font-weight: 600; color: #111827; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-            #ai-grading-settings .qm-side-mult { font-size: 12px; font-weight: 600; color: #2563eb; font-variant-numeric: tabular-nums; flex-shrink: 0; }
-            #ai-grading-settings .qm-side-desc { font-size: 12px; color: #475569; line-height: 1.55; }
-            #ai-grading-settings .qm-side-offpeak {
+            .qm-dropdown-portal .qm-side-card.is-stacked::after { display: none; }
+            .qm-dropdown-portal .qm-side-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+            .qm-dropdown-portal .qm-side-title-wrap { display: flex; align-items: center; gap: 7px; min-width: 0; }
+            .qm-dropdown-portal .qm-side-title { font-size: 13.5px; font-weight: 600; color: #111827; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+            .qm-dropdown-portal .qm-side-mult { font-size: 12px; font-weight: 600; color: #2563eb; font-variant-numeric: tabular-nums; flex-shrink: 0; }
+            .qm-dropdown-portal .qm-side-desc { font-size: 12px; color: #475569; line-height: 1.55; }
+            .qm-dropdown-portal .qm-side-offpeak {
                 font-size: 11px; color: #047857; background: #ecfdf5; border-radius: 8px;
                 padding: 6px 8px; line-height: 1.45;
             }
-            #ai-grading-settings .qm-side-price-box {
+            .qm-dropdown-portal .qm-side-price-box {
                 display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap;
                 font-size: 11.5px; color: #475569; background: #f8fafc; border: 1px solid #edf1f6;
                 border-radius: 8px; padding: 6px 8px; font-variant-numeric: tabular-nums;
             }
-            #ai-grading-settings .qm-side-policy {
+            .qm-dropdown-portal .qm-side-policy {
                 font-size: 10.5px; color: #059669; background: #ecfdf5; padding: 1px 6px; border-radius: 99px; font-weight: 500;
             }
-            #ai-grading-settings .qm-side-think {
+            .qm-dropdown-portal .qm-side-think {
                 padding-top: 9px; border-top: 1px solid #edf1f6; display: grid; gap: 6px;
             }
-            #ai-grading-settings .qm-side-think-head {
+            .qm-dropdown-portal .qm-side-think-head {
                 display: flex; align-items: center; justify-content: space-between; font-size: 11.5px; color: #64748b; font-weight: 500;
             }
-            #ai-grading-settings .qm-side-think-hint { font-size: 11px; color: #94a3b8; font-weight: 400; }
-            #ai-grading-settings .qm-thinking-pills {
+            .qm-dropdown-portal .qm-side-think-hint { font-size: 11px; color: #94a3b8; font-weight: 400; }
+            .qm-dropdown-portal .qm-thinking-pills {
                 display: flex; gap: 3px; flex-wrap: wrap; padding: 3px; background: #f3f5f8; border-radius: 8px;
             }
-            #ai-grading-settings .qm-thinking-pill {
+            .qm-dropdown-portal .qm-thinking-pill {
                 flex: 1 0 auto; border: 0; background: transparent; color: #5b6678; border-radius: 6px;
                 padding: 3px 6px; font-family: inherit; font-size: 11px; line-height: 1.3; cursor: pointer;
                 min-height: 24px; font-weight: 500; transition: all 0.14s ease; text-align: center;
             }
-            #ai-grading-settings .qm-thinking-pill:hover { color: #111827; }
-            #ai-grading-settings .qm-thinking-pill[aria-pressed="true"] {
+            .qm-dropdown-portal .qm-thinking-pill:hover { color: #111827; }
+            .qm-dropdown-portal .qm-thinking-pill[aria-pressed="true"] {
                 background: #fff; color: #2563eb; font-weight: 600;
                 box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
             }
@@ -3834,6 +3838,23 @@ function bindQuickModelSettings(panel) {
     const openRoleByView = new Map();
     const hoveredByView = new Map();
     const moreOpenByView = new Set();
+    const portalByView = new Map();
+    const triggerByView = new Map();
+    const positionerByView = new Map();
+    const clearPortal = view => {
+        const prev = portalByView.get(view);
+        if (prev && prev.parentNode) prev.parentNode.removeChild(prev);
+        portalByView.delete(view);
+        triggerByView.delete(view);
+        positionerByView.delete(view);
+    };
+    const closeAllDropdowns = () => {
+        if (!openRoleByView.size && !portalByView.size) return;
+        for (const view of [...portalByView.keys()]) clearPortal(view);
+        openRoleByView.clear();
+        hoveredByView.clear();
+        paint();
+    };
     const roleMeta = [
         { key: 'primary', label: '主模型', hint: '' },
         { key: 'secondary', label: '副模型', hint: '' },
@@ -3854,18 +3875,47 @@ function bindQuickModelSettings(panel) {
         element.addEventListener('click', action);
         return element;
     };
-    document.addEventListener('click', event => {
-        if (!openRoleByView.size || !event.target?.isConnected) return;
+    document.addEventListener('pointerdown', event => {
+        if (!openRoleByView.size) return;
         let changed = false;
         for (const [view] of [...openRoleByView]) {
-            if (!view.contains(event.target)) {
+            const portal = portalByView.get(view);
+            const trig = triggerByView.get(view);
+            const insidePortal = Boolean(portal && portal.contains(event.target));
+            const insideTrigger = Boolean(trig && trig.contains(event.target));
+            if (!insidePortal && !insideTrigger) {
                 openRoleByView.delete(view);
                 hoveredByView.delete(view);
+                clearPortal(view);
                 changed = true;
             }
         }
         if (changed) paint();
-    });
+    }, true);
+    document.addEventListener('keydown', event => {
+        if (event.key === 'Escape' && openRoleByView.size) {
+            event.stopPropagation();
+            closeAllDropdowns();
+        }
+    }, true);
+    const repositionPortals = event => {
+        if (!positionerByView.size) return;
+        if (event?.target) {
+            for (const portal of portalByView.values()) {
+                if (portal.contains(event.target)) return;
+            }
+        }
+        for (const fn of positionerByView.values()) fn();
+    };
+    window.addEventListener('resize', repositionPortals, { passive: true });
+    panel.addEventListener('scroll', repositionPortals, true);
+    if (typeof MutationObserver === 'function') {
+        new MutationObserver(() => {
+            if (!panel.classList.contains('open') || panel.classList.contains('minimized')) {
+                if (openRoleByView.size || portalByView.size) closeAllDropdowns();
+            }
+        }).observe(panel, { attributes: true, attributeFilter: ['class'] });
+    }
 
     function saveWorkflowPatch(workflow, update) {
         let saved = false;
@@ -3895,8 +3945,11 @@ function bindQuickModelSettings(panel) {
 
         for (const view of views) {
             const oldFocus = document.activeElement;
-            const focusKey = view.contains(oldFocus) ? oldFocus.dataset.quickModelFocus : null;
+            const prevPortal = portalByView.get(view);
+            const focusKey = (view.contains(oldFocus) || prevPortal?.contains(oldFocus)) ? oldFocus.dataset.quickModelFocus : null;
+            clearPortal(view);
             const frag = document.createDocumentFragment();
+            let pendingPortalMount = null;
 
             // 1. 顶部工作流切换（仅自定义工作流保留编辑入口）
             const topbar = document.createElement('div');
@@ -4069,11 +4122,11 @@ function bindQuickModelSettings(panel) {
                     block.append(notice);
                 }
 
-                // 仅在当前角色展开时构建悬浮下拉 + 左侧详情/思考菜单
+                // 仅在当前角色展开时构建顶层悬浮下拉 + 左侧详情/思考菜单（挂载到 body 避开侧边栏遮挡与裁剪）
                 if (isOpen) {
                     const dropdown = document.createElement('div');
                     dropdown.id = `${view.id}-dropdown-${roleKey}`;
-                    dropdown.className = 'qm-dropdown';
+                    dropdown.className = 'qm-dropdown qm-dropdown-portal';
 
                     const sideCard = document.createElement('div');
                     sideCard.className = 'qm-side-card';
@@ -4377,12 +4430,42 @@ function bindQuickModelSettings(panel) {
                     }
 
                     dropdown.append(list, sideCard);
-                    anchor.append(dropdown);
-                    requestAnimationFrame(() => {
-                        const targetRow = rowNodes.find(n => n.classList.contains('is-active-hover'))
-                            || rowNodes.find(n => n.getAttribute('aria-pressed') === 'true');
-                        if (targetRow) positionSideCard(targetRow);
-                    });
+                    pendingPortalMount = () => {
+                        if (!trigger.isConnected) return;
+                        document.body.append(dropdown);
+                        portalByView.set(view, dropdown);
+                        triggerByView.set(view, trigger);
+                        const positionPortal = () => {
+                            if (!trigger.isConnected || !dropdown.isConnected) return;
+                            const rect = trigger.getBoundingClientRect();
+                            if (rect.width === 0 && rect.height === 0) return;
+                            const vw = window.innerWidth || document.documentElement.clientWidth || 1024;
+                            const vh = window.innerHeight || document.documentElement.clientHeight || 768;
+                            const width = Math.min(rect.width, vw - 16);
+                            const left = Math.max(8, Math.min(rect.left, vw - width - 8));
+                            dropdown.style.left = left + 'px';
+                            dropdown.style.width = width + 'px';
+                            const spaceBelow = vh - rect.bottom - 10;
+                            const spaceAbove = rect.top - 10;
+                            if (spaceBelow >= 220 || spaceBelow >= spaceAbove) {
+                                dropdown.style.top = (rect.bottom + 6) + 'px';
+                                dropdown.style.bottom = '';
+                                list.style.maxHeight = Math.min(360, Math.max(150, spaceBelow - 12)) + 'px';
+                            } else {
+                                dropdown.style.top = '';
+                                dropdown.style.bottom = (vh - rect.top + 6) + 'px';
+                                list.style.maxHeight = Math.min(360, Math.max(150, spaceAbove - 12)) + 'px';
+                            }
+                            const canPlaceLeft = left >= 268;
+                            sideCard.classList.toggle('is-stacked', !canPlaceLeft);
+                            const targetRow = rowNodes.find(n => n.classList.contains('is-active-hover'))
+                                || rowNodes.find(n => n.getAttribute('aria-pressed') === 'true');
+                            if (targetRow && canPlaceLeft) positionSideCard(targetRow);
+                        };
+                        positionerByView.set(view, positionPortal);
+                        positionPortal();
+                        requestAnimationFrame(positionPortal);
+                    };
                 }
 
                 block.append(anchor);
@@ -4469,8 +4552,15 @@ function bindQuickModelSettings(panel) {
             frag.append(moreDetails);
 
             view.replaceChildren(frag);
-            if (focusKey) [...view.querySelectorAll('[data-quick-model-focus]')]
-                .find(node => node.dataset.quickModelFocus === focusKey)?.focus({ preventScroll: true });
+            if (pendingPortalMount) pendingPortalMount();
+            if (focusKey) {
+                const activePortal = portalByView.get(view);
+                const candidates = [
+                    ...view.querySelectorAll('[data-quick-model-focus]'),
+                    ...(activePortal ? activePortal.querySelectorAll('[data-quick-model-focus]') : [])
+                ];
+                candidates.find(node => node.dataset.quickModelFocus === focusKey)?.focus({ preventScroll: true });
+            }
         }
     }
 
