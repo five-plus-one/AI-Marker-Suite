@@ -3,7 +3,7 @@
 
 const SCRIPT_CONFIG = {
     /** 当前脚本版本号，修改此处即可同步更新所有引用 */
-    VERSION: '1.21.77.4',
+    VERSION: '1.21.77.5',
 
     /** 轻量级更新检查 UL（优先使用，~1KB）—— stable 渠道默认值 */
     MANIFEST_URL: 'https://auto-update.aimarking.five-plus-one.com/ota/manifest.json',
@@ -47,6 +47,9 @@ const SCRIPT_CONFIG = {
      * 运行时从远端 manifest.json 加载，此处作为构建时的数据源
      */
     CHANGELOG: {
+        '1.21.77.5': [
+            '【新平台】享尚学阅卷新增支持 lyyj.fjjxhl.com 域名入口，支持单小题与多小题在线阅卷。'
+        ],
         '1.21.77.4': [
             '【修复】华翰云山东站的一键给分可填写当前答卷的总分。'
         ],

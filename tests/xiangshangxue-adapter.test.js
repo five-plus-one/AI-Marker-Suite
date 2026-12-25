@@ -2,11 +2,11 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const M = require('./_adapter-matrix.js');
 
-function setup({ multi = false, single = false, nativeProgress = false } = {}) {
-    const sb = M.makeStub({ host: 'xinluolk.fjjxhl.com', path: '/lypaper/Base/lyReadPaper.aspx' });
+function setup({ host = 'xinluolk.fjjxhl.com', multi = false, single = false, nativeProgress = false } = {}) {
+    const sb = M.makeStub({ host, path: '/lypaper/Base/lyReadPaper.aspx' });
     sb.setTimeout = fn => setTimeout(fn, 0);
     const w = sb;
-    w.location.origin = 'https://xinluolk.fjjxhl.com';
+    w.location.origin = 'https://' + host;
     w.location.href = w.location.origin + '/lypaper/Base/lyReadPaper.aspx';
     const visible = { getClientRects: () => [{}] }, elements = {};
     const value = (id, val) => { elements[id] = { value: String(val), textContent: String(val) }; };
@@ -160,4 +160,22 @@ test('稀疏评分数组在写入任何原生值之前拒绝', async () => {
     assert.equal(a.fillScores(Array(fields.length)), false);
     assert.deepEqual(fields.map(unit => unit.element.value), before);
     assert.equal(await a.submitGrade(), false);
+});
+
+test('lyyj.fjjxhl.com 域名支持单小题与多小题阅卷，兼容隐藏域 teapics', async () => {
+    for (const multi of [false, true]) {
+        const h = setup({ host: 'lyyj.fjjxhl.com', single: !multi, multi });
+        h.w.teapics = { tagName: 'INPUT' };
+        h.elements.teapics = { value: 'fixture' };
+        assert.equal(h.a.isMarkingPage(), true);
+        const inputs = h.a.getScoreInputs();
+        assert.equal(inputs.length, multi ? 2 : 1);
+        assert.equal(h.a.detectSubQuestions().length, multi ? 2 : 0);
+        const scores = multi ? [1, 2.5] : [3];
+        const old = h.a.getPaperIdentity(), task = h.a.getTaskIdentifier();
+        assert.equal(await fill(h, scores), true);
+        assert.equal(await h.a.submitGrade(), true);
+        assert.equal(h.calls(), 1);
+        assert.equal(await h.a.waitForNextPaper('', { paperId: old, taskId: task }), true);
+    }
 });
