@@ -3,7 +3,7 @@
 
 const SCRIPT_CONFIG = {
     /** 当前脚本版本号，修改此处即可同步更新所有引用 */
-    VERSION: '1.21.79.2',
+    VERSION: '1.21.79.3',
 
     /** 轻量级更新检查 UL（优先使用，~1KB）—— stable 渠道默认值 */
     MANIFEST_URL: 'https://auto-update.aimarking.five-plus-one.com/ota/manifest.json',
@@ -48,6 +48,9 @@ const SCRIPT_CONFIG = {
      * 运行时从远端 manifest.json 加载，此处作为构建时的数据源
      */
     CHANGELOG: {
+        '1.21.79.3': [
+            '【修复】云教智学出现“当前任务已过期”弹窗时自动停止当前批改并点击“刷新任务”重新获取答卷。'
+        ],
         '1.21.77.9': [
             '【新平台】希沃魔方智慧考阅（晨计阅卷系统，teacher.chenji100.com）支持在线阅卷，自动识别答卷切图、当前题满分与步长，点击分值并确认提交换卷。'
         ],
