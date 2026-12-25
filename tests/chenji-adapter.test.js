@@ -638,6 +638,35 @@ test('chenji: 同屏多份 — 识别批量模式、读取答卷与版本、准�
     assert.match(await single.adapter.prepareMultiPaper(), /一屏批改/);
 });
 
+test('chenji: 同屏多份取图沿用核心选项且不自动刷新页面，答卷切换后不再取图', async () => {
+    const fx = createFixture({ perScreen: 2 });
+    const calls = [];
+    fx.page.fetchImageAsBase64 = async (url, signal, options) => { calls.push({ url, signal, options }); return `b64:${url}`; };
+    const snapshot = fx.adapter.readMultiPaperSnapshot();
+    const url = snapshot.papers[1].imageUrls[0];
+    const signal = new AbortController().signal;
+
+    assert.equal(await fx.adapter.fetchImageAsBase64(url, signal, { autoRefreshOn403: true, respectGlobalPause: false }), `b64:${url}`);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].signal, signal);
+    assert.deepEqual(plain(calls[0].options), { autoRefreshOn403: false, respectGlobalPause: false });
+
+    // 不属于当前屏答卷的图片、中止后的请求都不发出
+    await assert.rejects(fx.adapter.fetchImageAsBase64('https://img.example/other.jpeg', signal), /答卷已变化/);
+    const aborted = new AbortController();
+    aborted.abort();
+    await assert.rejects(fx.adapter.fetchImageAsBase64(url, aborted.signal, {}), /答卷已变化/);
+    assert.equal(calls.length, 1);
+
+    // 单份评阅沿用全局取图设置
+    const single = createFixture();
+    single.page.fetchImageAsBase64 = async (image, _signal, options) => { calls.push({ url: image, options }); return `b64:${image}`; };
+    await single.adapter.prepareGrading();
+    const images = await single.adapter.gatherAnswerImages();
+    await single.adapter.fetchImageAsBase64(images[0], new AbortController().signal, { autoRefreshOn403: false });
+    assert.equal(calls[1].options, undefined);
+});
+
 test('chenji: 同屏多份 — 逐份填分、整屏核对后一次提交，保存后进入下一组', async () => {
     const fx = createFixture({ perScreen: 2 });
     assert.equal(await fx.adapter.prepareMultiPaper(), '');

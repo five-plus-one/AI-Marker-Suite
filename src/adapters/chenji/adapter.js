@@ -588,10 +588,13 @@ const ChenjiAdapter = {
         return JSON.stringify([snapshot.identity, [...new Set(snapshot.urls)].sort()]);
     },
 
-    async fetchImageAsBase64(url, signal) {
+    async fetchImageAsBase64(url, signal, options) {
         const owner = this._imageOwner(url);
         if (!owner || signal?.aborted) throw new Error('当前答卷已变化，请重新批改');
-        const base64 = await fetchImageAsBase64(url, signal);
+        // 同屏多份沿用核心的取图选项，但图片失效时不刷新页面打断整屏；单份评阅沿用全局设置。
+        const base64 = this.isMultiPaperMode()
+            ? await fetchImageAsBase64(url, signal, { ...options, autoRefreshOn403: false })
+            : await fetchImageAsBase64(url, signal);
         if (signal?.aborted || this._imageOwner(url) !== owner) throw new Error('当前答卷已变化，请重新批改');
         return base64;
     },
