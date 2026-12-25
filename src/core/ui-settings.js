@@ -3821,6 +3821,7 @@ function quickModelByokEntries() {
     const providers = ProviderManager.data?.providers || {};
     for (const [providerName, provider] of Object.entries(providers)) {
         if (providerName === '5plus1官方' && isOfficialModelProvider(provider)) continue;
+        if (!String(provider?.apiKey || '').trim()) continue;
         const models = Object.entries(provider?.models || {});
         if (!models.length) continue;
         entries.push({
