@@ -392,6 +392,7 @@ const ChenjiAdapter = {
                 revision: JSON.stringify([paper.key, multi.epoch]),
                 label: `第 ${index + 1}/${papers.length} 份`,
                 imageUrls: paper.info.urls.slice(),
+                element: paper.element,
             })),
             submissionReady: multi.submissionReady,
             startError: multi.startError,

@@ -613,6 +613,8 @@ test('chenji: 同屏多份 — 识别批量模式、读取答卷与版本、准�
     assert.equal(snapshot.papers.length, 2);
     assert.deepEqual(plain(snapshot.papers.map(paper => paper.key)), fx.screen.map(paper => paper.recordId));
     assert.deepEqual(plain(snapshot.papers.map(paper => paper.imageUrls)), fx.screen.map(paper => [paper.img]));
+    // 答卷卡片随快照提供给核心，用于标记当前批阅的答卷
+    snapshot.papers.forEach((paper, index) => assert.equal(paper.element, fx.cards[index]));
     assert.equal(snapshot.submissionReady, false);
     assert.match(snapshot.startError, /点击打分/);
 
