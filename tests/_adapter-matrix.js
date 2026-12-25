@@ -583,6 +583,12 @@ const ADAPTERS = [
              { label: 'EleBuddy 主域', form: { host: 'ai2k12.com', path: '/' } },
              { label: 'EleBuddy 外壳页', form: { host: 'q.ai2k12.com', path: '/' } },
              { label: 'EleBuddy 门户页', form: { host: 'portal.ai2k12.com', path: '/' } }] },
+    { dir: 'chenji', id: 'chenji', name: '晨计阅卷（希沃智慧考阅）',
+      own: { host: 'teacher.chenji100.com', path: '/correct', search: '?union_exam_id=1669631072658310144&paper_id=1669744753375233061&exam_id=1669631072658310148' },
+      near: [{ label: '晨计阅卷近似域名', form: { host: 'teacher.chenji100.com.example.org', path: '/correct' } },
+             { label: '晨计主域', form: { host: 'chenji100.com', path: '/correct' } },
+             { label: '晨计其他子域', form: { host: 'www.chenji100.com', path: '/correct' } },
+             { label: '希沃魔方外壳页', form: { host: 'mf.seewo.com', path: '/webcube/myportal/MF_WEB_teacher-ai-workspace-exam' } }] },
 ];
 
 // 竞争矩阵中走「已知竞争」而非严格唯一命中断言的目录（见 bundle-competition.test.js KNOWN 块）

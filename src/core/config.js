@@ -3,7 +3,7 @@
 
 const SCRIPT_CONFIG = {
     /** 当前脚本版本号，修改此处即可同步更新所有引用 */
-    VERSION: '1.21.77.8',
+    VERSION: '1.21.77.9',
 
     /** 轻量级更新检查 UL（优先使用，~1KB）—— stable 渠道默认值 */
     MANIFEST_URL: 'https://auto-update.aimarking.five-plus-one.com/ota/manifest.json',
@@ -48,6 +48,9 @@ const SCRIPT_CONFIG = {
      * 运行时从远端 manifest.json 加载，此处作为构建时的数据源
      */
     CHANGELOG: {
+        '1.21.77.9': [
+            '【新平台】希沃魔方智慧考阅（晨计阅卷系统，teacher.chenji100.com）支持在线阅卷，自动识别答卷切图、当前题满分与步长，点击分值并确认提交换卷。'
+        ],
         '1.21.77.8': [
             '【新功能】支持云端公告（弹窗与顶部横幅，支持 Markdown 与定向推送）及旧版本更新提醒与停用保护。'
         ],
