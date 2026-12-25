@@ -3,7 +3,7 @@
 
 const SCRIPT_CONFIG = {
     /** 当前脚本版本号，修改此处即可同步更新所有引用 */
-    VERSION: '1.21.79.4',
+    VERSION: '1.21.79.5',
 
     /** 轻量级更新检查 UL（优先使用，~1KB）—— stable 渠道默认值 */
     MANIFEST_URL: 'https://auto-update.aimarking.five-plus-one.com/ota/manifest.json',
@@ -48,6 +48,9 @@ const SCRIPT_CONFIG = {
      * 运行时从远端 manifest.json 加载，此处作为构建时的数据源
      */
     CHANGELOG: {
+        '1.21.79.5': [
+            '【新平台】享尚学阅卷新增支持 xmyjbatch.fjjxhl.com 批量阅卷页面，支持同屏多卷评分与整批提交。'
+        ],
         '1.21.79.4': [
             '【新平台】小乐优阅新增支持 yy.2tt.net 域名入口，并支持单评初评与批量阅卷模式，进入阅卷页面即可识别答卷、按分值给分并确认保存后继续下一份或下一批。'
         ],
