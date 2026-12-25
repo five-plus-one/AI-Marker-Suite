@@ -79,6 +79,7 @@ const CORE_MODULES = [
     'diagnostic-export.js',
     'ui-tools.js',  // 工具页面UI（/tools）
     'updater.js',
+    'cloud-notices.js',
     'main.js',
 ];
 
@@ -216,11 +217,12 @@ const BUILD_CONFIGS = [
             'adapters/qimingdaren/adapter.js',
             'adapters/jsedutech/adapter.js',
             'adapters/ai2k12/adapter.js',
+            'adapters/chenji/adapter.js',
         ],
         header: {
             name: 'AI-Marker-Suite',
             namespace: 'https://aimarking.five-plus-one.com/',
-            description: 'AI自动批改助手，支持智学网、数字校本平台、七天网络、好分数、五岳阅卷、阅小二、华翰云、光大阅卷、云阅卷、新教育、鑫考、鑫考(内网)、鑫考校园、鑫考云、启望阅卷、润建、54学霸、九科星、慧阅卷、乐华阅卷、慧学星、粤教翔云、云阅卷(好分数)、科耘、威科姆、C30、AMEQP、海云智评、九五优评、上进教育、南昊、酷鱼、A佳教育、云阅卷(开州)、正确阅卷、精斗云、小帆智能阅卷、睿芽、恒佳、悦卷通、云阅卷(华翰云)、懂你系统、学科网 e卷通、学科网云阅卷、启光优测、诊学网、焦作精准教学、东台智慧测评、浙江省 Z20 联盟、文通云、园丁邦云阅卷、小闲 AI 网上阅卷、丽升阅卷、天喻慧学（含惠州）、优分优学、小乐优阅、爱探究、享尚学、韬普教育云阅卷、百师联盟、爱多分、百分智考试服务、辽宁名校联盟阅卷服务平台、金太阳考试服务云平台、教学质量监测管理系统、云痕大数据、会课阅卷、小步智堂、云教智学、Fuulea 阅卷、从一教育、启鸣达人、浩恒教育云阅卷等平台。识别手写答案、按标准评分，支持双评仲裁、分小题评分与评阅历史导出。',
+            description: 'AI自动批改助手，支持智学网、数字校本平台、七天网络、好分数、五岳阅卷、阅小二、华翰云、光大阅卷、云阅卷、新教育、鑫考、鑫考(内网)、鑫考校园、鑫考云、启望阅卷、润建、54学霸、九科星、慧阅卷、乐华阅卷、慧学星、粤教翔云、云阅卷(好分数)、科耘、威科姆、C30、AMEQP、海云智评、九五优评、上进教育、南昊、酷鱼、A佳教育、云阅卷(开州)、正确阅卷、精斗云、小帆智能阅卷、睿芽、恒佳、悦卷通、云阅卷(华翰云)、懂你系统、学科网 e卷通、学科网云阅卷、启光优测、诊学网、焦作精准教学、东台智慧测评、浙江省 Z20 联盟、文通云、园丁邦云阅卷、小闲 AI 网上阅卷、丽升阅卷、天喻慧学（含惠州）、优分优学、小乐优阅、爱探究、享尚学、韬普教育云阅卷、百师联盟、爱多分、百分智考试服务、辽宁名校联盟阅卷服务平台、金太阳考试服务云平台、教学质量监测管理系统、云痕大数据、会课阅卷、小步智堂、云教智学、Fuulea 阅卷、从一教育、启鸣达人、浩恒教育云阅卷、希沃智慧考阅（晨计阅卷）等平台。识别手写答案、按标准评分，支持双评仲裁、分小题评分与评阅历史导出。',
             author: '5plus1',
             match: [
                 '*://tools.aimarking.five-plus-one.com/',
@@ -281,6 +283,7 @@ const BUILD_CONFIGS = [
                 '*://111.59.208.15/home/index*',
                 '*://hx-webscan.tyhuixue.com/web-reviewer/*',
                 '*://xinluolk.fjjxhl.com/lypaper/Base/lyReadPaper.aspx*',
+                '*://lyyj.fjjxhl.com/lypaper/Base/lyReadPaper.aspx*',
                 '*://hx-webscan.hzjy.edu.cn/web-reviewer/*',
                 '*://wyna.onlyets.com/*',
                 '*://zy.iclass30.com/*',
@@ -339,6 +342,7 @@ const BUILD_CONFIGS = [
                 '*://www.jsedutech.com/*',
                 '*://www.hheduc.com/*',
                 '*://qm.ai2k12.com/*',
+                '*://teacher.chenji100.com/*',
             ],
             include: [
                 '/^https?:\/\/\\d+\\.\\d+\\.\\d+\\.\\d+:\\d+\\//',  // IP:端口 部署（光大阅卷等）
@@ -393,6 +397,7 @@ const BUILD_CONFIGS = [
                 'xbzg-dxsy.oss-cn-beijing.aliyuncs.com',
                 'kpy-card.yjzhixue.com',
                 'xinluolk.fjjxhl.com',
+                'lyyj.fjjxhl.com',
                 'obsyj.lcedu.net.cn',
                 'yuejuan.wzedu.cn',
                 'cdn.dongni100.com',
@@ -404,6 +409,7 @@ const BUILD_CONFIGS = [
                 'tx-metacut.oss-cn-hangzhou.aliyuncs.com',
                 'ynhhjy.oss-accelerate.aliyuncs.com',
                 'm.ai2k12.com',
+                'img-proc.chenji100.com',
                 '*',
             ],
             runAt: 'document-start',

@@ -293,6 +293,10 @@ function calculateGradingResult(result, scoringConfig, maxScore) {
 
 async function startAutoGrading(resumeAttempts = 0) {
     if (!window.aiGradingState.isRunning || window.aiGradingState.isPaused) return;
+    if (typeof ensureCloudVersionAllowed === 'function' && !ensureCloudVersionAllowed()) {
+        stopAutoGrading();
+        return;
+    }
     const activeAdapter = window.__AI_MARKER_ADAPTER__;
     const startError = activeAdapter?.getGradingStartError?.();
     if (startError) {

@@ -129,8 +129,9 @@ function requestPublicConfiguration(url, maxSize, timeout = 3000) {
 
 const MODEL_RECOMMENDATION_KEYS = ['normal', 'trial', 'unattended', 'dualPrimary', 'dualSecondary', 'dualArbitration'];
 const OFFICIAL_MODEL_CACHE = 'ai-marker-official-model-catalog-v1';
+const CATALOG_KEY_RE = /^[a-z0-9][a-z0-9_-]{0,39}$/;
 let officialModelCatalog = {
-    revision: 0, defaultModelId: 'aimarker-fast', recommendations: {},
+    schemaVersion: 1, revision: 0, defaultModelId: 'aimarker-fast', recommendations: {},
     models: [{ id: 'aimarker-fast', name: 'aimarker-fast', vision: true, enabled: true, multiplier: 1, multiplierLabel: '1x' }]
 };
 let officialModelRequest = null;
@@ -138,7 +139,7 @@ let officialModelCheckedAt = null;
 let officialModelAccess;
 
 function validModelCatalogLabel(value, limit, optional = false) {
-    return (optional && value === undefined) || (typeof value === 'string' && value.trim().length > 0 &&
+    return (optional && (value === undefined || value === '')) || (typeof value === 'string' && value.trim().length > 0 &&
         value === value.trim() && Array.from(value).length <= limit && !/[\u0000-\u001f\u007f-\u009f]/.test(value));
 }
 
@@ -152,8 +153,203 @@ function validateModelWorkflows(workflows, supported, ids) {
     });
 }
 
+function validateCatalogThinkingPayload(payload) {
+    if (payload === undefined) return true;
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return false;
+    for (const [key, value] of Object.entries(payload)) {
+        if (key === 'reasoning_effort') {
+            if (!['none', 'minimal', 'low', 'medium', 'high', 'max'].includes(value)) return false;
+        } else if (key === 'thinking') {
+            if (!value || typeof value !== 'object' || Array.isArray(value) || !['disabled', 'enabled'].includes(value.type)) return false;
+        } else if (key === 'enable_thinking') {
+            if (typeof value !== 'boolean') return false;
+        } else {
+            return false;
+        }
+    }
+    return true;
+}
+
+function resolveModelThinkingOption(modelEntry, selectedThinking) {
+    const thinking = modelEntry?.thinking;
+    if (!thinking || !Array.isArray(thinking.options) || !thinking.options.length) return null;
+    const key = typeof selectedThinking === 'string' ? selectedThinking.trim() : '';
+    if (key && key !== 'auto' && key !== 'recommended') {
+        const byId = thinking.options.find(opt => opt.id === key);
+        if (byId) return byId;
+        const byEffort = thinking.options.find(opt => opt.payload?.reasoning_effort === key);
+        if (byEffort) return byEffort;
+        if (key === 'disabled' || key === 'none') {
+            const offOpt = thinking.options.find(opt => opt.id === 'off' || opt.payload?.reasoning_effort === 'none' || opt.payload?.thinking?.type === 'disabled');
+            if (offOpt) return offOpt;
+        }
+    }
+    return thinking.options.find(opt => opt.id === thinking.default) || thinking.options[0];
+}
+
+function isModelInOffPeak(modelEntry, now = new Date()) {
+    const op = modelEntry?.offPeak;
+    if (!op) return false;
+    // Asia/Shanghai = UTC+8 (无夏令时)
+    const utcMs = now instanceof Date ? now.getTime() : Number(now);
+    if (!Number.isFinite(utcMs)) return false;
+    const sh = new Date(utcMs + 8 * 60 * 60 * 1000);
+    const day = sh.getUTCDay();
+    if (op.weekendAllDay && (day === 0 || day === 6)) return true;
+    const mins = sh.getUTCHours() * 60 + sh.getUTCMinutes();
+    const parseMin = str => {
+        const m = /^(\d{2}):(\d{2})$/.exec(str || '');
+        if (!m) return -1;
+        return Number(m[1]) * 60 + Number(m[2]);
+    };
+    return Array.isArray(op.weekdays) && op.weekdays.some(w => {
+        const s = parseMin(w.start), e = parseMin(w.end);
+        return s >= 0 && e > s && mins >= s && mins < e;
+    });
+}
+
+function getEffectiveModelMultiplierLabel(modelEntry, now = new Date()) {
+    if (!modelEntry) return '';
+    if (isModelInOffPeak(modelEntry, now) && modelEntry.offPeak?.multiplierLabel) {
+        return modelEntry.offPeak.multiplierLabel;
+    }
+    return modelEntry.multiplierLabel || '';
+}
+
+function defaultModelThinkingValue(modelEntry) {
+    if (!modelEntry) return '';
+    if (modelEntry.thinking?.default) return 'recommended';
+    return modelEntry.defaultReasoning || '';
+}
+
+function applyOfficialModelCatalogV2(catalog) {
+    const {
+        schemaVersion, revision, defaultModelId, pricingStandard, multiplierNote,
+        presets, groups, recommendations, workflowTypes, models
+    } = catalog || {};
+    const currentSchema = officialModelCatalog.schemaVersion || 1;
+    if (schemaVersion !== 2 || !Number.isSafeInteger(revision) || revision < 1 ||
+        (currentSchema === 2 && revision <= officialModelCatalog.revision) ||
+        !validModelCatalogLabel(multiplierNote, 200) || !Array.isArray(models) || !models.length || models.length > 80) return false;
+    let validatedPricingStandard;
+    if (pricingStandard !== undefined) {
+        const { mode, badge, discountRate, discountLabel, showPrices, note } = pricingStandard || {};
+        if (!['official_parity', 'discount', 'custom'].includes(mode) ||
+            !validModelCatalogLabel(badge, 60) || !validModelCatalogLabel(note, 240) ||
+            !validModelCatalogLabel(discountLabel, 40, true) ||
+            (showPrices !== undefined && typeof showPrices !== 'boolean') ||
+            !Number.isFinite(discountRate) || discountRate <= 0 || discountRate > 10) return false;
+        validatedPricingStandard = { mode, badge, discountRate, discountLabel: discountLabel || '', showPrices: Boolean(showPrices), note };
+    }
+    const groupIds = new Set(['preset']);
+    const validatedGroups = [];
+    if (Array.isArray(groups)) {
+        for (const group of groups) {
+            const { id, name, description, enabled } = group || {};
+            if (typeof id !== 'string' || !CATALOG_KEY_RE.test(id) || groupIds.has(id) ||
+                typeof enabled !== 'boolean' || !validModelCatalogLabel(name, 40) ||
+                !validModelCatalogLabel(description, 120, true)) return false;
+            groupIds.add(id);
+            validatedGroups.push({ id, name, description: description || '', enabled });
+        }
+    }
+    const validated = new Map();
+    const thinkingByModel = new Map();
+    for (const model of models) {
+        const {
+            id, name, family, group, brand, description, summary, vision, enabled,
+            multiplier, multiplierLabel, badges, offPeakNote, offPeak, pricing, thinking
+        } = model || {};
+        const desc = description ?? summary;
+        if (typeof id !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9._/\-]{0,95}$/.test(id) || validated.has(id) ||
+            !validModelCatalogLabel(name, 60) || !validModelCatalogLabel(family, 60) ||
+            !groupIds.has(group) || typeof brand !== 'string' || !CATALOG_KEY_RE.test(brand) ||
+            !validModelCatalogLabel(desc, 200) || !validModelCatalogLabel(multiplierLabel, 30) ||
+            !validModelCatalogLabel(offPeakNote, 120, true) ||
+            typeof vision !== 'boolean' || typeof enabled !== 'boolean' ||
+            !Number.isFinite(multiplier) || multiplier <= 0 || multiplier > 1000) return false;
+        let validatedBadges;
+        if (badges !== undefined) {
+            if (!Array.isArray(badges) || badges.length > 4 || badges.some(b => !validModelCatalogLabel(b, 24))) return false;
+            validatedBadges = [...badges];
+        }
+        let validatedPricing;
+        if (pricing !== undefined) {
+            const { input, output, offPeak, policy, discountLabel } = pricing || {};
+            if (!validModelCatalogLabel(input, 32) || !validModelCatalogLabel(output, 32) ||
+                !validModelCatalogLabel(offPeak, 48, true) || !validModelCatalogLabel(policy, 48, true) ||
+                !validModelCatalogLabel(discountLabel, 32, true)) return false;
+            validatedPricing = { input, output, offPeak: offPeak || '', policy: policy || '', discountLabel: discountLabel || '' };
+        }
+        let validatedThinking;
+        if (thinking !== undefined) {
+            const { default: defId, options } = thinking || {};
+            if (!Array.isArray(options) || !options.length || options.length > 6) return false;
+            const optIds = new Set();
+            const validatedOptions = [];
+            for (const opt of options) {
+                const { id: optId, label, payload, maxOutputTokens } = opt || {};
+                if (typeof optId !== 'string' || !CATALOG_KEY_RE.test(optId) || optIds.has(optId) ||
+                    !validModelCatalogLabel(label, 24) || !validateCatalogThinkingPayload(payload) ||
+                    (maxOutputTokens !== undefined && (!Number.isSafeInteger(maxOutputTokens) || maxOutputTokens < 0 || maxOutputTokens > 131072))) return false;
+                optIds.add(optId);
+                validatedOptions.push({ id: optId, label, payload: payload ? { ...payload } : undefined, maxOutputTokens: maxOutputTokens || 0 });
+            }
+            if (!optIds.has(defId)) return false;
+            validatedThinking = { default: defId, options: validatedOptions };
+            thinkingByModel.set(id, optIds);
+        }
+        let validatedOffPeak;
+        if (offPeak !== undefined) {
+            const { timezone, weekdays, weekendAllDay, multiplier: opMult, multiplierLabel: opLabel, badge: opBadge, input: opIn, output: opOut } = offPeak || {};
+            if (timezone !== 'Asia/Shanghai' || !Number.isFinite(opMult) || opMult <= 0 || opMult > 1000 ||
+                !validModelCatalogLabel(opLabel, 30) || !validModelCatalogLabel(opBadge, 24, true) ||
+                !validModelCatalogLabel(opIn, 32, true) || !validModelCatalogLabel(opOut, 32, true) ||
+                (weekdays !== undefined && (!Array.isArray(weekdays) || weekdays.length > 6 ||
+                    weekdays.some(w => !/^\d{2}:\d{2}$/.test(w?.start || '') || !/^\d{2}:\d{2}$/.test(w?.end || ''))))) return false;
+            validatedOffPeak = {
+                timezone, weekdays: weekdays ? weekdays.map(w => ({ start: w.start, end: w.end })) : [],
+                weekendAllDay: Boolean(weekendAllDay), multiplier: opMult, multiplierLabel: opLabel,
+                badge: opBadge || '', input: opIn || '', output: opOut || ''
+            };
+        }
+        validated.set(id, {
+            id, name, family, group, brand, description: desc, summary: desc,
+            vision, enabled, multiplier, multiplierLabel, badges: validatedBadges,
+            offPeakNote: offPeakNote || '', offPeak: validatedOffPeak, pricing: validatedPricing, thinking: validatedThinking,
+            defaultReasoning: validatedThinking?.default
+        });
+    }
+    const supported = id => validated.get(id)?.enabled && validated.get(id)?.vision;
+    if (!supported(defaultModelId) || !recommendations || Object.keys(recommendations).length !== MODEL_RECOMMENDATION_KEYS.length ||
+        MODEL_RECOMMENDATION_KEYS.some(role => !supported(recommendations[role]))) return false;
+    if (workflowTypes !== undefined && !validateModelWorkflows(workflowTypes, supported, ['single', 'dual'])) return false;
+    const validatedPresets = [];
+    if (Array.isArray(presets)) {
+        const presetIds = new Set();
+        for (const preset of presets) {
+            const { id, name, icon, modelId, thinkingId, multiplierLabel: mLabel, badge } = preset || {};
+            if (typeof id !== 'string' || !CATALOG_KEY_RE.test(id) || presetIds.has(id) ||
+                !validModelCatalogLabel(name, 30) || typeof icon !== 'string' || !CATALOG_KEY_RE.test(icon) ||
+                !validModelCatalogLabel(mLabel, 30) || !validModelCatalogLabel(badge, 24, true) ||
+                !supported(modelId) || (thinkingId && !thinkingByModel.get(modelId)?.has(thinkingId))) return false;
+            presetIds.add(id);
+            validatedPresets.push({ id, name, icon, modelId, thinkingId: thinkingId || '', multiplierLabel: mLabel, badge: badge || '' });
+        }
+    }
+    officialModelCatalog = {
+        schemaVersion: 2, revision, defaultModelId, pricingStandard: validatedPricingStandard,
+        multiplierNote, presets: validatedPresets, groups: validatedGroups,
+        recommendations: Object.fromEntries(MODEL_RECOMMENDATION_KEYS.map(role => [role, recommendations[role]])),
+        workflowTypes, models: [...validated.values()]
+    };
+    return true;
+}
+
 function applyOfficialModelCatalog(catalog) {
+    if (catalog?.schemaVersion === 2) return applyOfficialModelCatalogV2(catalog);
     const { revision, defaultModelId, multiplierNote, recommendations, workflows, workflowTypes, models } = catalog || {};
+    if ((officialModelCatalog.schemaVersion || 1) > 1) return false;
     if (!Number.isSafeInteger(revision) || revision <= officialModelCatalog.revision ||
         !validModelCatalogLabel(multiplierNote, 180) || !Array.isArray(models) || !models.length || models.length > 40) return false;
     const validated = new Map();
@@ -174,7 +370,7 @@ function applyOfficialModelCatalog(catalog) {
     if (workflows !== undefined && !validateModelWorkflows(workflows, supported, ['fast', 'normal', 'dual'])) return false;
     if (workflowTypes !== undefined && !validateModelWorkflows(workflowTypes, supported, ['single', 'dual'])) return false;
     officialModelCatalog = {
-        revision, defaultModelId, multiplierNote, recommendations: Object.fromEntries(MODEL_RECOMMENDATION_KEYS.map(role => [role, recommendations[role]])),
+        schemaVersion: 1, revision, defaultModelId, multiplierNote, recommendations: Object.fromEntries(MODEL_RECOMMENDATION_KEYS.map(role => [role, recommendations[role]])),
         workflows, workflowTypes, models: [...validated.values()]
     };
     return true;
@@ -193,7 +389,7 @@ function refreshOfficialModelCatalog() {
     officialModelCheckedAt = Date.now();
     readOfficialModelCache();
     officialModelRequest = retryConfiguration(async () => {
-        const value = await requestPublicConfiguration(url, 16384, 15000);
+        const value = await requestPublicConfiguration(url, 65536, 15000);
         readOfficialModelCache();
         if (applyOfficialModelCatalog(value)) {
             try { GM_setValue(OFFICIAL_MODEL_CACHE, officialModelCatalog); }
@@ -212,6 +408,7 @@ function startConfigurationRefresh() {
     const refresh = () => {
         document.getElementById('ai-grading-settings')?.dispatchEvent(new Event('marker-quick-model-refresh'));
         void refreshOfficialModelCatalog();
+        if (typeof refreshCloudNotices === 'function') void refreshCloudNotices();
         if (officialModelAccess) void refreshOfficialModelAccess();
         void renderChangelog();
     };
@@ -222,6 +419,7 @@ function startConfigurationRefresh() {
         if (!document.hidden) refresh();
     });
     void refreshOfficialModelCatalog();
+    if (typeof refreshCloudNotices === 'function') void refreshCloudNotices();
 }
 
 function refreshOfficialModelAccess() {
@@ -330,7 +528,7 @@ function getGradingModelChoice(workflow, preferences, mode, role) {
     const useRecommendation = !original.explicit && workflowRecommendation && original.model !== recommended && original.model === defaultModel?.model;
     const effective = preferred || ((fallback || useRecommendation) ? models.find(model => model.id === recommended) : null);
     const model = !effective ? original : { ...original, model: effective.id,
-        reasoningEffort: effective.id === original.model ? original.reasoningEffort || effective.defaultReasoning : effective.defaultReasoning };
+        reasoningEffort: effective.id === original.model ? original.reasoningEffort || defaultModelThinkingValue(effective) : defaultModelThinkingValue(effective) };
     return { ...choices, original, model, recommended, fallback, permissionFallback };
 }
 
@@ -1286,8 +1484,12 @@ function callAIOnce(prompt, base64DataArray, config, onStreamUpdate, extraImages
         if (maxCompletionTokens !== null) requestBody.max_completion_tokens = maxCompletionTokens;
         else if (maxTokens !== null) requestBody.max_tokens = maxTokens;
 
-        // 如果配置了思考链深度，添加 reasoning_effort 参数
-        if (config.reasoningEffort === 'disabled') {
+        // 如果配置了思考链深度，优先按云控模型思考配置组装请求体
+        const thinkingOption = typeof resolveModelThinkingOption === 'function'
+            ? resolveModelThinkingOption(catalogEntry, config.reasoningEffort) : null;
+        if (thinkingOption) {
+            if (thinkingOption.payload) Object.assign(requestBody, thinkingOption.payload);
+        } else if (config.reasoningEffort === 'disabled') {
             if (!/^ling(?:-|$)/i.test(config.model || '')) return reject(new Error('关闭长思考选项目前仅支持 Ling 模型'));
             requestBody.thinking = { type: 'disabled' };
         } else if (config.reasoningEffort) {
@@ -1632,8 +1834,13 @@ async function callAI(prompt, base64DataArray, config, onStreamUpdate, extraImag
     if (budget) budget.remaining = Math.min(budget.remaining, retryPolicy.maxRetries + 1);
     const policy = getOutputLimitPolicy(config.outputLimitKey);
     const configuredLimit = Number(config.maxOutputTokens);
+    const catalogForBudget = config.officialApiLine && typeof readOfficialModelCache === 'function'
+        ? readOfficialModelCache().models.find(entry => entry.id === config.model) : null;
+    const thinkingBudget = typeof resolveModelThinkingOption === 'function'
+        ? (resolveModelThinkingOption(catalogForBudget, config.reasoningEffort)?.maxOutputTokens || 0) : 0;
+    const baseLimit = Number.isSafeInteger(configuredLimit) && configuredLimit > 0 ? configuredLimit : 4096;
     let maxTokens = config.outputLimitEnabled === false || policy?.useProviderDefault
-        ? null : (Number.isSafeInteger(configuredLimit) && configuredLimit > 0 ? configuredLimit : 2048);
+        ? null : Math.max(baseLimit, thinkingBudget);
     const supportsCompletionBudget = config.model === 'aimarker-fast' && isTrustedOfficialEndpoint(config.endpoint);
     let maxCompletionTokens = null;
     let retriedWithProviderDefault = false;

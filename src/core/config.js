@@ -3,7 +3,7 @@
 
 const SCRIPT_CONFIG = {
     /** 当前脚本版本号，修改此处即可同步更新所有引用 */
-    VERSION: '1.21.78.3',
+    VERSION: '1.21.79.3',
 
     /** 轻量级更新检查 UL（优先使用，~1KB）—— stable 渠道默认值 */
     MANIFEST_URL: 'https://auto-update.aimarking.five-plus-one.com/ota/manifest.json',
@@ -36,8 +36,9 @@ const SCRIPT_CONFIG = {
     /** 默认 AI 端点 */
     DEFAULT_ENDPOINT: 'https://api.ai.five-plus-one.com/v1/chat/completions',
     SHANGHAI_ENDPOINT: 'https://api-sh.ai.five-plus-one.com/v1/chat/completions',
-    API_MODELS_URL: 'https://api.aimarking.five-plus-one.com/v1/api-models.json',
+    API_MODELS_URL: 'https://api.aimarking.five-plus-one.com/v2/api-models.json',
     API_ROUTING_URL: 'https://api.aimarking.five-plus-one.com/v1/api-endpoints.json',
+    API_NOTICES_URL: 'https://api.aimarking.five-plus-one.com/v1/api-notices.json',
 
     /** 默认模型 */
     DEFAULT_MODEL: 'aimarker-fast',
@@ -47,15 +48,29 @@ const SCRIPT_CONFIG = {
      * 运行时从远端 manifest.json 加载，此处作为构建时的数据源
      */
     CHANGELOG: {
-        '1.21.78.3': [
+        '1.21.79.3': [
             '【修复】云教智学出现“当前任务已过期”弹窗时自动停止当前批改并点击“刷新任务”重新获取答卷。'
-        ],
-        '1.21.78.2': [
-            '【修复】云教智学支持带括号等格式的小题题号并适配更多答题卡图片地址，修复无法识别给分框和等待下一份答题卡超时的问题。'
         ],
         '1.21.78.1': [
             '【修复】暂停批改后可以保存、分享或切换云端方案。',
             '【优化】云端保存需要授权时，自动接续统一登录并带上方案，确认后即可上传。'
+        ],
+        '1.21.77.9': [
+            '【新平台】希沃魔方智慧考阅（晨计阅卷系统，teacher.chenji100.com）支持在线阅卷，自动识别答卷切图、当前题满分与步长，点击分值并确认提交换卷。'
+        ],
+        '1.21.77.8': [
+            '【新功能】支持云端公告（弹窗与顶部横幅，支持 Markdown 与定向推送）及旧版本更新提醒与停用保护。'
+        ],
+        '1.21.77.7': [
+            '【修复】云教智学支持带括号等格式的小题题号并适配更多答题卡图片地址，修复无法识别给分框和等待下一份答题卡超时的问题。'
+        ],
+        '1.21.77.6': [
+            '【优化】全新浅色模型选择器支持快捷档、国产模型分组、实时闲时倍率与左侧详情菜单，双评竖向直出并内联常用参数。',
+            '【优化】各模型内置默认思考深度与全部可调档位，提高默认回答长度上限至 4096，改善 DeepSeek-V4.1-Flash 响应速度并减少输出截断。',
+            '【优化】添加第三方供应商时改用独立配置弹窗并提示内置模型官方原价说明。'
+        ],
+        '1.21.77.5': [
+            '【新平台】享尚学阅卷新增支持 lyyj.fjjxhl.com 域名入口，支持单小题与多小题在线阅卷。'
         ],
         '1.21.77.4': [
             '【修复】华翰云山东站的一键给分可填写当前答卷的总分。'

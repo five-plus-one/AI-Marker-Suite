@@ -1,16 +1,20 @@
 // 享尚学阅卷：沿用原生取图、给分与保存流程。
+const XIANGSHANGXUE_HOSTS = new Set(['xinluolk.fjjxhl.com', 'lyyj.fjjxhl.com']);
 const XiangshangxueAdapter = {
     id: 'xiangshangxue', name: '享尚学阅卷', iconUrl: '',
-    urlPatterns: ['*://xinluolk.fjjxhl.com/lypaper/Base/lyReadPaper.aspx*'],
+    urlPatterns: [
+        '*://xinluolk.fjjxhl.com/lypaper/Base/lyReadPaper.aspx*',
+        '*://lyyj.fjjxhl.com/lypaper/Base/lyReadPaper.aspx*'
+    ],
     shouldInitialize() {
-        return window.location.hostname === 'xinluolk.fjjxhl.com'
+        return XIANGSHANGXUE_HOSTS.has(window.location.hostname)
             && window.location.pathname === '/lypaper/Base/lyReadPaper.aspx';
     },
     _page() {
         const root = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
         try {
             const page = root;
-            return page?.location.hostname === 'xinluolk.fjjxhl.com'
+            return XIANGSHANGXUE_HOSTS.has(page?.location.hostname)
                 && page.location.pathname === '/lypaper/Base/lyReadPaper.aspx' ? page : null;
         } catch (_) { return null; }
     },
@@ -114,7 +118,8 @@ const XiangshangxueAdapter = {
         const d = w.document;
         if (['selecttea', 'backmarkwindow', 'errorsubmitwindow', 'box5', 'box6', 'box7', 'selectwindow'].some(id => this._visible(d.getElementById(id)))) return null;
         const images = Array.from(d.querySelectorAll('#myimg img.teaimg'));
-        const parts = String(w.teapics || '').split(';').filter(Boolean);
+        const teapicsRaw = typeof w.teapics === 'string' ? w.teapics : (d.getElementById('teapics')?.value || '');
+        const parts = String(teapicsRaw).split(';').filter(Boolean);
         if (!images.length || images.length !== parts.length) return null;
         const urls = [];
         for (const img of images) {
