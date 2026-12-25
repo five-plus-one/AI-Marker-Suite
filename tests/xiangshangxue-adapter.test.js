@@ -179,3 +179,231 @@ test('lyyj.fjjxhl.com 域名支持单小题与多小题阅卷，兼容隐藏域 
         assert.equal(await h.a.waitForNextPaper('', { paperId: old, taskId: task }), true);
     }
 });
+
+function setupBatch({ papersCount = 2, fullscore = 12, step = 1, teaid = '781676', teachercode = 'ctyzzz108' } = {}) {
+    const path = '/shiyue/xm/yuejuanApp/index.php/Home/Small/index';
+    const search = `?teaid=${teaid}&teachercode=${teachercode}&topnum=10`;
+    const sb = M.makeStub({ host: 'xmyjbatch.fjjxhl.com', path, search });
+    sb.setTimeout = (fn, ms) => setTimeout(fn, Math.min(ms || 0, 20));
+    sb.clearTimeout = clearTimeout;
+    const w = sb;
+    const visible = { getClientRects: () => [{}] };
+    let uploadCalls = 0, uploadResponse = { code: 200, msg: '提交成功' }, mutatePayload = null, overlays = [];
+
+    const makeItems = (prefix, count) => Array.from({ length: count }, (_, i) => {
+        const examcode = `${prefix}${100 + i}`;
+        const url = `https://apptest.fjjxhl.com/D/img/${examcode}/p1.jpg`;
+        return { examcode, stu_score: fullscore, data: [{ picname: 'p1', url }] };
+    });
+
+    const vm = {
+        dataloading: false,
+        tableloading: false,
+        picDialog: false,
+        ansDialog: false,
+        showImageViewer: false,
+        examname: '长汀一中第二次月考',
+        smallcode: '17',
+        fullscore,
+        step,
+        papernum: '10',
+        papernumOld: '10',
+        ruleForm: { tableData: makeItems('EX', papersCount) },
+        $forceUpdate() {
+            if (cards.length === vm.ruleForm.tableData.length) {
+                vm.ruleForm.tableData.forEach((item, i) => { cards[i].input.value = String(item.stu_score); });
+            } else {
+                syncDom();
+            }
+        },
+        $nextTick(cb) { Promise.resolve().then(cb); }
+    };
+
+    let cards = [];
+    function syncDom() {
+        cards = vm.ruleForm.tableData.map((item, i) => {
+            const imgs = item.data.map(d => ({ ...visible, src: d.url, complete: true, naturalWidth: 985, naturalHeight: 1741 }));
+            const input = { ...visible, value: String(item.stu_score), disabled: false, readOnly: false, isConnected: true };
+            const labelEl = { textContent: `序号 ${i + 1}` };
+            return {
+                ...visible,
+                imgs,
+                input,
+                querySelectorAll(sel) { return sel === '.flex1 img' ? imgs : []; },
+                querySelector(sel) {
+                    if (sel === '.numberDom input.el-input__inner') return input;
+                    if (sel === '.paperTop span') return labelEl;
+                    return null;
+                }
+            };
+        });
+    }
+    syncDom();
+
+    const submitBtn = {
+        ...visible,
+        textContent: '提交批改结果',
+        disabled: false,
+        click() {
+            const student_arr = vm.ruleForm.tableData
+                .filter(item => item.data.length > 0)
+                .map(item => ({ examcode: item.examcode, score: item.stu_score }));
+            const payload = { teachercode, teatype: '单评', teaid, student_arr };
+            mutatePayload?.(payload);
+            w.jQuery.ajax({
+                url: '/shiyue/xm/yuejuanApp/index.php/Home/Small/piliang_upload_answer',
+                type: 'post',
+                data: payload,
+                success(res) { vm.dataloading = false; },
+                error() { vm.dataloading = false; }
+            });
+        }
+    };
+
+    w.document = {
+        ...sb.document,
+        getElementById: id => id === 'app' ? { __vue__: vm } : null,
+        querySelectorAll(sel) {
+            if (sel === 'ul.paperList > li') return cards;
+            if (sel === 'button.optionBtn1') return [submitBtn];
+            if (sel.includes('.el-loading-mask')) return overlays;
+            return [];
+        }
+    };
+
+    w.jQuery = {
+        ajax(options) {
+            if (options.url.includes('piliang_upload_answer')) {
+                uploadCalls++;
+                if (uploadResponse === 'error') { options.error?.('net'); options.complete?.(); return; }
+                options.success?.(uploadResponse);
+                options.complete?.();
+                return;
+            }
+            if (options.url.includes('get_tea_listinfo')) {
+                const nextData = options._mockData || [];
+                vm.ruleForm.tableData = nextData;
+                syncDom();
+                options.success?.({ code: 200, data: nextData });
+                options.complete?.();
+            }
+        }
+    };
+
+    sb.fetchImageAsBase64 = async () => 'batch-fixture-image';
+    assert.deepEqual(M.loadOne(sb, 'xiangshangxue').errors, []);
+    return {
+        a: sb.__AI_MARKER_ADAPTER__, sb, w, vm, submitBtn,
+        cards: () => cards,
+        setOverlays(list) { overlays = list; },
+        setUploadResponse(res) { uploadResponse = res; },
+        setMutatePayload(fn) { mutatePayload = fn; },
+        uploadCalls: () => uploadCalls,
+        loadNextBatch(nextItems) {
+            w.jQuery.ajax({ url: '/shiyue/xm/yuejuanApp/index.php/Home/Small/get_tea_listinfo', type: 'post', _mockData: nextItems });
+        },
+        makeItems
+    };
+}
+
+test('xmyjbatch 批量阅卷读取快照、拉图校验、整批提交与完卷检测', async () => {
+    const h = setupBatch({ papersCount: 2, fullscore: 12, step: 0.5 });
+    assert.equal(h.a.isMultiPaperMode(), true);
+    assert.equal(h.a.isMarkingPage(), true);
+    assert.equal(h.a.prepareMultiPaper(), '');
+    assert.equal(h.a.getQuestionContext().question, '17');
+    assert.deepEqual(Array.from(h.a.getScoreInputs(), x => ({ ...x })), [{ index: 0, label: '17', maxScore: 12, roundStep: 0.5 }]);
+
+    const snap = h.a.readMultiPaperSnapshot();
+    assert.equal(snap.submitTogether, true);
+    assert.equal(snap.submissionReady, true);
+    assert.equal(snap.maxScore, 12);
+    assert.equal(snap.step, 0.5);
+    assert.equal(snap.papers.length, 2);
+    assert.equal(snap.papers[0].key, 'EX100');
+    assert.equal(snap.papers[0].label, '序号 1');
+
+    const imgData = await h.a.fetchImageAsBase64(snap.papers[0].imageUrls[0]);
+    assert.equal(imgData, 'batch-fixture-image');
+    await assert.rejects(h.a.fetchImageAsBase64('https://apptest.fjjxhl.com/D/img/other.jpg'), /切换/);
+
+    let dispatched = 0;
+    const outcome = await h.a.submitMultiPaperGroup({
+        taskKey: snap.taskKey,
+        papers: [
+            { key: snap.papers[0].key, revision: snap.papers[0].revision, scores: [9.5] },
+            { key: snap.papers[1].key, revision: snap.papers[1].revision, scores: [0] }
+        ],
+        signal: { aborted: false },
+        isCurrent: () => true,
+        onDispatch() { dispatched++; }
+    });
+    assert.equal(outcome, 'saved');
+    assert.equal(dispatched, 1);
+    assert.equal(h.uploadCalls(), 1);
+    assert.equal(h.vm.ruleForm.tableData[0].stu_score, 9.5);
+    assert.equal(h.vm.ruleForm.tableData[1].stu_score, 0);
+
+    h.loadNextBatch([]);
+    assert.equal(h.a.isGradingTaskComplete(), true);
+});
+
+test('xmyjbatch 非法分数、篡改载荷、弹层遮挡与网络异常均严格 fail-closed', async () => {
+    const h = setupBatch({ papersCount: 2, fullscore: 12, step: 1 });
+    const snap = h.a.readMultiPaperSnapshot();
+
+    // 非法分数（超满分 / 非步长 / 缺份）在发送前拦截且不触发网络请求
+    for (const badScores of [[12.5, 5], [1.5, 5], [-1, 5], [NaN, 5]]) {
+        const res = await h.a.submitMultiPaperGroup({
+            taskKey: snap.taskKey,
+            papers: [
+                { key: snap.papers[0].key, revision: snap.papers[0].revision, scores: [badScores[0]] },
+                { key: snap.papers[1].key, revision: snap.papers[1].revision, scores: [badScores[1]] }
+            ],
+            signal: { aborted: false },
+            isCurrent: () => true
+        });
+        assert.equal(res, 'blocked');
+        assert.equal(h.uploadCalls(), 0);
+    }
+
+    // 篡改上报载荷中的 score，必须在发出前被拦截并回滚分数
+    h.setMutatePayload(payload => { payload.student_arr[0].score = 12; });
+    const tampered = await h.a.submitMultiPaperGroup({
+        taskKey: snap.taskKey,
+        papers: [
+            { key: snap.papers[0].key, revision: snap.papers[0].revision, scores: [8] },
+            { key: snap.papers[1].key, revision: snap.papers[1].revision, scores: [6] }
+        ],
+        signal: { aborted: false },
+        isCurrent: () => true
+    });
+    assert.equal(tampered, 'blocked');
+    assert.equal(h.uploadCalls(), 0);
+    assert.equal(h.vm.ruleForm.tableData[0].stu_score, 12, '拦截后应恢复原分数');
+
+    // 发出后服务端非 200 或网络失败返回 unknown，不可误判 saved
+    h.setMutatePayload(null);
+    h.setUploadResponse({ code: 500, msg: '失败' });
+    const failed = await h.a.submitMultiPaperGroup({
+        taskKey: snap.taskKey,
+        papers: [
+            { key: snap.papers[0].key, revision: snap.papers[0].revision, scores: [8] },
+            { key: snap.papers[1].key, revision: snap.papers[1].revision, scores: [6] }
+        ],
+        signal: { aborted: false },
+        isCurrent: () => true
+    });
+    assert.equal(failed, 'unknown');
+    assert.equal(h.uploadCalls(), 1);
+
+    // 弹层/加载中/异站图片均不可读快照
+    h.vm.dataloading = true;
+    assert.equal(h.a.readMultiPaperSnapshot(), null);
+    h.vm.dataloading = false;
+    h.setOverlays([{ getClientRects: () => [{}] }]);
+    assert.equal(h.a.readMultiPaperSnapshot(), null);
+    h.setOverlays([]);
+    h.cards()[0].imgs[0].src = 'https://evil.example.com/a.jpg';
+    assert.equal(h.a.readMultiPaperSnapshot(), null);
+});
