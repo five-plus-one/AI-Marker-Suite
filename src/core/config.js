@@ -36,7 +36,7 @@ const SCRIPT_CONFIG = {
     /** 默认 AI 端点 */
     DEFAULT_ENDPOINT: 'https://api.ai.five-plus-one.com/v1/chat/completions',
     SHANGHAI_ENDPOINT: 'https://api-sh.ai.five-plus-one.com/v1/chat/completions',
-    API_MODELS_URL: 'https://api.aimarking.five-plus-one.com/v1/api-models.json',
+    API_MODELS_URL: 'https://api.aimarking.five-plus-one.com/v2/api-models.json',
     API_ROUTING_URL: 'https://api.aimarking.five-plus-one.com/v1/api-endpoints.json',
 
     /** 默认模型 */

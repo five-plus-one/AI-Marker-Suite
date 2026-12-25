@@ -262,3 +262,84 @@ test('余额需要重新授权的状态仅适用于已绑定的五加一账号',
     assert.equal(sb.markerWalletNeedsReconnect({ managed: true, credential: 'account-grant' }, 403), true);
     assert.equal(sb.markerWalletNeedsReconnect({ managed: true, credential: 'account-grant' }, 502), false);
 });
+
+test('v2 模型目录覆盖旧版 v1 缓存，并按模型内置思考参数组装请求与输出上限', () => {
+    const { sb } = setup();
+    // 先加载高 revision 的 v1 缓存
+    assert.equal(sb.applyOfficialModelCatalog(catalog(9)), true);
+    // v2 revision 1 应能正常覆盖 v1 revision 9
+    const v2 = {
+        schemaVersion: 2,
+        revision: 1,
+        defaultModelId: 'aimarker-fast',
+        pricingStandard: {
+            mode: 'official_parity',
+            badge: '与官价一致 · 无隐形加价',
+            discountRate: 1,
+            note: '按官方刊例价计费。'
+        },
+        multiplierNote: '以极致为 1.00x',
+        presets: [
+            { id: 'balanced', name: '均衡', icon: 'check', modelId: 'aimarker-fast', thinkingId: 'off', multiplierLabel: '0.17x', badge: '推荐' }
+        ],
+        groups: [{ id: 'domestic', name: '国产模型', enabled: true }],
+        models: [
+            {
+                id: 'aimarker-fast', name: '均衡', family: '五加一官方', group: 'preset', brand: 'official',
+                description: '五加一官方均衡档。', vision: true, enabled: true, multiplier: 0.17, multiplierLabel: '0.17x',
+                thinking: {
+                    default: 'off',
+                    options: [
+                        { id: 'off', label: '关闭', payload: { reasoning_effort: 'minimal' }, maxOutputTokens: 2048 },
+                        { id: 'low', label: '轻度', payload: { reasoning_effort: 'low' }, maxOutputTokens: 4096 }
+                    ]
+                }
+            },
+            {
+                id: 'deepseek-flash', name: 'DeepSeek-V4.1-Flash', family: 'DeepSeek', group: 'domestic', brand: 'deepseek',
+                description: '深度求索多模态 MoE 模型。', vision: true, enabled: true, multiplier: 0.29, multiplierLabel: '0.29x',
+                badges: ['1214', '闲时半价'],
+                pricing: { input: '¥2 / 1M', output: '¥8 / 1M', offPeak: '闲时 ¥1 / ¥4', policy: '与官价一致' },
+                thinking: {
+                    default: 'off',
+                    options: [
+                        { id: 'off', label: '关闭', payload: { reasoning_effort: 'none' }, maxOutputTokens: 2048 },
+                        { id: 'low', label: '轻度', payload: { reasoning_effort: 'low' }, maxOutputTokens: 8192 },
+                        { id: 'high', label: '深度', payload: { reasoning_effort: 'high' }, maxOutputTokens: 12288 }
+                    ]
+                }
+            },
+            {
+                id: 'glm-5.3-flash', name: 'GLM-5.3-Flash', family: '智谱', group: 'domestic', brand: 'glm',
+                description: '智谱轻量多模态模型。', vision: true, enabled: true, multiplier: 0.11, multiplierLabel: '0.11x',
+                thinking: {
+                    default: 'low',
+                    options: [
+                        { id: 'low', label: '极速', payload: { reasoning_effort: 'low' }, maxOutputTokens: 2048 },
+                        { id: 'high', label: '深度', payload: { reasoning_effort: 'high' }, maxOutputTokens: 8192 }
+                    ]
+                }
+            }
+        ],
+        recommendations: {
+            normal: 'aimarker-fast', trial: 'aimarker-fast', unattended: 'aimarker-fast',
+            dualPrimary: 'aimarker-fast', dualSecondary: 'aimarker-fast', dualArbitration: 'aimarker-fast'
+        },
+        workflowTypes: {
+            single: { recommended: true, primary: 'aimarker-fast' },
+            dual: { recommended: true, primary: 'aimarker-fast', secondary: 'aimarker-fast', arbitration: 'aimarker-fast' }
+        }
+    };
+    assert.equal(sb.applyOfficialModelCatalog(v2), true);
+    const cached = sb.readOfficialModelCache();
+    assert.equal(cached.schemaVersion, 2);
+    assert.equal(cached.revision, 1);
+    assert.equal(cached.pricingStandard.badge, '与官价一致 · 无隐形加价');
+    const ds = cached.models.find(m => m.id === 'deepseek-flash');
+    assert.equal(sb.resolveModelThinkingOption(ds, '').payload.reasoning_effort, 'none');
+    assert.equal(sb.resolveModelThinkingOption(ds, '').maxOutputTokens, 2048);
+    assert.equal(sb.resolveModelThinkingOption(ds, 'high').payload.reasoning_effort, 'high');
+    assert.equal(sb.resolveModelThinkingOption(ds, 'high').maxOutputTokens, 12288);
+    const glm = cached.models.find(m => m.id === 'glm-5.3-flash');
+    assert.equal(sb.resolveModelThinkingOption(glm, 'none').payload.reasoning_effort, 'low');
+});

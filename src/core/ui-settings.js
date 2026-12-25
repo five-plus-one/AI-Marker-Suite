@@ -332,65 +332,228 @@ function createSettingsPanel(options) {
             #ai-grading-settings .marker-wallet-actions .fp-embedded-text-link:focus-visible { outline: 2px solid #2166ad; }
             #ai-grading-settings .marker-wallet-actions button[hidden] { display: none !important; }
             #ai-grading-settings .quick-model-panel {
-                color-scheme: light only; color: #172033; background: #fff; border: 1px solid #dce3ed;
-                border-radius: 12px; padding: 14px; display: grid; gap: 10px; min-width: 0;
+                color-scheme: light only; color: #18202c; background: #fff; border: 1px solid #e6ebf1;
+                border-radius: 14px; padding: 14px; display: grid; gap: 10px; min-width: 0;
+                box-shadow: 0 1px 3px rgba(15, 23, 42, 0.03);
             }
             #ai-grading-settings .quick-model-panel p { margin: 0; }
-            #ai-grading-settings .quick-model-header { display: flex; align-items: center; gap: 4px 10px; min-width: 0; }
-            #ai-grading-settings .quick-model-toggle {
-                flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center;
-                gap: 2px 8px; min-width: 0; text-align: start; background: transparent; color: #172033;
-                border: 0; border-radius: 6px; padding: 2px 4px;
+            #ai-grading-settings .quick-model-topbar {
+                display: flex; align-items: center; justify-content: space-between; gap: 10px;
             }
-            #ai-grading-settings .quick-model-toggle strong { font-size: 15px; }
-            #ai-grading-settings .quick-model-current {
-                grid-column: 1; grid-row: 2; font-size: 12px; color: #425670; overflow-wrap: anywhere;
-            }
-            #ai-grading-settings .quick-model-arrow {
-                grid-column: 2; grid-row: 1 / span 2; width: 7px; height: 7px; margin-inline-end: 3px;
-                border: solid #425670; border-width: 0 2px 2px 0; transform: rotate(45deg);
-            }
-            #ai-grading-settings .quick-model-toggle[aria-expanded="true"] .quick-model-arrow { transform: rotate(225deg); }
-            #ai-grading-settings .quick-model-body { display: grid; gap: 8px; }
-            #ai-grading-settings .quick-model-body[hidden] { display: none !important; }
-            #ai-grading-settings .quick-model-options { display: grid; gap: 4px; }
             #ai-grading-settings .quick-model-roles, #ai-grading-settings .quick-model-workflows {
-                gap: 4px; padding: 4px;
-                background: #f0f3f7; border: 1px solid #dce3ed; border-radius: 8px;
+                gap: 2px; padding: 3px; background: #f3f5f8; border-radius: 9px;
             }
             #ai-grading-settings .quick-model-roles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
             #ai-grading-settings .quick-model-panel .quick-model-role {
-                padding: 4px 3px; background: transparent; color: #425670; border: 0; border-radius: 6px; font-size: 13px;
+                padding: 5px 10px; background: transparent; color: #5b6678; border: 0; border-radius: 7px;
+                font-size: 12px; min-height: 28px; cursor: pointer; font-weight: 500; transition: all 0.14s ease;
             }
+            #ai-grading-settings .quick-model-panel .quick-model-role:hover { color: #18202c; }
             #ai-grading-settings .quick-model-panel .quick-model-role[aria-pressed="true"] {
-                background: #172033 !important; color: #fff !important; font-weight: 700;
+                background: #fff !important; color: #111827 !important; font-weight: 600;
+                box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08), 0 0 0 1px rgba(15, 23, 42, 0.04);
             }
-            #ai-grading-settings .quick-model-workflows { display: flex; flex-wrap: wrap; }
+            #ai-grading-settings .quick-model-workflows { display: inline-flex; flex-wrap: wrap; flex: 1 1 auto; }
             #ai-grading-settings .quick-model-workflows .quick-model-role {
-                flex: 1 0 min(76px, 100%); min-width: 0; overflow-wrap: anywhere;
-                display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 2px 5px;
+                flex: 1 0 auto; display: inline-flex; justify-content: center; align-items: center; gap: 5px;
             }
             #ai-grading-settings .quick-workflow-recommendation {
-                padding: 1px 4px; border-radius: 4px; background: #e2efff; color: #214f81; font-size: 11px;
-            }
-            #ai-grading-settings .quick-model-role[aria-pressed="true"] .quick-workflow-recommendation {
-                background: rgba(255, 255, 255, 0.18); color: #e7effa !important;
+                padding: 1px 5px; border-radius: 99px; background: #e8f1ff; color: #2563eb; font-size: 10px; font-weight: 600;
             }
             #ai-grading-settings .quick-model-panel .quick-model-edit {
-                justify-self: end; border: 0; padding: 0 8px; background: transparent; color: #2166ad !important; font-size: 12px;
+                border: 0; padding: 4px 6px; background: transparent; color: #64748b !important;
+                font-size: 12px; cursor: pointer; min-height: 28px; white-space: nowrap; transition: color 0.14s;
             }
-            #ai-grading-settings .quick-model-panel button { min-height: 44px; font: inherit; cursor: pointer; }
-            #ai-grading-settings .quick-model-panel button:focus-visible { outline: 2px solid #2166ad; outline-offset: 2px; }
-            #ai-grading-settings .quick-model-option {
-                display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 8px; align-items: center;
-                width: 100%; text-align: start; border: 1px solid #dce3ed; border-radius: 9px;
-                padding: 5px 9px; color: #172033; background: #fff; overflow-wrap: anywhere;
+            #ai-grading-settings .quick-model-panel .quick-model-edit:hover { color: #2563eb !important; }
+            #ai-grading-settings .quick-model-panel button:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
+            #ai-grading-settings .qm-role-stack { display: grid; gap: 8px; }
+            #ai-grading-settings .qm-role-block { display: grid; gap: 4px; }
+            #ai-grading-settings .qm-role-label {
+                font-size: 11.5px; font-weight: 600; color: #64748b; display: flex; align-items: center; justify-content: space-between; padding: 0 2px;
             }
-            #ai-grading-settings .quick-model-option:hover { background: #f3f6fa; }
-            #ai-grading-settings .quick-model-option[aria-pressed="true"] { border-color: #2166ad; background: #edf5ff; }
-            #ai-grading-settings .quick-model-tags { display: flex; flex-wrap: wrap; justify-content: end; gap: 3px; }
-            #ai-grading-settings .quick-model-tags span { color: #234368; background: #e9f1fa; border-radius: 5px; font-size: 12px; padding: 2px 5px; }
-            #ai-grading-settings .quick-model-option .marker-setting-note { grid-column: 1 / -1; }
+            #ai-grading-settings .qm-role-hint { font-size: 11px; font-weight: 400; color: #94a3b8; }
+            #ai-grading-settings .qm-inline-params {
+                display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr); gap: 8px;
+                padding-top: 8px; border-top: 1px solid #edf1f6;
+            }
+            #ai-grading-settings .qm-field { display: grid; gap: 4px; min-width: 0; }
+            #ai-grading-settings .qm-field label { font-size: 11.5px; color: #64748b; font-weight: 500; }
+            #ai-grading-settings .qm-field input[type="number"], #ai-grading-settings .qm-field select {
+                width: 100%; min-width: 0; box-sizing: border-box; height: 32px; padding: 0 8px;
+                border: 1px solid #e2e8f0; border-radius: 8px; background: #f8fafc; color: #111827;
+                font: inherit; font-size: 12.5px;
+            }
+            #ai-grading-settings .qm-field input:focus, #ai-grading-settings .qm-field select:focus {
+                outline: none; border-color: #93c5fd; background: #fff; box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.08);
+            }
+            #ai-grading-settings .qm-more-params {
+                border-top: 1px solid #edf1f6; padding-top: 6px;
+            }
+            #ai-grading-settings .qm-more-params summary {
+                cursor: pointer; font-size: 11.5px; color: #64748b; font-weight: 500; list-style: none;
+                display: inline-flex; align-items: center; gap: 5px; user-select: none;
+            }
+            #ai-grading-settings .qm-more-params summary::-webkit-details-marker { display: none; }
+            #ai-grading-settings .qm-more-params summary::before {
+                content: ''; width: 5px; height: 5px; border: solid #94a3b8; border-width: 0 1.5px 1.5px 0;
+                transform: rotate(-45deg); transition: transform 0.14s;
+            }
+            #ai-grading-settings .qm-more-params[open] summary::before { transform: rotate(45deg); }
+            #ai-grading-settings .qm-more-body {
+                display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+                padding-top: 8px;
+            }
+            #ai-grading-settings .qm-check-inline {
+                display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: #334155; cursor: pointer;
+            }
+            #ai-grading-settings .qm-limit-input {
+                display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: #64748b;
+            }
+            #ai-grading-settings .qm-limit-input input {
+                width: 78px; height: 28px; padding: 0 7px; border: 1px solid #e2e8f0; border-radius: 7px;
+                background: #f8fafc; color: #111827; font: inherit; font-size: 12px;
+            }
+            #ai-grading-settings .qm-anchor { position: relative; }
+            #ai-grading-settings .pm-header-row {
+                display: flex; align-items: center; gap: 6px;
+            }
+            #ai-grading-settings .pm-header-row select { flex: 1; min-width: 0; }
+            #ai-grading-settings .pm-test-bar {
+                display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+                margin-top: 8px; padding: 8px 10px; background: #f8fafc; border: 1px solid #e6ecf2; border-radius: 9px;
+            }
+            #ai-grading-settings .pm-test-status { font-size: 12px; color: #64748b; min-width: 0; flex: 1; }
+            #ai-grading-settings .pm-test-status.is-ok { color: #059669; font-weight: 500; }
+            #ai-grading-settings .pm-test-status.is-err { color: #dc2626; font-weight: 500; }
+            #ai-grading-settings .pm-test-btn {
+                border: 1px solid #d7e0eb; background: #fff; color: #1e293b; border-radius: 7px;
+                padding: 4px 10px; font-size: 12px; font-weight: 500; cursor: pointer; min-height: 28px;
+                transition: background 0.14s, border-color 0.14s;
+            }
+            #ai-grading-settings .pm-test-btn:hover { background: #f1f5f9; border-color: #cbd5e1; }
+            #ai-grading-settings .pm-test-btn:disabled { opacity: 0.6; cursor: wait; }
+            .pm-official-tip {
+                padding: 10px 12px; border-radius: 10px; background: #eff6ff; border: 1px solid #dbeafe;
+                color: #1e3a8a; font-size: 12px; line-height: 1.55; margin-bottom: 12px;
+            }
+            .pm-official-tip strong { display: block; font-size: 12.5px; color: #1d4ed8; margin-bottom: 3px; }
+            #ai-grading-settings .qm-trigger {
+                width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+                padding: 8px 11px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px;
+                color: #111827; cursor: pointer; text-align: start; font: inherit; transition: all 0.14s ease;
+            }
+            #ai-grading-settings .qm-trigger:hover { background: #f1f5f9; border-color: #cbd5e1; }
+            #ai-grading-settings .qm-trigger[aria-expanded="true"] {
+                background: #fff; border-color: #93c5fd; box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.08);
+            }
+            #ai-grading-settings .qm-trigger-main { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; }
+            #ai-grading-settings .qm-trigger-text { display: flex; align-items: center; gap: 6px; min-width: 0; flex-wrap: wrap; }
+            #ai-grading-settings .qm-trigger-name { font-size: 13.5px; font-weight: 600; color: #111827; }
+            #ai-grading-settings .qm-trigger-thinking {
+                font-size: 11px; color: #2563eb; background: #eff6ff; padding: 1px 7px; border-radius: 99px; font-weight: 500;
+            }
+            #ai-grading-settings .qm-trigger-thinking:hover { background: #dbeafe; }
+            #ai-grading-settings .qm-trigger-right { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+            #ai-grading-settings .qm-mult { font-size: 12px; font-weight: 500; color: #64748b; font-variant-numeric: tabular-nums; }
+            #ai-grading-settings .qm-chevron {
+                width: 6px; height: 6px; border: solid #94a3b8; border-width: 0 1.6px 1.6px 0;
+                transform: rotate(45deg); transition: transform 0.16s ease; margin-top: -2px;
+            }
+            #ai-grading-settings .qm-trigger[aria-expanded="true"] .qm-chevron { transform: rotate(225deg); margin-top: 2px; border-color: #2563eb; }
+            #ai-grading-settings .qm-dropdown {
+                position: absolute; top: calc(100% + 6px); left: 0; right: 0; z-index: 60;
+                border: 1px solid #e2e8f0; border-radius: 12px; background: #fff;
+                box-shadow: 0 14px 36px rgba(15, 23, 42, 0.13), 0 2px 8px rgba(15, 23, 42, 0.05);
+                overflow: visible; display: block;
+            }
+            #ai-grading-settings .qm-dropdown[hidden] { display: none !important; }
+            #ai-grading-settings .qm-list {
+                max-height: 360px; overflow-y: auto; padding: 6px;
+                scrollbar-width: thin; scrollbar-color: rgba(100, 116, 139, 0.25) transparent;
+            }
+            #ai-grading-settings .qm-list::-webkit-scrollbar { width: 5px; }
+            #ai-grading-settings .qm-list::-webkit-scrollbar-track { background: transparent; }
+            #ai-grading-settings .qm-list::-webkit-scrollbar-thumb { background: rgba(100, 116, 139, 0.25); border-radius: 99px; }
+            #ai-grading-settings .qm-list::-webkit-scrollbar-thumb:hover { background: rgba(100, 116, 139, 0.42); }
+            #ai-grading-settings .qm-divider { height: 1px; background: #edf1f6; margin: 6px 8px; }
+            #ai-grading-settings .qm-group-title {
+                padding: 4px 10px 3px; font-size: 11px; font-weight: 600; color: #94a3b8;
+            }
+            #ai-grading-settings .qm-row {
+                width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+                padding: 7px 10px; border: 0; border-radius: 8px; background: transparent; color: #1e293b; cursor: pointer;
+                text-align: start; font: inherit; font-size: 13px; min-height: 35px; transition: background 0.12s ease;
+            }
+            #ai-grading-settings .qm-row:hover, #ai-grading-settings .qm-row.is-active-hover { background: #f4f6f9; }
+            #ai-grading-settings .qm-row[aria-pressed="true"] { background: #eff6ff; }
+            #ai-grading-settings .qm-row-left { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; }
+            #ai-grading-settings .qm-row-name { font-weight: 500; color: #18202c; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+            #ai-grading-settings .qm-row[aria-pressed="true"] .qm-row-name { font-weight: 600; color: #1d4ed8; }
+            #ai-grading-settings .qm-badges { display: inline-flex; gap: 4px; flex-shrink: 0; }
+            #ai-grading-settings .qm-badge {
+                font-size: 10px; padding: 1px 6px; border-radius: 99px; background: #f1f5f9; color: #64748b; font-weight: 500; white-space: nowrap;
+            }
+            #ai-grading-settings .qm-badge.is-highlight { background: #ecfdf5; color: #059669; }
+            #ai-grading-settings .qm-badge.is-rec { background: #eff6ff; color: #2563eb; }
+            #ai-grading-settings .qm-row-right { display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0; }
+            #ai-grading-settings .qm-row[aria-pressed="true"] .qm-mult { color: #2563eb; font-weight: 600; }
+            #ai-grading-settings .qm-check { width: 14px; color: #2563eb; font-weight: 700; text-align: center; font-size: 12px; }
+            #ai-grading-settings .qm-icon { width: 18px; height: 18px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+            #ai-grading-settings .qm-icon svg { width: 17px; height: 17px; display: block; }
+            #ai-grading-settings .qm-side-card {
+                position: absolute; top: 0; right: calc(100% + 4px); width: 256px; z-index: 61;
+                background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 12px 13px;
+                box-shadow: 0 12px 32px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.05);
+                display: grid; gap: 8px; min-height: 148px; align-content: start;
+                transition: top 0.12s ease;
+            }
+            #ai-grading-settings .qm-side-card::after {
+                content: ''; position: absolute; top: 0; bottom: 0; right: -6px; width: 8px;
+            }
+            @media (max-width: 540px) {
+                #ai-grading-settings .qm-side-card {
+                    position: static; width: auto; min-height: 0; border: 0; border-top: 1px solid #edf1f6;
+                    border-radius: 0 0 12px 12px; box-shadow: none; background: #fafbfd;
+                }
+                #ai-grading-settings .qm-side-card::after { display: none; }
+            }
+            #ai-grading-settings .qm-side-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+            #ai-grading-settings .qm-side-title-wrap { display: flex; align-items: center; gap: 7px; min-width: 0; }
+            #ai-grading-settings .qm-side-title { font-size: 13.5px; font-weight: 600; color: #111827; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+            #ai-grading-settings .qm-side-mult { font-size: 12px; font-weight: 600; color: #2563eb; font-variant-numeric: tabular-nums; flex-shrink: 0; }
+            #ai-grading-settings .qm-side-desc { font-size: 12px; color: #475569; line-height: 1.55; }
+            #ai-grading-settings .qm-side-offpeak {
+                font-size: 11px; color: #047857; background: #ecfdf5; border-radius: 8px;
+                padding: 6px 8px; line-height: 1.45;
+            }
+            #ai-grading-settings .qm-side-price-box {
+                display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap;
+                font-size: 11.5px; color: #475569; background: #f8fafc; border: 1px solid #edf1f6;
+                border-radius: 8px; padding: 6px 8px; font-variant-numeric: tabular-nums;
+            }
+            #ai-grading-settings .qm-side-policy {
+                font-size: 10.5px; color: #059669; background: #ecfdf5; padding: 1px 6px; border-radius: 99px; font-weight: 500;
+            }
+            #ai-grading-settings .qm-side-think {
+                padding-top: 9px; border-top: 1px solid #edf1f6; display: grid; gap: 6px;
+            }
+            #ai-grading-settings .qm-side-think-head {
+                display: flex; align-items: center; justify-content: space-between; font-size: 11.5px; color: #64748b; font-weight: 500;
+            }
+            #ai-grading-settings .qm-side-think-hint { font-size: 11px; color: #94a3b8; font-weight: 400; }
+            #ai-grading-settings .qm-thinking-pills {
+                display: flex; gap: 3px; flex-wrap: wrap; padding: 3px; background: #f3f5f8; border-radius: 8px;
+            }
+            #ai-grading-settings .qm-thinking-pill {
+                flex: 1 0 auto; border: 0; background: transparent; color: #5b6678; border-radius: 6px;
+                padding: 3px 6px; font-family: inherit; font-size: 11px; line-height: 1.3; cursor: pointer;
+                min-height: 24px; font-weight: 500; transition: all 0.14s ease; text-align: center;
+            }
+            #ai-grading-settings .qm-thinking-pill:hover { color: #111827; }
+            #ai-grading-settings .qm-thinking-pill[aria-pressed="true"] {
+                background: #fff; color: #2563eb; font-weight: 600;
+                box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+            }
             #ai-grading-settings .quick-model-fallback { color: #744c16; font-size: 12px; }
             #ai-grading-settings .answer-check-options { margin: 8px 0 0 12px; padding-inline-start: 12px; border-inline-start: 1px solid #dce3ed; }
             #ai-grading-settings .answer-check-options[hidden] { display: none !important; }
@@ -1258,7 +1421,10 @@ function createSettingsPanel(options) {
                                 <button class="preset-btn danger" id="btn-del-provider">删除供应商</button>
                             </div>
                         </div>
-                        <div class="form-group" id="custom-endpoint-field"><label for="api-endpoint">服务网关 URL</label><input type="text" id="api-endpoint"></div>
+                        <div class="form-group" id="custom-endpoint-field">
+                            <label for="api-endpoint">服务网关 URL</label>
+                            <input type="text" id="api-endpoint" placeholder="https://api.example.com/v1/chat/completions">
+                        </div>
                         <div class="marker-service-setting" id="official-account-field" hidden>${markerAccountControls()}</div>
                         <details id="manual-api-field" class="form-group" open>
                             <summary style="line-height:44px;cursor:pointer;">手动配置 API 密钥</summary>
@@ -3350,23 +3516,57 @@ function refreshOfficialEndpointOptions() {
 }
 
 async function handleNewProvider() {
-    const name = await showPromptModal('请输入供应商名称');
-    if (!name || !name.trim()) return;
-    if (ProviderManager.data.providers[name]) {
-        showAlertModal("该供应商名称已存在！");
-        return;
-    }
-    if (ProviderManager.addProvider(name, {
-        endpoint: document.getElementById('api-endpoint').value,
-        apiKey: document.getElementById('api-key').value,
-        models: {}
-    }) === false) return;
-    renderProviderDropdown();
-    document.getElementById('ai-provider').value = name;
-    handleProviderChange();
-    renderModelList();
-    document.getElementById('api-key-link-container').hidden = true;
-    showToast(`供应商「${name}」创建成功`);
+    ensureModalStyles();
+    const catalog = typeof readOfficialModelCache === 'function' ? readOfficialModelCache() : null;
+    const officialNote = catalog?.pricingStandard?.note
+        || '五加一 API 按厂商官方刊例价计费，与官价一致，无隐形加价。';
+    const modal = document.createElement('div');
+    modal.className = 'ai-modal-overlay';
+    modal.innerHTML = `
+        <div class="ai-modal-card" style="max-width:460px;">
+            <div class="ai-modal-header">添加第三方供应商</div>
+            <div class="ai-modal-body">
+                <div class="pm-official-tip">
+                    <strong>内置模型均为官方原价，建议使用内置服务</strong>
+                    ${escapeSettingsHtml(officialNote)}
+                </div>
+                <div class="form-group"><label>供应商名称</label><input type="text" id="pm-new-name" placeholder="例如：自建中转 / OpenAI 兼容接口"></div>
+                <div class="form-group"><label>服务网关 URL</label><input type="text" id="pm-new-endpoint" placeholder="https://api.example.com/v1/chat/completions"></div>
+                <div class="form-group"><label>API 密钥</label><input type="password" id="pm-new-key" autocomplete="off" placeholder="sk-..."></div>
+            </div>
+            <div class="ai-modal-footer">
+                <button class="ai-modal-btn secondary" id="pm-new-cancel">取消</button>
+                <button class="ai-modal-btn primary" id="pm-new-save">添加供应商</button>
+            </div>
+        </div>
+    `;
+    document.body.appendChild(modal);
+    const close = () => modal.remove();
+    modal.querySelector('#pm-new-cancel').onclick = close;
+    modal.onclick = event => { if (event.target === modal) close(); };
+
+    const nameInput = modal.querySelector('#pm-new-name');
+    const endpointInput = modal.querySelector('#pm-new-endpoint');
+    const keyInput = modal.querySelector('#pm-new-key');
+    nameInput.focus();
+
+    modal.querySelector('#pm-new-save').onclick = () => {
+        const name = nameInput.value.trim();
+        if (!name) { showAlertModal('请输入供应商名称'); return; }
+        if (ProviderManager.data.providers[name]) { showAlertModal('该供应商名称已存在！'); return; }
+        if (ProviderManager.addProvider(name, {
+            endpoint: endpointInput.value.trim(),
+            apiKey: keyInput.value.trim(),
+            models: {}
+        }) === false) return;
+        renderProviderDropdown();
+        document.getElementById('ai-provider').value = name;
+        handleProviderChange();
+        renderModelList();
+        document.getElementById('api-key-link-container').hidden = true;
+        close();
+        showToast(`供应商「${name}」创建成功`);
+    };
 }
 
 async function handleDeleteProvider() {
@@ -3581,20 +3781,100 @@ function bindMarkerWalletSettings(panel) {
     }
 }
 
+const QUICK_MODEL_BRAND_SVGS = {
+    bolt: "<svg viewBox=\"0 0 20 20\" fill=\"none\"><path d=\"M11.2 2.5L4.8 11h4.6l-.8 6.5 6.6-8.5h-4.6l.6-6.5z\" stroke=\"#0f766e\" stroke-width=\"1.6\" stroke-linejoin=\"round\"/></svg>",
+    check: "<svg viewBox=\"0 0 20 20\" fill=\"none\"><circle cx=\"10\" cy=\"10\" r=\"7.5\" stroke=\"#1d64c2\" stroke-width=\"1.6\"/><path d=\"M6.8 10.2l2.2 2.2 4.4-4.6\" stroke=\"#1d64c2\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>",
+    diamond: "<svg viewBox=\"0 0 20 20\" fill=\"none\"><path d=\"M5.5 4h9l3 4.5-7.5 8.5-7.5-8.5L5.5 4z\" stroke=\"#7c3aed\" stroke-width=\"1.5\" stroke-linejoin=\"round\"/></svg>",
+    official: "<svg viewBox=\"0 0 20 20\" fill=\"none\"><rect x=\"3\" y=\"3\" width=\"14\" height=\"14\" rx=\"4\" fill=\"#e6f0fb\" stroke=\"#1d64c2\" stroke-width=\"1.4\"/><path d=\"M7 10h6M10 7v6\" stroke=\"#1d64c2\" stroke-width=\"1.6\" stroke-linecap=\"round\"/></svg>",
+    deepseek: "<svg width=\"18\" height=\"18\"   viewBox=\"0 0 24 24\"  xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M23.748 4.482c-.254-.124-.364.113-.512.234-.051.039-.094.09-.137.136-.372.397-.806.657-1.373.626-.829-.046-1.537.214-2.163.848-.133-.782-.575-1.248-1.247-1.548-.352-.156-.708-.311-.955-.65-.172-.241-.219-.51-.305-.774-.055-.16-.11-.323-.293-.35-.2-.031-.278.136-.356.276-.313.572-.434 1.202-.422 1.84.027 1.436.633 2.58 1.838 3.393.137.093.172.187.129.323-.082.28-.18.552-.266.833-.055.179-.137.217-.329.14a5.526 5.526 0 01-1.736-1.18c-.857-.828-1.631-1.742-2.597-2.458a11.365 11.365 0 00-.689-.471c-.985-.957.13-1.743.388-1.836.27-.098.093-.432-.779-.428-.872.004-1.67.295-2.687.684a3.055 3.055 0 01-.465.137 9.597 9.597 0 00-2.883-.102c-1.885.21-3.39 1.102-4.497 2.623C.082 8.606-.231 10.684.152 12.85c.403 2.284 1.569 4.175 3.36 5.653 1.858 1.533 3.997 2.284 6.438 2.14 1.482-.085 3.133-.284 4.994-1.86.47.234.962.327 1.78.397.63.059 1.236-.03 1.705-.128.735-.156.684-.837.419-.961-2.155-1.004-1.682-.595-2.113-.926 1.096-1.296 2.746-2.642 3.392-7.003.05-.347.007-.565 0-.845-.004-.17.035-.237.23-.256a4.173 4.173 0 001.545-.475c1.396-.763 1.96-2.015 2.093-3.517.02-.23-.004-.467-.247-.588zM11.581 18c-2.089-1.642-3.102-2.183-3.52-2.16-.392.024-.321.471-.235.763.09.288.207.486.371.739.114.167.192.416-.113.603-.673.416-1.842-.14-1.897-.167-1.361-.802-2.5-1.86-3.301-3.307-.774-1.393-1.224-2.887-1.298-4.482-.02-.386.093-.522.477-.592a4.696 4.696 0 011.529-.039c2.132.312 3.946 1.265 5.468 2.774.868.86 1.525 1.887 2.202 2.891.72 1.066 1.494 2.082 2.48 2.914.348.292.625.514.891.677-.802.09-2.14.11-3.054-.614zm1-6.44a.306.306 0 01.415-.287.302.302 0 01.2.288.306.306 0 01-.31.307.303.303 0 01-.304-.308zm3.11 1.596c-.2.081-.399.151-.59.16a1.245 1.245 0 01-.798-.254c-.274-.23-.47-.358-.552-.758a1.73 1.73 0 01.016-.588c.07-.327-.008-.537-.239-.727-.187-.156-.426-.199-.688-.199a.559.559 0 01-.254-.078c-.11-.054-.2-.19-.114-.358.028-.054.16-.186.192-.21.356-.202.767-.136 1.146.016.352.144.618.408 1.001.782.391.451.462.576.685.914.176.265.336.537.445.848.067.195-.019.354-.25.452z\" fill=\"#4D6BFE\"></path></svg>",
+    glm: "<svg width=\"18\" height=\"18\"   viewBox=\"0 0 24 24\"  xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M11.991 23.503a.24.24 0 00-.244.248.24.24 0 00.244.249.24.24 0 00.245-.249.24.24 0 00-.22-.247l-.025-.001zM9.671 5.365a1.697 1.697 0 011.099 2.132l-.071.172-.016.04-.018.054c-.07.16-.104.32-.104.498-.035.71.47 1.279 1.186 1.314h.366c1.309.053 2.338 1.173 2.286 2.523-.052 1.332-1.152 2.38-2.478 2.327h-.174c-.715.018-1.274.64-1.239 1.368 0 .124.018.23.053.337.209.373.54.658.96.8.75.23 1.517-.125 1.9-.782l.018-.035c.402-.64 1.17-.96 1.92-.711.854.284 1.378 1.226 1.099 2.167a1.661 1.661 0 01-2.077 1.102 1.711 1.711 0 01-.907-.711l-.017-.035c-.2-.323-.463-.58-.851-.711l-.056-.018a1.646 1.646 0 00-1.954.746 1.66 1.66 0 01-1.065.764 1.677 1.677 0 01-1.989-1.279c-.209-.906.332-1.83 1.257-2.043a1.51 1.51 0 01.296-.035h.018c.68-.071 1.151-.622 1.116-1.333a1.307 1.307 0 00-.227-.693 2.515 2.515 0 01-.366-1.403 2.39 2.39 0 01.366-1.208c.14-.195.21-.444.227-.693.018-.71-.506-1.261-1.186-1.332l-.07-.018a1.43 1.43 0 01-.299-.07l-.05-.019a1.7 1.7 0 01-1.047-2.114 1.68 1.68 0 012.094-1.101zm-5.575 10.11c.26-.264.639-.367.994-.27.355.096.633.379.728.74.095.362-.007.748-.267 1.013-.402.41-1.053.41-1.455 0a1.062 1.062 0 010-1.482zm14.845-.294c.359-.09.738.024.992.297.254.274.344.665.237 1.025-.107.36-.396.634-.756.718-.551.128-1.1-.22-1.23-.781a1.05 1.05 0 01.757-1.26zm-.064-4.39c.314.32.49.753.49 1.206 0 .452-.176.886-.49 1.206-.315.32-.74.5-1.185.5-.444 0-.87-.18-1.184-.5a1.727 1.727 0 010-2.412 1.654 1.654 0 012.369 0zm-11.243.163c.364.484.447 1.128.218 1.691a1.665 1.665 0 01-2.188.923c-.855-.36-1.26-1.358-.907-2.228a1.68 1.68 0 011.33-1.038c.593-.08 1.183.169 1.547.652zm11.545-4.221c.368 0 .708.2.892.524.184.324.184.724 0 1.048a1.026 1.026 0 01-.892.524c-.568 0-1.03-.47-1.03-1.048 0-.579.462-1.048 1.03-1.048zm-14.358 0c.368 0 .707.2.891.524.184.324.184.724 0 1.048a1.026 1.026 0 01-.891.524c-.569 0-1.03-.47-1.03-1.048 0-.579.461-1.048 1.03-1.048zm10.031-1.475c.925 0 1.675.764 1.675 1.706s-.75 1.705-1.675 1.705-1.674-.763-1.674-1.705c0-.942.75-1.706 1.674-1.706zm-2.626-.684c.362-.082.653-.356.761-.718a1.062 1.062 0 00-.238-1.028 1.017 1.017 0 00-.996-.294c-.547.14-.881.7-.752 1.257.13.558.675.907 1.225.783zm0 16.876c.359-.087.644-.36.75-.72a1.062 1.062 0 00-.237-1.019 1.018 1.018 0 00-.985-.301 1.037 1.037 0 00-.762.717c-.108.361-.017.754.239 1.028.245.263.606.377.953.305l.043-.01zM17.19 3.5a.631.631 0 00.628-.64c0-.355-.279-.64-.628-.64a.631.631 0 00-.628.64c0 .355.28.64.628.64zm-10.38 0a.631.631 0 00.628-.64c0-.355-.28-.64-.628-.64a.631.631 0 00-.628.64c0 .355.279.64.628.64zm-5.182 7.852a.631.631 0 00-.628.64c0 .354.28.639.628.639a.63.63 0 00.627-.606l.001-.034a.62.62 0 00-.628-.64zm5.182 9.13a.631.631 0 00-.628.64c0 .355.279.64.628.64a.631.631 0 00.628-.64c0-.355-.28-.64-.628-.64zm10.38.018a.631.631 0 00-.628.64c0 .355.28.64.628.64a.631.631 0 00.628-.64c0-.355-.279-.64-.628-.64zm5.182-9.148a.631.631 0 00-.628.64c0 .354.279.639.628.639a.631.631 0 00.628-.64c0-.355-.28-.64-.628-.64zm-.384-4.992a.24.24 0 00.244-.249.24.24 0 00-.244-.249.24.24 0 00-.244.249c0 .142.122.249.244.249zM11.991.497a.24.24 0 00.245-.248A.24.24 0 0011.99 0a.24.24 0 00-.244.249c0 .133.108.236.223.247l.021.001zM2.011 6.36a.24.24 0 00.245-.249.24.24 0 00-.244-.249.24.24 0 00-.244.249.24.24 0 00.244.249zm0 11.263a.24.24 0 00-.243.248.24.24 0 00.244.249.24.24 0 00.244-.249.252.252 0 00-.244-.248zm19.995-.018a.24.24 0 00-.245.248.24.24 0 00.245.25.24.24 0 00.244-.25.252.252 0 00-.244-.248z\" fill=\"#3859FF\" fill-rule=\"nonzero\"></path></svg>",
+    qwen: "<svg width=\"18\" height=\"18\"   viewBox=\"0 0 24 24\"  xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M19.713 2.825h-5.907c0-.251-.066-.503-.196-.728L12.819.728A1.46 1.46 0 0 0 11.559 0h-1.58c-.52 0-1 .275-1.26.728l-2.42 4.19a1.45 1.45 0 0 0 0 1.453l.791 1.37c.26.448.74.727 1.26.727h11.36c.52 0 1-.275 1.26-.728l.79-1.37a1.45 1.45 0 0 0 0-1.451l-.79-1.37a1.46 1.46 0 0 0-1.26-.728zM.195 9.905l2.951 5.115a1.46 1.46 0 0 0-.531.531l-.791 1.37a1.45 1.45 0 0 0 0 1.452l.79 1.37c.26.448.74.727 1.26.727h4.84c.52 0 1-.275 1.26-.728l.79-1.37a1.45 1.45 0 0 0 0-1.451L5.086 7.083a1.46 1.46 0 0 0-1.26-.728h-1.58c-.52 0-1 .276-1.26.728l-.79 1.37a1.45 1.45 0 0 0 0 1.452m15.888 13.367 2.951-5.115c.217.125.469.196.728.196h1.582c.52 0 1-.275 1.26-.728l.79-1.37a1.45 1.45 0 0 0 0-1.451l-2.42-4.191a1.46 1.46 0 0 0-1.259-.728h-1.582c-.52 0-1 .276-1.259.728l-5.678 9.838a1.45 1.45 0 0 0 0 1.452l.79 1.37c.26.448.74.727 1.26.727h1.582c.52 0 1-.275 1.26-.728z\" fill=\"#082dff\"></path></svg>",
+    doubao: "<svg width=\"18\" height=\"18\"   viewBox=\"0 0 24 24\"  xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M5.31 15.756c.172-3.75 1.883-5.999 2.549-6.739-3.26 2.058-5.425 5.658-6.358 8.308v1.12C1.501 21.513 4.226 24 7.59 24a6.59 6.59 0 002.2-.375c.353-.12.7-.248 1.039-.378.913-.899 1.65-1.91 2.243-2.992-4.877 2.431-7.974.072-7.763-4.5l.002.001z\" fill=\"#1E37FC\"></path><path d=\"M22.57 10.283c-1.212-.901-4.109-2.404-7.397-2.8.295 3.792.093 8.766-2.1 12.773a12.782 12.782 0 01-2.244 2.992c3.764-1.448 6.746-3.457 8.596-5.219 2.82-2.683 3.353-5.178 3.361-6.66a2.737 2.737 0 00-.216-1.084v-.002z\" fill=\"#37E1BE\"></path><path d=\"M14.303 1.867C12.955.7 11.248 0 9.39 0 7.532 0 5.883.677 4.545 1.807 2.791 3.29 1.627 5.557 1.5 8.125v9.201c.932-2.65 3.097-6.25 6.357-8.307.5-.318 1.025-.595 1.569-.829 1.883-.801 3.878-.932 5.746-.706-.222-2.83-.718-5.002-.87-5.617h.001z\" fill=\"#A569FF\"></path><path d=\"M17.305 4.961a199.47 199.47 0 01-1.08-1.094c-.202-.213-.398-.419-.586-.622l-1.333-1.378c.151.615.648 2.786.869 5.617 3.288.395 6.185 1.898 7.396 2.8-1.306-1.275-3.475-3.487-5.266-5.323z\" fill=\"#1E37FC\"></path></svg>",
+    mimo: "<svg width=\"18\" height=\"18\" fill=\"currentColor\" fill-rule=\"evenodd\"   viewBox=\"0 0 24 24\"  xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M.958 15.936a.459.459 0 01.459.44v2.729a.46.46 0 01-.918 0v-2.729a.459.459 0 01.459-.44zm4.814-2.035a.46.46 0 01.553.45v4.754a.458.458 0 11-.918 0V15.48L3.74 17.202a.462.462 0 01-.655.016.462.462 0 01-.065-.082L.628 14.67a.459.459 0 01.658-.637l2.124 2.187 2.127-2.188a.46.46 0 01.235-.13zm2.068.004a.46.46 0 01.458.445v4.755a.46.46 0 01-.458.458.459.459 0 01-.458-.458V14.35a.459.459 0 01.458-.445zm1.973 2.014a.46.46 0 01.46.457v2.729a.46.46 0 01-.784.324.46.46 0 01-.134-.324v-2.729a.46.46 0 01.458-.458zm.002-2.045a.458.458 0 01.328.157l2.127 2.19 2.125-2.19a.459.459 0 01.784.318v4.756a.46.46 0 01-.455.458.46.46 0 01-.458-.458V15.48l-1.667 1.723a.46.46 0 01-.65.008l-.005-.005c0-.002-.002-.002-.004-.003l-2.455-2.534a.46.46 0 01-.008-.667.461.461 0 01.338-.128zm6.797 1.206a.46.46 0 01.53.651A1.966 1.966 0 0019.81 18.4a.462.462 0 01.623.18.46.46 0 01-.181.624 2.863 2.863 0 01-1.38.353l-.142-.004a2.88 2.88 0 01-2.393-4.263.461.461 0 01.274-.21zm.864-.931a2.884 2.884 0 013.915 3.914.46.46 0 01-.402.24l-.057-.004a.458.458 0 01-.164-.055.46.46 0 01-.182-.622 1.967 1.967 0 00-2.669-2.67.459.459 0 11-.441-.803zM9.59 6.368c1.481 0 1.696 1.202 1.696 1.654v2.648h-.917v-.432c-.26.346-.792.535-1.36.535-.133 0-1.289-.03-1.384-1.136-.082-.932.675-1.61 2.053-1.61h.691c0-.563-.367-.886-.983-.886-.44.013-.864.174-1.2.458l-.36-.664c.484-.379 1.012-.567 1.764-.567zm4.427.1c1.263 0 2.082.97 2.083 2.15 0 1.181-.824 2.154-2.083 2.154-1.26 0-2.084-.972-2.084-2.152 0-1.18.82-2.153 2.084-2.153zm6.801.015c.68 0 1.202.465 1.197 1.548v2.642H21.1V8.29c0-.312-.002-.98-.63-.98s-.628.667-.628.838v2.524h-.89V8.148c0-.17-.001-.838-.63-.838-.628 0-.628.668-.628.98v2.383h-.917v-4.03h.917V7a1.22 1.22 0 01.947-.516c.398 0 .76.193.982.686a1.321 1.321 0 011.195-.686zm-18.093.872l1.457-1.772H5.32L3.311 8.07l2.14 2.602H4.24L2.725 8.796 1.21 10.672H0L2.138 8.07.13 5.583h1.138l1.458 1.772zm4.149 3.317h-.916V6.644h.916v4.028zm16.99 0h-.916V6.644h.916v4.028zM9.925 8.71c-1.055 0-1.359.412-1.326.742.032.329.324.537.757.537a1.013 1.013 0 001.014-.968l.002-.31h-.447zM14.018 7.3c-.663 0-1.184.487-1.184 1.32 0 .832.52 1.32 1.184 1.32.662 0 1.182-.49 1.182-1.32 0-.832-.52-1.32-1.182-1.32zM6.417 5.001a.568.568 0 01.587.582.588.588 0 01-1.175 0A.57.57 0 016.417 5zm16.991 0a.57.57 0 01.592.582.588.588 0 01-1.174 0 .57.57 0 01.357-.542.572.572 0 01.225-.04z\"></path></svg>",
+    kimi: "<svg width=\"18\" height=\"18\"   viewBox=\"0 0 24 24\"  xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M21.846 0a1.923 1.923 0 110 3.846H20.15a.226.226 0 01-.227-.226V1.923C19.923.861 20.784 0 21.846 0z\" fill=\"#1783FF\"></path><path d=\"M11.065 11.199l7.257-7.2c.137-.136.06-.41-.116-.41H14.3a.164.164 0 00-.117.051l-7.82 7.756c-.122.12-.302.013-.302-.179V3.82c0-.127-.083-.23-.185-.23H3.186c-.103 0-.186.103-.186.23V19.77c0 .128.083.23.186.23h2.69c.103 0 .186-.102.186-.23v-3.25c0-.069.025-.135.069-.178l2.424-2.406a.158.158 0 01.205-.023l6.484 4.772a7.677 7.677 0 003.453 1.283c.108.012.2-.095.2-.23v-3.06c0-.117-.07-.212-.164-.227a5.028 5.028 0 01-2.027-.807l-5.613-4.064c-.117-.078-.132-.279-.028-.381z\" fill=\"currentColor\"></path></svg>",
+    openai: "<svg width=\"18\" height=\"18\" fill=\"currentColor\" fill-rule=\"evenodd\"   viewBox=\"0 0 24 24\"  xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M9.205 8.658v-2.26c0-.19.072-.333.238-.428l4.543-2.616c.619-.357 1.356-.523 2.117-.523 2.854 0 4.662 2.212 4.662 4.566 0 .167 0 .357-.024.547l-4.71-2.759a.797.797 0 00-.856 0l-5.97 3.473zm10.609 8.8V12.06c0-.333-.143-.57-.429-.737l-5.97-3.473 1.95-1.118a.433.433 0 01.476 0l4.543 2.617c1.309.76 2.189 2.378 2.189 3.948 0 1.808-1.07 3.473-2.76 4.163zM7.802 12.703l-1.95-1.142c-.167-.095-.239-.238-.239-.428V5.899c0-2.545 1.95-4.472 4.591-4.472 1 0 1.927.333 2.712.928L8.23 5.067c-.285.166-.428.404-.428.737v6.898zM12 15.128l-2.795-1.57v-3.33L12 8.658l2.795 1.57v3.33L12 15.128zm1.796 7.23c-1 0-1.927-.332-2.712-.927l4.686-2.712c.285-.166.428-.404.428-.737v-6.898l1.974 1.142c.167.095.238.238.238.428v5.233c0 2.545-1.974 4.472-4.614 4.472zm-5.637-5.303l-4.544-2.617c-1.308-.761-2.188-2.378-2.188-3.948A4.482 4.482 0 014.21 6.327v5.423c0 .333.143.571.428.738l5.947 3.449-1.95 1.118a.432.432 0 01-.476 0zm-.262 3.9c-2.688 0-4.662-2.021-4.662-4.519 0-.19.024-.38.047-.57l4.686 2.71c.286.167.571.167.856 0l5.97-3.448v2.26c0 .19-.07.333-.237.428l-4.543 2.616c-.619.357-1.356.523-2.117.523zm5.899 2.83a5.947 5.947 0 005.827-4.756C22.287 18.339 24 15.84 24 13.296c0-1.665-.713-3.282-1.998-4.448.119-.5.19-.999.19-1.498 0-3.401-2.759-5.947-5.946-5.947-.642 0-1.26.095-1.88.31A5.962 5.962 0 0010.205 0a5.947 5.947 0 00-5.827 4.757C1.713 5.447 0 7.945 0 10.49c0 1.666.713 3.283 1.998 4.448-.119.5-.19 1-.19 1.499 0 3.401 2.759 5.946 5.946 5.946.642 0 1.26-.095 1.88-.309a5.96 5.96 0 004.162 1.713z\"></path></svg>",
+    anthropic: "<svg width=\"18\" height=\"18\"   viewBox=\"0 0 24 24\"  xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M4.709 15.955l4.72-2.647.08-.23-.08-.128H9.2l-.79-.048-2.698-.073-2.339-.097-2.266-.122-.571-.121L0 11.784l.055-.352.48-.321.686.06 1.52.103 2.278.158 1.652.097 2.449.255h.389l.055-.157-.134-.098-.103-.097-2.358-1.596-2.552-1.688-1.336-.972-.724-.491-.364-.462-.158-1.008.656-.722.881.06.225.061.893.686 1.908 1.476 2.491 1.833.365.304.145-.103.019-.073-.164-.274-1.355-2.446-1.446-2.49-.644-1.032-.17-.619a2.97 2.97 0 01-.104-.729L6.283.134 6.696 0l.996.134.42.364.62 1.414 1.002 2.229 1.555 3.03.456.898.243.832.091.255h.158V9.01l.128-1.706.237-2.095.23-2.695.08-.76.376-.91.747-.492.584.28.48.685-.067.444-.286 1.851-.559 2.903-.364 1.942h.212l.243-.242.985-1.306 1.652-2.064.73-.82.85-.904.547-.431h1.033l.76 1.129-.34 1.166-1.064 1.347-.881 1.142-1.264 1.7-.79 1.36.073.11.188-.02 2.856-.606 1.543-.28 1.841-.315.833.388.091.395-.328.807-1.969.486-2.309.462-3.439.813-.042.03.049.061 1.549.146.662.036h1.622l3.02.225.79.522.474.638-.079.485-1.215.62-1.64-.389-3.829-.91-1.312-.329h-.182v.11l1.093 1.068 2.006 1.81 2.509 2.33.127.578-.322.455-.34-.049-2.205-1.657-.851-.747-1.926-1.62h-.128v.17l.444.649 2.345 3.521.122 1.08-.17.353-.608.213-.668-.122-1.374-1.925-1.415-2.167-1.143-1.943-.14.08-.674 7.254-.316.37-.729.28-.607-.461-.322-.747.322-1.476.389-1.924.315-1.53.286-1.9.17-.632-.012-.042-.14.018-1.434 1.967-2.18 2.945-1.726 1.845-.414.164-.717-.37.067-.662.401-.589 2.388-3.036 1.44-1.882.93-1.086-.006-.158h-.055L4.132 18.56l-1.13.146-.487-.456.061-.746.231-.243 1.908-1.312-.006.006z\" fill=\"#D97757\" fill-rule=\"nonzero\"></path></svg>",
+    google: "<svg width=\"18\" height=\"18\"   viewBox=\"0 0 24 24\"  xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M20.616 10.835a14.147 14.147 0 01-4.45-3.001 14.111 14.111 0 01-3.678-6.452.503.503 0 00-.975 0 14.134 14.134 0 01-3.679 6.452 14.155 14.155 0 01-4.45 3.001c-.65.28-1.318.505-2.002.678a.502.502 0 000 .975c.684.172 1.35.397 2.002.677a14.147 14.147 0 014.45 3.001 14.112 14.112 0 013.679 6.453.502.502 0 00.975 0c.172-.685.397-1.351.677-2.003a14.145 14.145 0 013.001-4.45 14.113 14.113 0 016.453-3.678.503.503 0 000-.975 13.245 13.245 0 01-2.003-.678z\" fill=\"#3186FF\"></path><path d=\"M20.616 10.835a14.147 14.147 0 01-4.45-3.001 14.111 14.111 0 01-3.678-6.452.503.503 0 00-.975 0 14.134 14.134 0 01-3.679 6.452 14.155 14.155 0 01-4.45 3.001c-.65.28-1.318.505-2.002.678a.502.502 0 000 .975c.684.172 1.35.397 2.002.677a14.147 14.147 0 014.45 3.001 14.112 14.112 0 013.679 6.453.502.502 0 00.975 0c.172-.685.397-1.351.677-2.003a14.145 14.145 0 013.001-4.45 14.113 14.113 0 016.453-3.678.503.503 0 000-.975 13.245 13.245 0 01-2.003-.678z\" fill=\"url(#qm_google_lobe-icons-gemini-0-_R_0_)\"></path><path d=\"M20.616 10.835a14.147 14.147 0 01-4.45-3.001 14.111 14.111 0 01-3.678-6.452.503.503 0 00-.975 0 14.134 14.134 0 01-3.679 6.452 14.155 14.155 0 01-4.45 3.001c-.65.28-1.318.505-2.002.678a.502.502 0 000 .975c.684.172 1.35.397 2.002.677a14.147 14.147 0 014.45 3.001 14.112 14.112 0 013.679 6.453.502.502 0 00.975 0c.172-.685.397-1.351.677-2.003a14.145 14.145 0 013.001-4.45 14.113 14.113 0 016.453-3.678.503.503 0 000-.975 13.245 13.245 0 01-2.003-.678z\" fill=\"url(#qm_google_lobe-icons-gemini-1-_R_0_)\"></path><path d=\"M20.616 10.835a14.147 14.147 0 01-4.45-3.001 14.111 14.111 0 01-3.678-6.452.503.503 0 00-.975 0 14.134 14.134 0 01-3.679 6.452 14.155 14.155 0 01-4.45 3.001c-.65.28-1.318.505-2.002.678a.502.502 0 000 .975c.684.172 1.35.397 2.002.677a14.147 14.147 0 014.45 3.001 14.112 14.112 0 013.679 6.453.502.502 0 00.975 0c.172-.685.397-1.351.677-2.003a14.145 14.145 0 013.001-4.45 14.113 14.113 0 016.453-3.678.503.503 0 000-.975 13.245 13.245 0 01-2.003-.678z\" fill=\"url(#qm_google_lobe-icons-gemini-2-_R_0_)\"></path><defs><linearGradient gradientUnits=\"userSpaceOnUse\" id=\"qm_google_lobe-icons-gemini-0-_R_0_\" x1=\"7\" x2=\"11\" y1=\"15.5\" y2=\"12\"><stop stop-color=\"#08B962\"></stop><stop offset=\"1\" stop-color=\"#08B962\" stop-opacity=\"0\"></stop></linearGradient><linearGradient gradientUnits=\"userSpaceOnUse\" id=\"qm_google_lobe-icons-gemini-1-_R_0_\" x1=\"8\" x2=\"11.5\" y1=\"5.5\" y2=\"11\"><stop stop-color=\"#F94543\"></stop><stop offset=\"1\" stop-color=\"#F94543\" stop-opacity=\"0\"></stop></linearGradient><linearGradient gradientUnits=\"userSpaceOnUse\" id=\"qm_google_lobe-icons-gemini-2-_R_0_\" x1=\"3.5\" x2=\"17.5\" y1=\"13.5\" y2=\"12\"><stop stop-color=\"#FABC12\"></stop><stop offset=\".46\" stop-color=\"#FABC12\" stop-opacity=\"0\"></stop></linearGradient></defs></svg>",
+    xai: "<svg width=\"18\" height=\"18\" fill=\"currentColor\" fill-rule=\"evenodd\"   viewBox=\"0 0 24 24\"  xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M9.27 15.29l7.978-5.897c.391-.29.95-.177 1.137.272.98 2.369.542 5.215-1.41 7.169-1.951 1.954-4.667 2.382-7.149 1.406l-2.711 1.257c3.889 2.661 8.611 2.003 11.562-.953 2.341-2.344 3.066-5.539 2.388-8.42l.006.007c-.983-4.232.242-5.924 2.75-9.383.06-.082.12-.164.179-.248l-3.301 3.305v-.01L9.267 15.292M7.623 16.723c-2.792-2.67-2.31-6.801.071-9.184 1.761-1.763 4.647-2.483 7.166-1.425l2.705-1.25a7.808 7.808 0 00-1.829-1A8.975 8.975 0 005.984 5.83c-2.533 2.536-3.33 6.436-1.962 9.764 1.022 2.487-.653 4.246-2.34 6.022-.599.63-1.199 1.259-1.682 1.925l7.62-6.815\"></path></svg>",
+    byok: "<svg viewBox=\"0 0 20 20\" fill=\"none\"><rect x=\"3.5\" y=\"4.5\" width=\"13\" height=\"11\" rx=\"2.5\" stroke=\"#64748b\" stroke-width=\"1.5\"/><path d=\"M7 10h6\" stroke=\"#64748b\" stroke-width=\"1.5\" stroke-linecap=\"round\"/></svg>"
+};
+
+function quickModelIconNode(key) {
+    const span = document.createElement('span');
+    span.className = 'qm-icon';
+    span.setAttribute('aria-hidden', 'true');
+    span.innerHTML = QUICK_MODEL_BRAND_SVGS[key] || QUICK_MODEL_BRAND_SVGS.byok;
+    return span;
+}
+
+function quickModelByokEntries() {
+    const entries = [];
+    const providers = ProviderManager.data?.providers || {};
+    for (const [providerName, provider] of Object.entries(providers)) {
+        if (providerName === '5plus1官方' && isOfficialModelProvider(provider)) continue;
+        const models = Object.entries(provider?.models || {});
+        if (!models.length) continue;
+        entries.push({
+            providerName,
+            models: models.map(([id, info]) => ({ id, name: info?.label || id }))
+        });
+    }
+    return entries;
+}
+
 function bindQuickModelSettings(panel) {
     const views = [...panel.querySelectorAll('.quick-model-panel')];
-    let role = 'primary', timer;
+    let timer;
     const observedRequests = new Set();
-    const opened = new Set(views.filter(view => view.id === 'quick-model-for-ai'));
-    const roles = { primary: '主模型', secondary: '副模型', arbitration: '仲裁模型' };
+    const openRoleByView = new Map();
+    const hoveredByView = new Map();
+    const moreOpenByView = new Set();
+    const roleMeta = [
+        { key: 'primary', label: '主模型', hint: '' },
+        { key: 'secondary', label: '副模型', hint: '' },
+        { key: 'arbitration', label: '仲裁模型', hint: '分差超阈值时启用' }
+    ];
+    const mergeModes = [
+        ['round', '平均后四舍五入'],
+        ['floor', '向下取整到梯度'],
+        ['ceil', '向上取整到梯度'],
+        ['min', '取低分'],
+        ['max', '取高分']
+    ];
     const workflowSelect = panel.querySelector('#workflow-select');
     const label = (value, className = 'marker-setting-note') =>
         Object.assign(document.createElement('p'), { textContent: value, className });
     const button = (value, action) => {
-        const element = Object.assign(document.createElement('button'), { type: 'button', textContent: value, className: 'preset-btn' });
+        const element = Object.assign(document.createElement('button'), { type: 'button', textContent: value });
         element.addEventListener('click', action);
         return element;
     };
+    document.addEventListener('click', event => {
+        if (!openRoleByView.size || !event.target?.isConnected) return;
+        let changed = false;
+        for (const [view] of [...openRoleByView]) {
+            if (!view.contains(event.target)) {
+                openRoleByView.delete(view);
+                hoveredByView.delete(view);
+                changed = true;
+            }
+        }
+        if (changed) paint();
+    });
+
+    function saveWorkflowPatch(workflow, update) {
+        let saved = false;
+        try { saved = WorkflowManager.updateWorkflow(workflow.name, update); } catch (_) {}
+        if (!saved) showToast('设置暂未保存，请重试');
+        else notifyGradingSettingsSaved();
+        renderWorkflowInfo();
+    }
+
+    function saveRoleSelection(workflow, targetRole, selection) {
+        const update = targetRole === 'primary' ? { model: selection } :
+            { dualEval: { ...workflow.dualEval, [targetRole]: selection } };
+        saveWorkflowPatch(workflow, update);
+    }
 
     function paint() {
         const config = PresetManager.getCurrentConfig();
@@ -3602,50 +3882,20 @@ function bindQuickModelSettings(panel) {
         const workflow = workflows.find(entry => entry.id === workflowSelect.value);
         const reviewing = workflow?.dualEval?.enabled === true;
         const mode = panel.querySelector('input[name="grading-mode"]:checked')?.value || config.gradingMode || 'normal';
-        const activeRole = reviewing ? role : 'primary';
-        const choice = workflow && getGradingModelChoice(workflow, config.quickModels, mode, activeRole);
         const catalog = readOfficialModelCache();
-        const formattedModel = candidate => {
-            const id = candidate?.model?.model;
-            const model = candidate?.models.find(entry => entry.id === id);
-            return [model?.name || id, model?.multiplierLabel].filter(Boolean).join(' ');
-        };
-        const summary = [workflowDisplayName(workflow), reviewing
-            ? ['主 ' + formattedModel(getGradingModelChoice(workflow, config.quickModels, mode, 'primary')),
-                '副 ' + formattedModel(getGradingModelChoice(workflow, config.quickModels, mode, 'secondary'))].join(' / ')
-            : formattedModel(choice)].filter(Boolean).join(' · ');
+        const officialChoices = quickModelChoices('5plus1官方');
+        const officialById = new Map((officialChoices.models || []).map(item => [item.id, item]));
+        const byokGroups = quickModelByokEntries();
+        const activeRoles = reviewing ? roleMeta : [roleMeta[0]];
+
         for (const view of views) {
             const oldFocus = document.activeElement;
             const focusKey = view.contains(oldFocus) ? oldFocus.dataset.quickModelFocus : null;
-            const header = document.createElement('div');
-            header.className = 'quick-model-header';
-            const toggle = button('', () => {
-                if (opened.has(view)) opened.delete(view);
-                else opened.add(view);
-                paint();
-            });
-            toggle.className = 'quick-model-toggle';
-            toggle.dataset.quickModelFocus = 'expand';
-            toggle.setAttribute('aria-expanded', String(opened.has(view)));
-            toggle.setAttribute('aria-controls', view.id + '-options');
-            const title = Object.assign(document.createElement('strong'), { textContent: '工作流与模型' });
-            const arrow = document.createElement('span');
-            arrow.className = 'quick-model-arrow';
-            arrow.setAttribute('aria-hidden', 'true');
-            toggle.append(title, arrow);
-            if (summary) {
-                const current = Object.assign(document.createElement('span'), {
-                    className: 'quick-model-current', textContent: '当前：' + summary
-                });
-                toggle.append(current);
-            }
-            header.append(toggle);
-            const body = document.createElement('div');
-            body.id = view.id + '-options';
-            body.className = 'quick-model-body';
-            body.hidden = !opened.has(view);
-            view.replaceChildren(header, body);
-            if (focusKey === 'expand') toggle.focus({ preventScroll: true });
+            const frag = document.createDocumentFragment();
+
+            // 1. 顶部工作流切换（仅自定义工作流保留编辑入口）
+            const topbar = document.createElement('div');
+            topbar.className = 'quick-model-topbar';
             const workflowGroup = document.createElement('div');
             workflowGroup.className = 'quick-model-workflows';
             workflowGroup.setAttribute('role', 'group');
@@ -3654,6 +3904,8 @@ function bindQuickModelSettings(panel) {
                 const type = builtinWorkflowType(entry);
                 const selector = button(workflowDisplayName(entry), () => {
                     if (workflowSelect.value === entry.id) return;
+                    openRoleByView.delete(view);
+                    hoveredByView.delete(view);
                     workflowSelect.value = entry.id;
                     handleWorkflowChange();
                 });
@@ -3667,81 +3919,551 @@ function bindQuickModelSettings(panel) {
                 }
                 workflowGroup.append(selector);
             }
-            body.append(workflowGroup);
-            if (workflow) {
-                const edit = button('编辑工作流', handleEditWorkflow);
+            topbar.append(workflowGroup);
+            if (workflow && !workflow.isBuiltin) {
+                const edit = button('编辑', handleEditWorkflow);
                 edit.className = 'quick-model-edit';
                 edit.dataset.quickModelFocus = 'edit';
-                body.append(edit);
-                if (focusKey === 'edit') edit.focus({ preventScroll: true });
+                topbar.append(edit);
             }
-            if (focusKey?.startsWith('workflow:')) [...workflowGroup.children]
-                .find(node => node.dataset.quickModelFocus === focusKey)?.focus({ preventScroll: true });
-            if (choice?.checkingPermission) {
-                body.append(label('正在核对令牌可用的模型…'));
+            frag.append(topbar);
+
+            if (!workflow) {
+                frag.append(label('请选择或新建工作流。'));
+                view.replaceChildren(frag);
                 continue;
             }
-            if (!choice?.models.length) {
-                body.append(label(choice?.permission ? '当前令牌没有可用的阅卷模型，请检查密钥权限。' : '编辑工作流后即可选择模型。'));
-                continue;
-            }
-            if (reviewing) {
-                const roleGroup = document.createElement('div');
-                roleGroup.className = 'quick-model-roles';
-                roleGroup.setAttribute('role', 'group');
-                roleGroup.setAttribute('aria-label', '模型角色');
-                for (const [name, text] of Object.entries(roles)) {
-                    const tab = button(text, () => { role = name; paint(); });
-                    tab.className = 'quick-model-role';
-                    if (name === 'arbitration') tab.dataset.fpTooltip = '达到工作流的分差条件时使用';
-                    tab.dataset.quickModelFocus = name;
-                    tab.setAttribute('aria-pressed', String(activeRole === name));
-                    roleGroup.append(tab);
+
+            // 2. 竖向渲染模型选择（单评 1 行；双评直接竖向显示 主模型 / 副模型 / 仲裁模型）
+            const roleStack = document.createElement('div');
+            roleStack.className = 'qm-role-stack';
+
+            for (const roleItem of activeRoles) {
+                const roleKey = roleItem.key;
+                const choice = getGradingModelChoice(workflow, config.quickModels, mode, roleKey);
+                const block = document.createElement('div');
+                block.className = 'qm-role-block';
+
+                if (reviewing) {
+                    const roleHead = document.createElement('div');
+                    roleHead.className = 'qm-role-label';
+                    roleHead.append(Object.assign(document.createElement('span'), { textContent: roleItem.label }));
+                    if (roleItem.hint) {
+                        roleHead.append(Object.assign(document.createElement('span'), {
+                            className: 'qm-role-hint', textContent: roleItem.hint
+                        }));
+                    }
+                    block.append(roleHead);
                 }
-                body.append(roleGroup);
-            }
-            if (choice.fallback) {
-                const notice = label(choice.permissionFallback ? '当前令牌无权使用原选模型，已切换为可用的推荐模型。' :
-                    choice.catalog.revision ? '原选模型已下架，已自动切换为当前推荐模型。' :
-                    '暂时无法读取原选模型，已使用离线应急模型。', 'quick-model-fallback');
-                notice.setAttribute('role', 'status');
-                body.append(notice);
-            }
-            if (!choice.official) body.append(label(choice.original.provider));
-            const options = document.createElement('div');
-            options.className = 'quick-model-options';
-            for (const model of choice.models) {
-                const modelId = model.id;
-                const item = button('', () => {
-                    if (PresetManager.getCurrentConfig() !== config) { paint(); return; }
-                    const selected = { ...choice.original, model: modelId, explicit: true,
-                        reasoningEffort: modelId === choice.original.model ? choice.original.reasoningEffort : (model.defaultReasoning || '') };
-                    const update = activeRole === 'primary' ? { model: selected } :
-                        { dualEval: { ...workflow.dualEval, [activeRole]: selected } };
-                    let saved = false;
-                    try { saved = WorkflowManager.updateWorkflow(workflow.name, update); } catch (_) {}
-                    if (!saved) showToast('模型暂未保存，请重试');
-                    else notifyGradingSettingsSaved();
-                    renderWorkflowInfo();
+
+                if (choice?.checkingPermission) {
+                    block.append(label('正在核对令牌可用的模型…'));
+                    roleStack.append(block);
+                    continue;
+                }
+                if (!choice || (!officialChoices.models.length && !byokGroups.length && !choice.models.length)) {
+                    block.append(label(choice?.permission ? '当前令牌没有可用的阅卷模型，请检查密钥权限。' : '请先配置可用模型。'));
+                    roleStack.append(block);
+                    continue;
+                }
+
+                const activeModelEntry = choice.official
+                    ? officialById.get(choice.model.model) || catalog.models.find(item => item.id === choice.model.model)
+                    : choice.models?.find(item => item.id === choice.model.model);
+                const activeThinking = resolveModelThinkingOption(activeModelEntry, choice.model.reasoningEffort);
+                const isRecommendedThinking = !choice.model.reasoningEffort || choice.model.reasoningEffort === 'recommended' || choice.model.reasoningEffort === 'auto';
+                const activeDefaultOpt = resolveModelThinkingOption(activeModelEntry, 'recommended');
+                const showCustomThinkingBadge = Boolean(activeThinking && !isRecommendedThinking && activeThinking.id !== activeDefaultOpt?.id);
+                const isOpen = openRoleByView.get(view) === roleKey;
+                const presetMatch = (catalog.presets || []).find(p => p.modelId === choice.model.model);
+
+                const anchor = document.createElement('div');
+                anchor.className = 'qm-anchor';
+                const trigger = button('', event => {
+                    event.stopPropagation();
+                    if (openRoleByView.get(view) === roleKey) {
+                        openRoleByView.delete(view);
+                        hoveredByView.delete(view);
+                    } else {
+                        openRoleByView.set(view, roleKey);
+                        hoveredByView.delete(view);
+                    }
+                    paint();
                 });
-                item.className = 'quick-model-option';
-                item.dataset.quickModelFocus = modelId;
-                item.dataset.fpTooltip = modelId;
-                item.setAttribute('aria-pressed', String(modelId === choice.model.model));
-                const name = Object.assign(document.createElement('strong'), { textContent: model.name });
-                const tags = document.createElement('span');
-                tags.className = 'quick-model-tags';
-                const tag = text => Object.assign(document.createElement('span'), { textContent: text });
-                if (model.multiplierLabel) tags.append(tag(model.multiplierLabel));
-                if (modelId === choice.recommended && choice.catalog?.revision) tags.append(tag('推荐'));
-                item.append(name, tags);
-                if (model.summary) item.append(Object.assign(document.createElement('span'), {
-                    textContent: model.summary, className: 'marker-setting-note'
+                trigger.className = 'qm-trigger';
+                trigger.dataset.quickModelFocus = 'expand:' + roleKey;
+                trigger.setAttribute('aria-expanded', String(isOpen));
+                trigger.setAttribute('aria-controls', `${view.id}-dropdown-${roleKey}`);
+
+                const trigMain = document.createElement('span');
+                trigMain.className = 'qm-trigger-main';
+                trigMain.append(quickModelIconNode(presetMatch?.icon || activeModelEntry?.brand || (choice.official ? 'official' : 'byok')));
+                const trigText = document.createElement('span');
+                trigText.className = 'qm-trigger-text';
+                trigText.append(Object.assign(document.createElement('span'), {
+                    className: 'qm-trigger-name',
+                    textContent: presetMatch?.name || activeModelEntry?.name || choice.model.model
                 }));
-                options.append(item);
+                const triggerBadges = presetMatch?.badge ? [presetMatch.badge] : (activeModelEntry?.badges || []);
+                if (triggerBadges.length) {
+                    const badgeWrap = document.createElement('span');
+                    badgeWrap.className = 'qm-badges';
+                    for (const text of triggerBadges) {
+                        const cls = text === '推荐' ? 'qm-badge is-rec' :
+                            /折扣|半价/.test(text) ? 'qm-badge is-highlight' : 'qm-badge';
+                        badgeWrap.append(Object.assign(document.createElement('span'), { className: cls, textContent: text }));
+                    }
+                    trigText.append(badgeWrap);
+                }
+                if (showCustomThinkingBadge) {
+                    const thinkTag = Object.assign(document.createElement('span'), {
+                        className: 'qm-trigger-thinking',
+                        textContent: `${activeThinking.label}思考`,
+                        title: '点击调整思考深度'
+                    });
+                    thinkTag.addEventListener('click', event => {
+                        event.stopPropagation();
+                        openRoleByView.set(view, roleKey);
+                        hoveredByView.set(view, {
+                            entry: activeModelEntry,
+                            title: presetMatch?.name || activeModelEntry.name,
+                            iconKey: presetMatch?.icon || activeModelEntry.brand
+                        });
+                        paint();
+                    });
+                    trigText.append(thinkTag);
+                } else if (!choice.official) {
+                    trigText.append(Object.assign(document.createElement('span'), {
+                        className: 'qm-trigger-thinking',
+                        textContent: choice.original.provider
+                    }));
+                }
+                trigMain.append(trigText);
+
+                const trigRight = document.createElement('span');
+                trigRight.className = 'qm-trigger-right';
+                const activeMultLabel = typeof getEffectiveModelMultiplierLabel === 'function'
+                    ? getEffectiveModelMultiplierLabel(activeModelEntry) : activeModelEntry?.multiplierLabel;
+                if (activeMultLabel) {
+                    trigRight.append(Object.assign(document.createElement('span'), {
+                        className: 'qm-mult', textContent: activeMultLabel
+                    }));
+                }
+                const chev = document.createElement('span');
+                chev.className = 'qm-chevron';
+                chev.setAttribute('aria-hidden', 'true');
+                trigRight.append(chev);
+                trigger.append(trigMain, trigRight);
+                anchor.append(trigger);
+
+                if (choice.fallback) {
+                    const notice = label(choice.permissionFallback ? '当前令牌无权使用原选模型，已切换为可用的推荐模型。' :
+                        choice.catalog.revision ? '原选模型已下架，已自动切换为当前推荐模型。' :
+                        '暂时无法读取原选模型，已使用离线应急模型。', 'quick-model-fallback');
+                    notice.setAttribute('role', 'status');
+                    block.append(notice);
+                }
+
+                // 仅在当前角色展开时构建悬浮下拉 + 左侧详情/思考菜单
+                if (isOpen) {
+                    const dropdown = document.createElement('div');
+                    dropdown.id = `${view.id}-dropdown-${roleKey}`;
+                    dropdown.className = 'qm-dropdown';
+
+                    const sideCard = document.createElement('div');
+                    sideCard.className = 'qm-side-card';
+                    sideCard.addEventListener('click', event => event.stopPropagation());
+                    let hoverTimer = null;
+                    sideCard.addEventListener('mouseenter', () => {
+                        if (hoverTimer) { clearTimeout(hoverTimer); hoverTimer = null; }
+                    });
+
+                    function renderSideCard(entry, customTitle, iconKey) {
+                        sideCard.replaceChildren();
+                        if (!entry) { sideCard.hidden = true; return; }
+                        sideCard.hidden = false;
+
+                        const head = document.createElement('div');
+                        head.className = 'qm-side-head';
+                        const titleWrap = document.createElement('span');
+                        titleWrap.className = 'qm-side-title-wrap';
+                        titleWrap.append(
+                            quickModelIconNode(iconKey || entry.brand || 'official'),
+                            Object.assign(document.createElement('span'), {
+                                className: 'qm-side-title',
+                                textContent: customTitle || entry.name || entry.id
+                            })
+                        );
+                        head.append(titleWrap);
+                        const inOffPeak = typeof isModelInOffPeak === 'function' && isModelInOffPeak(entry);
+                        const sideMultLabel = (inOffPeak && entry.offPeak?.multiplierLabel) || entry.multiplierLabel;
+                        if (sideMultLabel) {
+                            head.append(Object.assign(document.createElement('span'), {
+                                className: 'qm-side-mult', textContent: sideMultLabel
+                            }));
+                        }
+                        sideCard.append(head);
+
+                        const desc = entry.description || entry.summary;
+                        if (desc) {
+                            sideCard.append(Object.assign(document.createElement('p'), {
+                                className: 'qm-side-desc', textContent: desc
+                            }));
+                        }
+
+                        if (entry.offPeakNote) {
+                            sideCard.append(Object.assign(document.createElement('p'), {
+                                className: 'qm-side-offpeak',
+                                textContent: (inOffPeak ? '当前处于闲时半价 · ' : '') + entry.offPeakNote
+                            }));
+                        }
+
+                        if (catalog.pricingStandard?.showPrices && entry.pricing) {
+                            const priceBox = document.createElement('div');
+                            priceBox.className = 'qm-side-price-box';
+                            const curIn = (inOffPeak && entry.offPeak?.input) || entry.pricing.input;
+                            const curOut = (inOffPeak && entry.offPeak?.output) || entry.pricing.output;
+                            const parts = [`输入 ${curIn}`, `输出 ${curOut}`];
+                            if (!inOffPeak && entry.pricing.offPeak) parts.push(entry.pricing.offPeak);
+                            priceBox.append(Object.assign(document.createElement('span'), { textContent: parts.join(' · ') }));
+                            const policyText = entry.pricing.discountLabel || catalog.pricingStandard?.discountLabel || entry.pricing.policy;
+                            if (policyText) {
+                                priceBox.append(Object.assign(document.createElement('span'), {
+                                    className: 'qm-side-policy', textContent: policyText
+                                }));
+                            }
+                            sideCard.append(priceBox);
+                        }
+
+                        if (entry.thinking?.options?.length) {
+                            const thinkBox = document.createElement('div');
+                            thinkBox.className = 'qm-side-think';
+                            const defaultOpt = resolveModelThinkingOption(entry, 'recommended');
+                            const isSameModel = choice.official && choice.model.model === entry.id;
+                            const recSelected = isSameModel ? isRecommendedThinking : true;
+                            const currentOpt = isSameModel ? activeThinking : defaultOpt;
+
+                            const thinkHead = document.createElement('div');
+                            thinkHead.className = 'qm-side-think-head';
+                            thinkHead.append(
+                                Object.assign(document.createElement('span'), { textContent: '思考深度' }),
+                                Object.assign(document.createElement('span'), {
+                                    className: 'qm-side-think-hint',
+                                    textContent: defaultOpt ? `默认 · ${defaultOpt.label}` : ''
+                                })
+                            );
+                            thinkBox.append(thinkHead);
+
+                            const pills = document.createElement('div');
+                            pills.className = 'qm-thinking-pills';
+                            pills.setAttribute('role', 'group');
+                            pills.setAttribute('aria-label', '思考深度');
+
+                            const addPill = (optId, text, selected) => {
+                                const pill = button(text, event => {
+                                    event.stopPropagation();
+                                    if (PresetManager.getCurrentConfig() !== config) { paint(); return; }
+                                    saveRoleSelection(workflow, roleKey, {
+                                        provider: '5plus1官方',
+                                        model: entry.id,
+                                        explicit: true,
+                                        reasoningEffort: optId
+                                    });
+                                });
+                                pill.className = 'qm-thinking-pill';
+                                pill.dataset.quickModelFocus = `thinking:${roleKey}:${optId}`;
+                                pill.setAttribute('aria-pressed', String(Boolean(selected)));
+                                pills.append(pill);
+                            };
+
+                            addPill('recommended', '推荐', recSelected);
+                            for (const opt of entry.thinking.options) {
+                                addPill(opt.id, opt.label, isSameModel && !isRecommendedThinking && currentOpt?.id === opt.id);
+                            }
+                            thinkBox.append(pills);
+                            sideCard.append(thinkBox);
+                        }
+                    }
+
+                    const list = document.createElement('div');
+                    list.className = 'qm-list';
+                    const rowNodes = [];
+
+                    function positionSideCard(anchorRow) {
+                        if (!anchorRow || !list.isConnected) return;
+                        const rowTop = anchorRow.offsetTop - list.scrollTop;
+                        const maxTop = Math.max(0, dropdown.offsetHeight - sideCard.offsetHeight);
+                        const clamped = Math.max(0, Math.min(rowTop - 6, maxTop));
+                        sideCard.style.top = clamped + 'px';
+                    }
+
+                    const makeRow = ({ iconKey, title, badges, multLabel, selected, focusId, entry, onClick }) => {
+                        const row = button('', event => {
+                            event.stopPropagation();
+                            if (PresetManager.getCurrentConfig() !== config) { paint(); return; }
+                            openRoleByView.delete(view);
+                            hoveredByView.delete(view);
+                            onClick();
+                        });
+                        row.className = 'qm-row';
+                        row.dataset.quickModelFocus = focusId;
+                        row.setAttribute('aria-pressed', String(Boolean(selected)));
+                        if (entry) {
+                            const activateNow = () => {
+                                if (hoverTimer) { clearTimeout(hoverTimer); hoverTimer = null; }
+                                rowNodes.forEach(n => n.classList.remove('is-active-hover'));
+                                row.classList.add('is-active-hover');
+                                if (hoveredByView.get(view)?.entry?.id !== entry.id) {
+                                    hoveredByView.set(view, { entry, title, iconKey });
+                                    renderSideCard(entry, title, iconKey);
+                                }
+                                positionSideCard(row);
+                            };
+                            row.addEventListener('mouseenter', () => {
+                                if (hoverTimer) clearTimeout(hoverTimer);
+                                hoverTimer = setTimeout(activateNow, 110);
+                            });
+                            row.addEventListener('mouseleave', () => {
+                                if (hoverTimer) { clearTimeout(hoverTimer); hoverTimer = null; }
+                            });
+                            row.addEventListener('focus', activateNow);
+                        }
+                        const left = document.createElement('span');
+                        left.className = 'qm-row-left';
+                        left.append(quickModelIconNode(iconKey));
+                        left.append(Object.assign(document.createElement('span'), { className: 'qm-row-name', textContent: title }));
+                        if (badges?.length) {
+                            const badgeWrap = document.createElement('span');
+                            badgeWrap.className = 'qm-badges';
+                            for (const text of badges) {
+                                const cls = text === '推荐' ? 'qm-badge is-rec' :
+                                    /折扣|半价/.test(text) ? 'qm-badge is-highlight' : 'qm-badge';
+                                badgeWrap.append(Object.assign(document.createElement('span'), { className: cls, textContent: text }));
+                            }
+                            left.append(badgeWrap);
+                        }
+                        const right = document.createElement('span');
+                        right.className = 'qm-row-right';
+                        if (multLabel) right.append(Object.assign(document.createElement('span'), { className: 'qm-mult', textContent: multLabel }));
+                        right.append(Object.assign(document.createElement('span'), { className: 'qm-check', textContent: selected ? '✓' : '' }));
+                        row.append(left, right);
+                        rowNodes.push(row);
+                        return row;
+                    };
+
+                    let hasContentAbove = false;
+                    const visiblePresets = (catalog.presets || []).filter(p => officialById.has(p.modelId));
+                    if (visiblePresets.length) {
+                        for (const preset of visiblePresets) {
+                            const entry = officialById.get(preset.modelId);
+                            const isSelected = choice.official && choice.model.model === preset.modelId;
+                            const badges = preset.badge ? [preset.badge] : [];
+                            list.append(makeRow({
+                                iconKey: preset.icon,
+                                title: preset.name,
+                                badges,
+                                multLabel: preset.multiplierLabel || entry?.multiplierLabel,
+                                selected: isSelected,
+                                focusId: `preset:${roleKey}:${preset.id}`,
+                                entry,
+                                onClick: () => saveRoleSelection(workflow, roleKey, {
+                                    provider: '5plus1官方',
+                                    model: preset.modelId,
+                                    explicit: true,
+                                    reasoningEffort: 'recommended'
+                                })
+                            }));
+                        }
+                        hasContentAbove = true;
+                    }
+
+                    const enabledGroups = (catalog.groups || []).filter(g => g.enabled);
+                    if (enabledGroups.length) {
+                        for (const group of enabledGroups) {
+                            const groupModels = officialChoices.models.filter(m => m.group === group.id);
+                            if (!groupModels.length) continue;
+                            if (hasContentAbove) list.append(Object.assign(document.createElement('div'), { className: 'qm-divider' }));
+                            list.append(Object.assign(document.createElement('div'), { className: 'qm-group-title', textContent: group.name }));
+                            for (const model of groupModels) {
+                                const isSelected = choice.official && choice.model.model === model.id;
+                                const inOffPeak = typeof isModelInOffPeak === 'function' && isModelInOffPeak(model);
+                                const badges = [...(model.badges || [])].map(b => (inOffPeak && b === '闲时半价' && model.offPeak?.badge) ? model.offPeak.badge : b);
+                                if (model.id === choice.recommended && catalog.revision && !badges.includes('推荐')) badges.push('推荐');
+                                list.append(makeRow({
+                                    iconKey: model.brand || 'official',
+                                    title: model.name,
+                                    badges,
+                                    multLabel: typeof getEffectiveModelMultiplierLabel === 'function'
+                                        ? getEffectiveModelMultiplierLabel(model) : model.multiplierLabel,
+                                    selected: isSelected,
+                                    focusId: `${roleKey}:${model.id}`,
+                                    entry: model,
+                                    onClick: () => saveRoleSelection(workflow, roleKey, {
+                                        provider: '5plus1官方',
+                                        model: model.id,
+                                        explicit: true,
+                                        reasoningEffort: model.id === choice.original.model && choice.official
+                                            ? (choice.original.reasoningEffort || defaultModelThinkingValue(model))
+                                            : defaultModelThinkingValue(model)
+                                    })
+                                }));
+                            }
+                            hasContentAbove = true;
+                        }
+                    } else if (officialChoices.models.length) {
+                        if (hasContentAbove) list.append(Object.assign(document.createElement('div'), { className: 'qm-divider' }));
+                        for (const model of officialChoices.models) {
+                            const isSelected = choice.official && choice.model.model === model.id;
+                            const badges = model.id === choice.recommended && catalog.revision ? ['推荐'] : [];
+                            list.append(makeRow({
+                                iconKey: model.brand || 'official',
+                                title: model.name,
+                                badges,
+                                multLabel: model.multiplierLabel,
+                                selected: isSelected,
+                                focusId: `${roleKey}:${model.id}`,
+                                entry: model,
+                                onClick: () => saveRoleSelection(workflow, roleKey, {
+                                    provider: '5plus1官方',
+                                    model: model.id,
+                                    explicit: true,
+                                    reasoningEffort: model.id === choice.original.model && choice.official
+                                        ? (choice.original.reasoningEffort || defaultModelThinkingValue(model))
+                                        : defaultModelThinkingValue(model)
+                                })
+                            }));
+                        }
+                        hasContentAbove = true;
+                    }
+
+                    if (byokGroups.length) {
+                        if (hasContentAbove) list.append(Object.assign(document.createElement('div'), { className: 'qm-divider' }));
+                        for (const group of byokGroups) {
+                            list.append(Object.assign(document.createElement('div'), {
+                                className: 'qm-group-title', textContent: `${group.providerName} · 自备 Key`
+                            }));
+                            for (const model of group.models) {
+                                const isSelected = !choice.official && choice.original.provider === group.providerName && choice.model.model === model.id;
+                                list.append(makeRow({
+                                    iconKey: 'byok',
+                                    title: model.name,
+                                    badges: [],
+                                    multLabel: '',
+                                    selected: isSelected,
+                                    focusId: `byok:${roleKey}:${group.providerName}:${model.id}`,
+                                    entry: { id: model.id, name: model.name, description: `使用自定义供应商「${group.providerName}」的密钥调用。` },
+                                    onClick: () => saveRoleSelection(workflow, roleKey, {
+                                        provider: group.providerName,
+                                        model: model.id,
+                                        explicit: true,
+                                        reasoningEffort: ''
+                                    })
+                                }));
+                            }
+                        }
+                    }
+
+                    const hovered = hoveredByView.get(view);
+                    if (hovered?.entry) {
+                        const fresh = officialById.get(hovered.entry.id) || catalog.models.find(m => m.id === hovered.entry.id) || hovered.entry;
+                        renderSideCard(fresh, hovered.title, hovered.iconKey);
+                    } else {
+                        renderSideCard(activeModelEntry, presetMatch?.name, presetMatch?.icon || activeModelEntry?.brand);
+                    }
+
+                    dropdown.append(list, sideCard);
+                    anchor.append(dropdown);
+                    requestAnimationFrame(() => {
+                        const targetRow = rowNodes.find(n => n.classList.contains('is-active-hover'))
+                            || rowNodes.find(n => n.getAttribute('aria-pressed') === 'true');
+                        if (targetRow) positionSideCard(targetRow);
+                    });
+                }
+
+                block.append(anchor);
+                roleStack.append(block);
             }
-            body.append(options);
-            if (choice.catalog?.multiplierNote) body.append(label(choice.catalog.multiplierNote));
+            frag.append(roleStack);
+
+            // 3. 双评专属规则（分差阈值 & 合并策略直接内联在双评里）
+            if (reviewing) {
+                const dualParams = document.createElement('div');
+                dualParams.className = 'qm-inline-params';
+
+                const thField = document.createElement('div');
+                thField.className = 'qm-field';
+                const thId = `${view.id}-dual-threshold`;
+                thField.append(Object.assign(document.createElement('label'), { htmlFor: thId, textContent: '分差阈值（分）' }));
+                const thInput = Object.assign(document.createElement('input'), {
+                    id: thId, type: 'number', min: '0', step: '0.01',
+                    value: String(Number.isFinite(Number(workflow.dualEval?.threshold)) ? Number(workflow.dualEval.threshold) : 2)
+                });
+                thInput.addEventListener('change', () => {
+                    const parsed = parseFloat(thInput.value);
+                    const threshold = Number.isFinite(parsed) && parsed >= 0 ? parsed : 2;
+                    saveWorkflowPatch(workflow, { dualEval: { ...workflow.dualEval, threshold } });
+                });
+                thField.append(thInput);
+
+                const mergeField = document.createElement('div');
+                mergeField.className = 'qm-field';
+                const mergeId = `${view.id}-dual-merge`;
+                mergeField.append(Object.assign(document.createElement('label'), { htmlFor: mergeId, textContent: '合并策略' }));
+                const mergeSelect = Object.assign(document.createElement('select'), { id: mergeId });
+                for (const [val, text] of mergeModes) {
+                    mergeSelect.append(Object.assign(document.createElement('option'), { value: val, textContent: text }));
+                }
+                mergeSelect.value = workflow.dualEval?.mergeMode || 'round';
+                mergeSelect.addEventListener('change', () => {
+                    saveWorkflowPatch(workflow, { dualEval: { ...workflow.dualEval, mergeMode: mergeSelect.value } });
+                });
+                mergeField.append(mergeSelect);
+
+                dualParams.append(thField, mergeField);
+                frag.append(dualParams);
+            }
+
+            // 4. 单评 & 双评共有的回答长度限制（原工作流编辑选项内联收纳）
+            const moreDetails = document.createElement('details');
+            moreDetails.className = 'qm-more-params';
+            moreDetails.open = moreOpenByView.has(view);
+            moreDetails.addEventListener('toggle', () => {
+                if (moreDetails.open) moreOpenByView.add(view);
+                else moreOpenByView.delete(view);
+            });
+            moreDetails.append(Object.assign(document.createElement('summary'), { textContent: '更多参数' }));
+            const moreBody = document.createElement('div');
+            moreBody.className = 'qm-more-body';
+
+            const limitLabel = document.createElement('label');
+            limitLabel.className = 'qm-check-inline';
+            const limitCheck = Object.assign(document.createElement('input'), {
+                type: 'checkbox', checked: workflow.outputLimitEnabled !== false
+            });
+            limitCheck.addEventListener('change', () => {
+                saveWorkflowPatch(workflow, { outputLimitEnabled: limitCheck.checked });
+            });
+            limitLabel.append(limitCheck, document.createTextNode('限制单次回答长度'));
+            moreBody.append(limitLabel);
+
+            if (workflow.outputLimitEnabled !== false) {
+                const maxWrap = document.createElement('label');
+                maxWrap.className = 'qm-limit-input';
+                const maxInput = Object.assign(document.createElement('input'), {
+                    type: 'number', min: '1', step: '1', value: String(workflow.maxOutputTokens || 4096)
+                });
+                maxInput.addEventListener('change', () => {
+                    const parsed = parseInt(maxInput.value, 10);
+                    const maxOutputTokens = Number.isSafeInteger(parsed) && parsed > 0 ? parsed : 4096;
+                    saveWorkflowPatch(workflow, { maxOutputTokens });
+                });
+                maxWrap.append(document.createTextNode('上限'), maxInput);
+                moreBody.append(maxWrap);
+            }
+            moreDetails.append(moreBody);
+            frag.append(moreDetails);
+
+            view.replaceChildren(frag);
             if (focusKey) [...view.querySelectorAll('[data-quick-model-focus]')]
                 .find(node => node.dataset.quickModelFocus === focusKey)?.focus({ preventScroll: true });
         }
@@ -3785,7 +4507,7 @@ function renderWorkflowInfo() {
 
     if (infoEl && wf) {
         const modelInfo = wf.model;
-        const reasoningLabel = { disabled: '关闭长思考（Ling）', minimal: '最低', low: '轻度', medium: '中度', high: '深度' };
+        const reasoningLabel = { recommended: '推荐', auto: '推荐', off: '关闭', none: '关闭', disabled: '关闭长思考（Ling）', minimal: '最低', low: '轻度', medium: '中度', high: '深度', max: '极致' };
         const safe = value => String(value ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
         let html = `<div style="margin-bottom:4px;"><strong>主模型：</strong>${safe(modelInfo.provider)} / ${safe(modelInfo.model)}${modelInfo.reasoningEffort ? ' <span style="font-size:11px;color:#86868b;">(' + safe(reasoningLabel[modelInfo.reasoningEffort] || modelInfo.reasoningEffort) + ')</span>' : ''}</div>`;
         if (wf.dualEval && wf.dualEval.enabled) {
@@ -3924,7 +4646,7 @@ function showWorkflowEditModal(wf) {
                 <div class="form-group"><label>名称</label><input type="text" id="wf-edit-name" value="${escapeSettingsHtml(workflowDisplayName(wf))}" ${wf.isBuiltin ? 'readonly' : ''}></div>
                 <div class="form-group"><label>描述</label><input type="text" id="wf-edit-desc" value="${escapeSettingsHtml(wf.description || '')}"></div>
                 <div class="checkbox-group"><input type="checkbox" id="wf-edit-output-limit" ${wf.outputLimitEnabled !== false ? 'checked' : ''}><label for="wf-edit-output-limit">限制单次回答长度</label></div>
-                <div class="form-group" id="wf-output-limit-value"><label>回答长度上限 <span style="font-size:11px;color:#86868b;">(超出时会再尝试一次)</span></label><input type="number" id="wf-edit-max-output" min="1" step="1" value="${wf.maxOutputTokens || 2048}"></div>
+                <div class="form-group" id="wf-output-limit-value"><label>回答长度上限 <span style="font-size:11px;color:#86868b;">(超出时会再尝试一次)</span></label><input type="number" id="wf-edit-max-output" min="1" step="1" value="${wf.maxOutputTokens || 4096}"></div>
                 <div style="border-top:1px solid rgba(0,0,0,0.06);padding-top:12px;margin-top:8px;">
                     <div style="font-size:13px;font-weight:600;margin-bottom:10px;">主模型</div>
                     <div class="form-group"><label>供应商</label><select id="wf-edit-provider">${providerOptions}</select></div>
