@@ -126,3 +126,35 @@ test('云教智学在平台完成量未更新时保留人工核对状态', async
     assert.equal(adapter.fillScores([2]), false);
     assert.equal(state.clicks, 1);
 });
+
+test('云教智学支持带括号小题号与 cardInfo 答题卡路径并正常切卷', async () => {
+    const { adapter, state, location, element } = scene();
+    const cardA = 'https://kpy-card.yjzhixue.com/cardInfo/26-7/002337/26/12/24/100/200/s1/a.jpg?Signature=example&x-oss-process=image//crop,x_89,y_970';
+    const cardB = 'https://kpy-card.yjzhixue.com/cardInfo/26-7/002337/26/12/24/100/200/s2/b.jpg?Signature=example&x-oss-process=image//crop,x_89,y_970';
+    location.search = '?itemId=19%282%29&topics=19%281%29,19%282%29,19%283%29';
+    state.topic = '第 19(2) 题';
+    state.code = '密号：jpgvuamn2x0';
+    state.urls = [cardA];
+
+    assert.equal(await adapter.detectMarkingPage(), true);
+    assert.equal(adapter.getGradingTaskIdentifier(), 'yjzhixue:100:200:19(2)');
+    assert.deepEqual(Array.from(adapter.getQuestionContext().units, u => [u.label, u.maxScore]), [['第19(2)题', 4]]);
+    assert.deepEqual(Array.from(await adapter.gatherAnswerImages()), [cardA]);
+
+    const paperId = adapter.getPaperIdentity(), taskId = adapter.getGradingTaskIdentifier();
+    assert.equal(adapter.fillScores([2]), true);
+    assert.equal(element.value, '2');
+    state.onSubmit = () => { state.count++; };
+    assert.equal(await adapter.submitGrade({ isCurrent: () => true }), true);
+
+    state.code = '密号：jpgvuamn2x1';
+    state.urls = [cardB];
+    assert.equal(await adapter.waitForNextPaper(cardA, { paperId, taskId }), true);
+
+    // 题号不一致或图片路径不在白名单内时必须拒绝
+    state.topic = '第 19(1) 题';
+    assert.equal(adapter.getGradingTaskIdentifier(), '');
+    state.topic = '第 19(2) 题';
+    state.urls = ['https://kpy-card.yjzhixue.com/other/a.jpg'];
+    assert.deepEqual(Array.from(await adapter.gatherAnswerImages()), []);
+});

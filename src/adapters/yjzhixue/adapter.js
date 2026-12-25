@@ -1,6 +1,7 @@
 const YJZHIXUE_ORIGIN = 'https://www.yjzhixue.com';
 const YJZHIXUE_ROUTE = /^\/marking\/(\d+)\/(\d+)\/normal\/?$/;
 const YJZHIXUE_IMAGE = '#screenshot-container .img-container > img.paper-img';
+const YJZHIXUE_IMAGE_PATH = /^\/(?:examCard|cardInfo)\//;
 const YJZHIXUE_SCORE = '.input-score .input-score-item input[role="spinbutton"]';
 
 const YjzhixueAdapter = {
@@ -16,9 +17,9 @@ const YjzhixueAdapter = {
     getTaskIdentifier() {
         if (!this.shouldInitialize()) return '';
         const [, exam, paper] = YJZHIXUE_ROUTE.exec(location.pathname);
-        const question = new URLSearchParams(location.search).get('itemId');
+        const question = new URLSearchParams(location.search).get('itemId')?.trim();
         const label = document.querySelector('.el-breadcrumb .current-topic')?.textContent.trim();
-        const topic = /^第\s*(\d+)\s*题$/.exec(label || '')?.[1];
+        const topic = /^第\s*(.+?)\s*题$/.exec(label || '')?.[1]?.trim();
         return question && topic === question ? `yjzhixue:${exam}:${paper}:${question}` : '';
     },
 
@@ -67,7 +68,7 @@ const YjzhixueAdapter = {
         const images = MarkingPaper.snapshot(YJZHIXUE_IMAGE);
         if (!images.ready || !images.urls.every(href => {
             const url = new URL(href);
-            return url.origin === 'https://kpy-card.yjzhixue.com' && url.pathname.startsWith('/examCard/')
+            return url.origin === 'https://kpy-card.yjzhixue.com' && YJZHIXUE_IMAGE_PATH.test(url.pathname)
                 && !url.username && !url.password;
         })) return null;
 
@@ -89,7 +90,7 @@ const YjzhixueAdapter = {
     getScoreInputs() {
         const view = this._view();
         if (!view) return [];
-        const number = view.taskId.split(':').at(-1);
+        const number = view.taskId.split(':').slice(3).join(':');
         return [{ element: view.element, index: 0, label: `第${number}题`, maxScore: view.maxScore }];
     },
 
