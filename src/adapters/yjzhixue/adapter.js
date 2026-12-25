@@ -3,6 +3,9 @@ const YJZHIXUE_ROUTE = /^\/marking\/(\d+)\/(\d+)\/normal\/?$/;
 const YJZHIXUE_IMAGE = '#screenshot-container .img-container > img.paper-img';
 const YJZHIXUE_IMAGE_PATH = /^\/(?:examCard|cardInfo)\//;
 const YJZHIXUE_SCORE = '.input-score .input-score-item input[role="spinbutton"]';
+const YJZHIXUE_EXPIRED_DIALOG = '.auto-revoke .auto-revoke-dialog, .el-dialog.auto-revoke-dialog';
+const YJZHIXUE_EXPIRED_RELOAD_KEY = 'ai-marker-yjzhixue-expired-reload';
+const YJZHIXUE_EXPIRED_RELOAD_COOLDOWN_MS = 15000;
 
 const YjzhixueAdapter = {
     name: '云教智学',
@@ -46,7 +49,47 @@ const YjzhixueAdapter = {
         return '';
     },
 
+    _expiredDialog() {
+        const dialog = document.querySelector(YJZHIXUE_EXPIRED_DIALOG);
+        if (!MarkingPaper.visible(dialog)) return null;
+        const text = dialog.textContent || '';
+        if (!text.includes('当前任务已过期') && !text.includes('已被系统回收')) return null;
+        const button = [...dialog.querySelectorAll('button')].find(btn =>
+            MarkingPaper.visible(btn) && /刷新任务/.test(btn.textContent.trim()));
+        return { dialog, button: button || null };
+    },
+
+    _canAutoRefreshExpired() {
+        const expired = this._expiredDialog();
+        if (!expired?.button || this._refreshingExpired) return false;
+        try {
+            const last = Number(sessionStorage.getItem(YJZHIXUE_EXPIRED_RELOAD_KEY) || 0);
+            if (last && Date.now() - last < YJZHIXUE_EXPIRED_RELOAD_COOLDOWN_MS) return false;
+        } catch (_) {}
+        return true;
+    },
+
+    _expiredMessage() {
+        return this._refreshingExpired
+            ? '云教智学当前任务已过期，正在刷新任务，请稍候。'
+            : '云教智学当前任务已过期，请点击“刷新任务”重新获取答卷后再继续。';
+    },
+
+    _refreshExpiredTask() {
+        const expired = this._expiredDialog();
+        if (!expired?.button || !this._canAutoRefreshExpired()) return false;
+        try {
+            sessionStorage.setItem(YJZHIXUE_EXPIRED_RELOAD_KEY, String(Date.now()));
+            sessionStorage.setItem('ai-grading-auto-resume', 'true');
+        } catch (_) {}
+        this._refreshingExpired = true;
+        this._filled = this._saved = null;
+        expired.button.click();
+        return true;
+    },
+
     getGradingStartError() {
+        if (this._expiredDialog() && !this._canAutoRefreshExpired()) return this._expiredMessage();
         const pane = this.isMarkingPage() && document.querySelector('.mark-score-pane');
         return pane ? this._modeError(pane) : '';
     },
@@ -54,7 +97,7 @@ const YjzhixueAdapter = {
     _view() {
         const taskId = this.getTaskIdentifier();
         const pane = document.querySelector('.mark__body .mark-score-pane');
-        if (!taskId || !pane || this.isRegradeMode() || this._modeError(pane)) return null;
+        if (!taskId || !pane || this.isRegradeMode() || this._expiredDialog() || this._modeError(pane)) return null;
 
         const code = document.querySelector('.el-breadcrumb .encode')?.textContent.trim();
         const paper = /^密号[：:]\s*([\w-]+)$/.exec(code || '')?.[1];
@@ -81,7 +124,7 @@ const YjzhixueAdapter = {
     async detectMarkingPage() {
         for (let count = 0; this.shouldInitialize() && count < 30; count++) {
             if (this.isRegradeMode()) return false;
-            if (this._view() || this.getGradingStartError()) return true;
+            if (this._view() || this.getGradingStartError() || this._expiredDialog()) return true;
             await abortableGradingDelay(200);
         }
         return false;
@@ -99,7 +142,15 @@ const YjzhixueAdapter = {
     },
 
     async gatherAnswerImages() {
-        return MarkingPaper.gather(this);
+        if (this._expiredDialog()) {
+            this._refreshExpiredTask();
+            return [];
+        }
+        const urls = await MarkingPaper.gather(this);
+        if (!urls.length && this._expiredDialog()) {
+            this._refreshExpiredTask();
+        }
+        return urls;
     },
 
     _paperSnapshot() {
@@ -113,9 +164,17 @@ const YjzhixueAdapter = {
     },
 
     async fetchImageAsBase64(url, signal) {
+        if (this._expiredDialog()) {
+            this._refreshExpiredTask();
+            throw new Error(this._expiredMessage());
+        }
         const paper = this._gatheredPaperSnapshot;
         if (!this._samePaper(this._view(), paper) || !paper.urls.includes(url)) throw new Error('答卷已切换，请重新批改');
         const image = await fetchImageAsBase64(url, signal, { autoRefreshOn403: false });
+        if (this._expiredDialog()) {
+            this._refreshExpiredTask();
+            throw new Error(this._expiredMessage());
+        }
         if (this._gatheredPaperSnapshot !== paper || !this._samePaper(this._view(), paper)) {
             throw new Error('答卷已切换，请重新批改');
         }
@@ -124,6 +183,11 @@ const YjzhixueAdapter = {
 
     fillScores(scores) {
         this._filled = null;
+        if (this._expiredDialog()) {
+            this._refreshExpiredTask();
+            this.lastFillError = this._expiredMessage();
+            return false;
+        }
         this.lastFillError = this.getGradingStartError() || '请核对云教智学当前答卷和分数后重新给分。';
         const view = this._view(), score = scores?.[0];
         if (!this._samePaper(view, this._gatheredPaperSnapshot) || this._submitting
@@ -155,6 +219,11 @@ const YjzhixueAdapter = {
 
     async submitGrade(guard = {}) {
         if (this._submitting) return false;
+        if (this._expiredDialog()) {
+            this._refreshExpiredTask();
+            this.lastSubmitError = this._expiredMessage();
+            return false;
+        }
         this.lastSubmitError = this.getGradingStartError() || '请在云教智学核对当前答卷的保存结果。';
         const filled = this._filled;
         if (!filled) return false;
@@ -162,6 +231,11 @@ const YjzhixueAdapter = {
         this._submitting = true;
         try {
             await guard.verify?.();
+            if (this._expiredDialog()) {
+                this._refreshExpiredTask();
+                this.lastSubmitError = this._expiredMessage();
+                return false;
+            }
             const view = this._view();
             if (filled !== this._filled || !this._samePaper(view, filled.view) || view.element !== filled.view.element
                 || this._attempted === view.identity || guard.signal?.aborted || guard.isCurrent?.() === false
@@ -176,6 +250,11 @@ const YjzhixueAdapter = {
             view.button.click();
             for (let check = 0; check < 100 && !guard.signal?.aborted; check++) {
                 if (this.getTaskIdentifier() !== view.taskId) return false;
+                if (this._expiredDialog()) {
+                    this._refreshExpiredTask();
+                    this.lastSubmitError = this._expiredMessage();
+                    return false;
+                }
                 // 平台仅在正常卷保存成功后更新当前完成量。
                 if (this._completedCount() === count + 1) {
                     this._saved = view;
@@ -192,6 +271,10 @@ const YjzhixueAdapter = {
         }
     },
 
+    getPaperWaitProblem() {
+        return this._expiredDialog() ? this._expiredMessage() : '';
+    },
+
     isGradingTaskComplete() {
         return !!this._saved && this.getTaskIdentifier() === this._saved.taskId
             && !this.isMarkingPage() && MarkingPaper.visible(document.querySelector('.mark-normal .marking-no-data'));
@@ -203,6 +286,10 @@ const YjzhixueAdapter = {
         let candidate = null;
         try {
             for (let check = 0; check < 120 && !signal?.aborted; check++) {
+                if (this._expiredDialog()) {
+                    this._refreshExpiredTask();
+                    return false;
+                }
                 if (this.getTaskIdentifier() !== previous.taskId || this.isGradingTaskComplete()) return false;
                 const view = this._view();
                 const next = view && view.paper !== previous.paper && !view.paths.some(path => previous.paths.includes(path))
