@@ -79,6 +79,7 @@ const CORE_MODULES = [
     'diagnostic-export.js',
     'ui-tools.js',  // 工具页面UI（/tools）
     'updater.js',
+    'cloud-notices.js',
     'main.js',
 ];
 

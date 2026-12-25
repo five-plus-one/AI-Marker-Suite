@@ -1068,6 +1068,7 @@ function createSettingsPanel(options) {
         <div class="settings-body">
             <!-- 配置标签页 -->
             <div class="tab-content active" id="tab-config">
+                <div id="cloud-notice-banners" class="cn-banner-stack"></div>
 
                 <!-- ===== 基本 ===== -->
                 <div class="group-title" id="group-basic">基本</div>
@@ -2525,6 +2526,8 @@ function openSettingsPanel() {
         panel.querySelector('.close-btn')?.focus({ preventScroll: true });
         panel.dispatchEvent(new Event('marker-quick-model-refresh'));
         panel.dispatchEvent(new Event('marker-wallet-refresh'));
+        if (typeof renderCloudNoticeBanners === 'function') renderCloudNoticeBanners(panel);
+        if (typeof maybeShowCloudNoticeModal === 'function') maybeShowCloudNoticeModal();
     }
     // 按钮簇让位：按面板实际宽度计算，避免遮挡面板控件
     dockFloatingButtons();
@@ -2538,6 +2541,8 @@ function closeSettingsPanel({ immediate = false } = {}) {
         panel.classList.remove('open');
         panel.dispatchEvent(new Event('marker-quick-model-refresh'));
         panel.dispatchEvent(new Event('marker-wallet-refresh'));
+        if (typeof renderCloudNoticeBanners === 'function') renderCloudNoticeBanners(panel);
+        if (typeof maybeShowCloudNoticeModal === 'function') maybeShowCloudNoticeModal();
     }
     settingsViewportCleanup?.();
     settingsViewportCleanup = null;

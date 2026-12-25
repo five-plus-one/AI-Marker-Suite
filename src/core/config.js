@@ -3,7 +3,7 @@
 
 const SCRIPT_CONFIG = {
     /** 当前脚本版本号，修改此处即可同步更新所有引用 */
-    VERSION: '1.21.77.7',
+    VERSION: '1.21.77.8',
 
     /** 轻量级更新检查 UL（优先使用，~1KB）—— stable 渠道默认值 */
     MANIFEST_URL: 'https://auto-update.aimarking.five-plus-one.com/ota/manifest.json',
@@ -38,6 +38,7 @@ const SCRIPT_CONFIG = {
     SHANGHAI_ENDPOINT: 'https://api-sh.ai.five-plus-one.com/v1/chat/completions',
     API_MODELS_URL: 'https://api.aimarking.five-plus-one.com/v2/api-models.json',
     API_ROUTING_URL: 'https://api.aimarking.five-plus-one.com/v1/api-endpoints.json',
+    API_NOTICES_URL: 'https://api.aimarking.five-plus-one.com/v1/api-notices.json',
 
     /** 默认模型 */
     DEFAULT_MODEL: 'aimarker-fast',
@@ -47,6 +48,9 @@ const SCRIPT_CONFIG = {
      * 运行时从远端 manifest.json 加载，此处作为构建时的数据源
      */
     CHANGELOG: {
+        '1.21.77.8': [
+            '【新功能】支持云端公告（弹窗与顶部横幅，支持 Markdown 与定向推送）及旧版本更新提醒与停用保护。'
+        ],
         '1.21.77.7': [
             '【修复】云教智学支持带括号等格式的小题题号并适配更多答题卡图片地址，修复无法识别给分框和等待下一份答题卡超时的问题。'
         ],

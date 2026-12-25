@@ -408,6 +408,7 @@ function startConfigurationRefresh() {
     const refresh = () => {
         document.getElementById('ai-grading-settings')?.dispatchEvent(new Event('marker-quick-model-refresh'));
         void refreshOfficialModelCatalog();
+        if (typeof refreshCloudNotices === 'function') void refreshCloudNotices();
         if (officialModelAccess) void refreshOfficialModelAccess();
         void renderChangelog();
     };
@@ -418,6 +419,7 @@ function startConfigurationRefresh() {
         if (!document.hidden) refresh();
     });
     void refreshOfficialModelCatalog();
+    if (typeof refreshCloudNotices === 'function') void refreshCloudNotices();
 }
 
 function refreshOfficialModelAccess() {
