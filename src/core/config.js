@@ -3,7 +3,7 @@
 
 const SCRIPT_CONFIG = {
     /** 当前脚本版本号，修改此处即可同步更新所有引用 */
-    VERSION: '1.21.79.3',
+    VERSION: '1.21.79.4',
 
     /** 轻量级更新检查 UL（优先使用，~1KB）—— stable 渠道默认值 */
     MANIFEST_URL: 'https://auto-update.aimarking.five-plus-one.com/ota/manifest.json',
@@ -48,6 +48,9 @@ const SCRIPT_CONFIG = {
      * 运行时从远端 manifest.json 加载，此处作为构建时的数据源
      */
     CHANGELOG: {
+        '1.21.79.4': [
+            '【新平台】小乐优阅新增支持 yy.2tt.net 域名入口，并支持单评初评与批量阅卷模式，进入阅卷页面即可识别答卷、按分值给分并确认保存后继续下一份或下一批。'
+        ],
         '1.21.79.3': [
             '【修复】云教智学出现“当前任务已过期”弹窗时自动停止当前批改并点击“刷新任务”重新获取答卷。'
         ],
