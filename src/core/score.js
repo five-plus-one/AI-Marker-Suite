@@ -93,7 +93,7 @@ const ScoreCalculator = {
      */
     distributeBonus(unitScores, bonus, roundFn, scoringConfig) {
         if (!bonus || bonus <= 0 || !unitScores || unitScores.length === 0) return unitScores;
-        const totalMax = unitScores.reduce((s, u) => s + (u.confirmedBlank ? 0 : (u.maxScore || 1)), 0);
+        const totalMax = unitScores.reduce((s, u) => s + (u.confirmedBlank ? 0 : (u.maxScore ?? 1)), 0);
         if (totalMax <= 0) return unitScores;
         const clean = n => Math.round(n * 1e8) / 1e8;
         const out = unitScores.map(u => ({ ...u }));
@@ -108,7 +108,7 @@ const ScoreCalculator = {
                 const max = u.maxScore ?? Infinity;
                 const next = Math.min(clean((Math.floor(u.score / step + 1e-9) + 1) * step), max);
                 const delta = clean(next - u.score);
-                const need = bonus * (u.maxScore || 1) / totalMax - allocated[i];
+                const need = bonus * (u.maxScore ?? 1) / totalMax - allocated[i];
                 if (delta > 0 && delta <= remaining + 1e-8 && need > bestNeed) {
                     best = i; bestDelta = delta; bestNeed = need;
                 }
@@ -167,7 +167,7 @@ const ScoreCalculator = {
                 const unitConfig = u.roundStep ? { ...scoringConfig, roundStep: u.roundStep } : scoringConfig;
                 return {
                     ...u,
-                    score: u.score !== null && u.score !== undefined ? this.round(u.score, unitConfig, u.maxScore) : null
+                    score: u.maxScore === 0 ? 0 : u.score !== null && u.score !== undefined ? this.round(u.score, unitConfig, u.maxScore) : null
                 };
             });
             rounded.forEach((unit, i) => recordAdjustment(aiUnitScores[i].score, unit.score,

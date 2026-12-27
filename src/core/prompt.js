@@ -115,6 +115,7 @@ function isScoreOnlyMode(config) {
 }
 
 function describeScoreStep(step, maxScore) {
+    if (maxScore === 0) return '0（满分为 0，固定输出 0）';
     const s = parseFloat(step) || 1;
     let text;
     if (s === 1) text = '（一个整数）';
@@ -491,12 +492,12 @@ ${resultB.calculation ? `老师B分数计算：${resultB.calculation}` : ''}
     if (hasSub) {
         prompt += `\n\n老师A各小题得分：`;
         for (const sq of resultA.subScores) {
-            prompt += `\n${sq.label}：${sq.score ?? '—'}分 / 满分${sq.maxScore || '?'}分${sq.comment ? `（${sq.comment}）` : ''}`;
+            prompt += `\n${sq.label}：${sq.score ?? '—'}分 / 满分${sq.maxScore ?? '?'}分${sq.comment ? `（${sq.comment}）` : ''}`;
         }
         if (resultB?.subScores && resultB.subScores.length === resultA.subScores.length) {
             prompt += `\n\n老师B各小题得分：`;
             for (const sq of resultB.subScores) {
-                prompt += `\n${sq.label}：${sq.score ?? '—'}分 / 满分${sq.maxScore || '?'}分${sq.comment ? `（${sq.comment}）` : ''}`;
+                prompt += `\n${sq.label}：${sq.score ?? '—'}分 / 满分${sq.maxScore ?? '?'}分${sq.comment ? `（${sq.comment}）` : ''}`;
             }
         }
     }
@@ -513,7 +514,7 @@ ${resultB.calculation ? `老师B分数计算：${resultB.calculation}` : ''}
     if (hasSub) {
         prompt += `\n【各小题评分要求】\n`;
         for (const sq of subQuestions) {
-            prompt += `\n### ${sq.label}（满分${sq.maxScore || '?'}分）\n`;
+            prompt += `\n### ${sq.label}（满分${sq.maxScore ?? '?'}分）\n`;
         }
     }
 
@@ -613,7 +614,7 @@ function buildSubQuestionPrompt(config) {
 
     prompt += `\n【各小题评分要求】\n`;
     for (const sq of config.subQuestions) {
-        const maxScoreText = (sq.maxScore && sq.maxScore > 0) ? `满分${sq.maxScore}分` : '满分未指定，请根据常规满分评判';
+        const maxScoreText = (Number.isFinite(sq.maxScore) && sq.maxScore >= 0) ? `满分${sq.maxScore}分` : '满分未指定，请根据常规满分评判';
         prompt += `\n### ${sq.label}（${maxScoreText}）`;
         if (sq.answer) prompt += `\n参考答案：${sq.answer}`;
         if (sq.rubric) prompt += `\n评分标准：${sq.rubric}`;
@@ -757,7 +758,7 @@ function parseSubQuestionScores(text, config, base) {
         }
         const scores = fields.map(field => parseSubQuestionScoreValue(field, sq.maxScore));
         // 缺失、无效或互相矛盾的重复字段保留待核查状态，不补零或取任意一条。
-        const score = scores.length > 0 && scores.every(value => value !== null && value === scores[0]) ? scores[0] : null;
+        const score = sq.maxScore === 0 ? 0 : scores.length > 0 && scores.every(value => value !== null && value === scores[0]) ? scores[0] : null;
         const comment = commentFields[index][0]?.trim() || '';
         return { id: sq.id, label: sq.label, score, maxScore: sq.maxScore, comment };
     });

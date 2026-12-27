@@ -159,3 +159,17 @@ test('自动刷新后的恢复先消费标记，启用题号检测时等待教�
         if (enabled) assert.ok(e.calls.toasts.some(message => message.includes('页面已刷新')));
     }
 });
+
+test('同名小题含明确零分时按顺序校验题目，满分缺失时暂停', () => {
+    const e = scene();
+    load(e, 'src/core/preset.js');
+    const inputs = [4, 0].map(maxScore => ({ maxScore, label: '22.1', element: { placeholder: '满分' + maxScore } }));
+    e.adapter.getScoreInputs = () => inputs;
+    e.change({ question: '22', units: inputs });
+    const before = e.sb.readGradingQuestionContext(e.adapter);
+    assert.ok(before);
+    inputs.reverse();
+    assert.notEqual(e.sb.readGradingQuestionContext(e.adapter).key, before.key);
+    inputs[0].element.placeholder = '';
+    assert.equal(e.sb.readGradingQuestionContext(e.adapter), null);
+});

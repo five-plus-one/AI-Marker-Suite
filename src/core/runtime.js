@@ -808,7 +808,13 @@ function readGradingQuestionContext(adapter) {
         const normalize = text => String(text ?? '').normalize('NFKC').replace(/\s+/g, '').trim();
         const question = normalize(value.question);
         const units = value.units.map(unit => ({ label: normalize(unit.label), maxScore: Number(unit.maxScore) }));
-        if (!question || units.some(unit => !unit.label || !Number.isFinite(unit.maxScore) || unit.maxScore <= 0)) return null;
+        if (!question || !units.some(unit => unit.maxScore > 0) ||
+            units.some(unit => !unit.label || !Number.isFinite(unit.maxScore) || unit.maxScore < 0)) return null;
+        if (units.some(unit => unit.maxScore === 0)) {
+            const inputs = adapter.getScoreInputs?.() || [];
+            if (inputs.length !== units.length || units.some((unit, index) =>
+                unit.maxScore !== detectedUnitMaximum(inputs[index]))) return null;
+        }
         return { question, units, key: JSON.stringify([question, units.map(unit => [unit.label, unit.maxScore])]) };
     } catch (_) { return null; }
 }

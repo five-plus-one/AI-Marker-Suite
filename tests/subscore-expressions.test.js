@@ -179,3 +179,17 @@ test('同名分项数量不符或带标识的分项缺失时保留待核对状�
         assert.equal(result.score, null);
     }
 });
+
+test('同名小题按输入顺序计分，满分为零时固定得零分', () => {
+    const subQuestions = [4, 0].map((maxScore, i) => ({ id: 'ab'[i], label: '22.1', maxScore }));
+    for (const fields of ['a（22.1）分数：3\nb（22.1）分数：1', '22.1分数：3\n22.1分数：0', 'a（22.1）分数：3']) {
+        const result = ctx.parseSubQuestionResponse('【分数计算】\n' + fields + '\n【得分】4', { subQuestions });
+        assert.deepEqual(values(result), [3, 0]);
+        assert.equal(result.score, 3);
+    }
+    assert.match(ctx.describeScoreStep(1, 0), /固定输出 0/);
+    const final = ctx.calculator.calculate({ aiScore: 2, diligenceLevel: 5, maxScore: 4,
+        scoringConfig: { roundStep: 1, roundMethod: 'round', diligence: { enabled: true, maxBonus: 4, decayPower: 1 } },
+        aiUnitScores: subQuestions.map(unit => ({ ...unit, score: 2 })) });
+    assert.deepEqual(Array.from(final.finalUnitScores, unit => unit.score), [3, 0]);
+});
