@@ -178,3 +178,28 @@ test('图片查询中的答卷参数参与身份，签名与显示变换不参�
     assert.equal(f.a._answerResourceKey('https://oss.test/a?paperId=A&Signature=1&x-oss-process=resize'), 'https://oss.test/a?paperId=A');
     assert.notEqual(f.a._answerResourceKey('https://oss.test/a?paperId=A'),f.a._answerResourceKey('https://oss.test/a?paperId=B'));
 });
+
+test('智学网同名 4+0 按顺序核对方案、回填范围与提交前实际分数', () => {
+    const { a, e } = fixture({ oldUI: true });
+    load(e, 'src/core/preset.js');
+    const pm = vm.runInContext('PresetManager', e.sb);
+    let scores = [4, 0];
+    pm.getScoringUnits = () => scores.map(maxScore => ({ label: '22.1', maxScore }));
+    pm.getMaxScore = () => scores.reduce((sum, v) => sum + v, 0);
+    const inputs = [4, 0].map((maxScore, i) => ({ maxScore, label: '22.1',
+        element: { placeholder: '满分' + maxScore, value: i ? '0' : '3' } }));
+    a.getScoreInputs = () => inputs;
+    a.isMultiPaperMode = () => false;
+    assert.equal(a.prepareGrading(), true);
+    for (scores of [[4, 4], [0, 4], [4]]) assert.equal(a.prepareGrading(), false);
+    assert.equal(a.fillScores([2, 1]), false);
+    assert.equal(inputs[0].element.value, '3');
+    assert.equal(a.checkScoresBeforeSubmit([3, 0]), '');
+    assert.ok(a.checkScoresBeforeSubmit([3]));
+    for (const value of ['', ' ', '1', '-1', '0.']) {
+        inputs[1].element.value = value;
+        assert.match(a.checkScoresBeforeSubmit([3, 0]), /第 2 行/);
+    }
+    inputs[1].element.value = '0';
+    assert.match(a.checkScoresBeforeSubmit([2, 0]), /第 1 行/);
+});

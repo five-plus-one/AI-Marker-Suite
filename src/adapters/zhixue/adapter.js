@@ -596,12 +596,21 @@ const ZhixueAdapter = {
             return false;
         }
         const inputs = this.getScoreInputs();
-        const maxima = inputs.map(({ element }) => {
-            if (!element || (element.getClientRects && !element.getClientRects().length)) return 0;
-            return this._scoreMaximum(element);
+        const maxima = inputs.map(input => {
+            const element = input.element;
+            if (!element || (element.getClientRects && !element.getClientRects().length)) return null;
+            return detectedUnitMaximum(input);
         });
+        if (maxima.includes(0)) {
+            const units = PresetManager.getScoringUnits();
+            if (units.length !== maxima.length || maxima.some((max, i) =>
+                max !== null && max !== Number(units[i].maxScore))) {
+                this.lastFillError = '小题满分与智学网不一致，请在分数设置中重新检测页面输入框并保存';
+                return false;
+            }
+        }
         const configured = Number(PresetManager.getMaxScore());
-        if (maxima.length && maxima.every(max => Number.isFinite(max) && max > 0) && configured > 0) {
+        if (maxima.length && maxima.every(max => Number.isFinite(max) && max >= 0) && configured > 0) {
             const total = maxima.reduce((sum, max) => sum + max, 0);
             if (Math.abs(total - configured) > 1e-6) {
                 this.lastFillError = `当前题目满分为${total}分，批改方案为${configured}分，请核对后继续`;
@@ -657,6 +666,19 @@ const ZhixueAdapter = {
             console.warn('⚠️ [诊断] 未找到分数输入框');
             return false;
         }
+    },
+
+    // 智学网逐行校验，同名小题也必须分别填写，空字符串不能转换成零分。
+    checkScoresBeforeSubmit(scores) {
+        const inputs = this.getScoreInputs();
+        if (!inputs.length || inputs.length !== scores.length) return '请核对智学网小题数量和分数设置';
+        const invalid = inputs.findIndex((input, index) => {
+            const value = String(input.element.value ?? '');
+            const max = detectedUnitMaximum(input);
+            return !/^\d+(?:\.\d+)?$/.test(value) || Number(value) !== scores[index]
+                || (max !== null && Number(value) > max);
+        });
+        return invalid >= 0 ? '请核对智学网第 ' + (invalid + 1) + ' 行分数和小题满分' : '';
     },
 
     submitGrade(guard) {
@@ -878,6 +900,7 @@ const ZhixueAdapter = {
     },
 
     fillScores(scores) {
+        this.lastFillError = '';
         const inputs = this.getScoreInputs();
         if (inputs.length === 0) return false;
 
@@ -888,8 +911,9 @@ const ZhixueAdapter = {
             return false;
         }
         for (let i = 0; i < inputs.length; i++) {
-            if (scores[i] === null || scores[i] === undefined) {
-                console.warn(`⚠️ [智学网] ${inputs[i].label} 无 AI 分数（第 ${i + 1} 题缺失）→ 拒绝`);
+            const max = detectedUnitMaximum(inputs[i]);
+            if (!Number.isFinite(scores[i]) || scores[i] < 0 || (max !== null && scores[i] > max)) {
+                this.lastFillError = '请核对智学网第 ' + (i + 1) + ' 行分数和小题满分';
                 return false;
             }
         }

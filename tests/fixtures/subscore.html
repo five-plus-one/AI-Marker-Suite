@@ -7,13 +7,16 @@ window.GM_getValue = (key, fallback) => fallback;
 window.GM_setValue = () => {};
 window.getUIRoot = () => document.body;
 window.showToast = () => {};
-window.PresetManager = { data: { active: '示例方案' }, getCurrentConfig: () => fixtureConfig,
+const fixturePreset = { data: { active: '示例方案' }, getCurrentConfig: () => fixtureConfig,
     getMaxScore: () => 10, getTaskIdentifier: () => 'fixture', getActiveCallConfig: () => ({}) };
 window.aiGradingState = { isRunning: false, isPaused: false, gradingMode: 'trial', currentStudentAnswer: '示例作答',
     currentImageUrls: [], currentBase64DataArray: [] };
 </script>
 <script src="../../node_modules/@fiveplusone/embedded-ui/index.cjs"></script>
 <script src="../../src/core/runtime.js"></script>
+<script src="../../src/core/config.js"></script>
+<script src="../../src/core/preset.js"></script>
+<script>Object.assign(PresetManager, fixturePreset);</script>
 <script src="../../src/core/score.js"></script>
 <script src="../../src/core/prompt.js"></script>
 <script src="../../src/core/ui-modal.js"></script>
@@ -56,6 +59,14 @@ window.aiGradingState = { isRunning: false, isPaused: false, gradingMode: 'trial
             // 测试只经过填分与确认，普通/无人计时在保存前销毁。
             if (mode !== 'trial') { destroySubmitDialog(dialog); invalidateGradingRun(); }
         }
+        const list = document.getElementById('containter_topicTxt');
+        list.lastElementChild.remove();
+        for (const label of list.querySelectorAll('.label')) label.textContent = '22.1';
+        inputs[1].element.setAttribute('score', '0');
+        inputs[1].element.placeholder = '满分0';
+        assert(adapter.fillScores([3, 0]) && !adapter.checkScoresBeforeSubmit([3, 0]), '同名零分项逐行回填'); checks++;
+        inputs[1].element.value = '';
+        assert(adapter.checkScoresBeforeSubmit([3, 0]).includes('第 2 行'), '第二行留空时暂停提交'); checks++;
         document.getElementById('result').textContent = btoa(unescape(encodeURIComponent(JSON.stringify({ runId, passed: true, width: innerWidth, checks }))));
     } catch (error) {
         document.getElementById('result').textContent = btoa(unescape(encodeURIComponent(JSON.stringify({ runId, passed: false, error: String(error), stack: error.stack }))));
