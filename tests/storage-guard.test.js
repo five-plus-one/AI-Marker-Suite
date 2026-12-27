@@ -310,7 +310,7 @@ test('导入净化：危险 scoring 字段回落安全默认', () => {
     assert.strictEqual(clean.scoring.roundMethod, 'round', '非法 roundMethod 回落');
     assert.strictEqual(clean.scoring.roundStep, 1, '非法 roundStep 回落');
     assert.strictEqual(clean.scoring.units[0].roundStep, 0.5, '合法单元步长保留');
-    assert.strictEqual(clean.scoring.units[0].maxScore, 0, '非法满分回落 0');
+    assert.strictEqual(clean.scoring.units[0].maxScore, null, '非法满分须重新填写');
     assert.strictEqual(typeof clean.scoring.units[1], 'object', '垃圾单元清洗为对象');
     assert.strictEqual(JSON.stringify(pm.sanitizePreset(null)), '{}', 'null 不当方案');
     assert.strictEqual(JSON.stringify(pm.sanitizePreset([1, 2])), '{}', '数组不当方案');
@@ -338,4 +338,22 @@ test('导入净化：diligence 非数值回落安全默认（#299 R3，防 NaN �
     assert.strictEqual(clean2.diligence.enabled, true);
     assert.strictEqual(clean2.diligence.maxBonus, 5);
     assert.strictEqual(clean2.diligence.decayPower, 3);
+});
+
+test('输入框按顺序区分明确零分、待填写和正分，整题满分须为正', () => {
+    const inputs = [4, 0].map(maxScore => ({ label: '22.1', maxScore, element: { placeholder: '满分' + maxScore } }));
+    const { PresetManager: pm } = load('preset.js', 'PresetManager', {}, {
+        window: { __AI_MARKER_ADAPTER__: { getScoreInputs: () => inputs } }
+    });
+    const scoring = { units: [] };
+    pm.getCurrentConfig = () => ({ scoring });
+    assert.deepStrictEqual(Array.from(pm.getScoringUnits(), u => u.maxScore), [4, 0]);
+    assert.equal(pm.validateScoringUnits().valid, true);
+    inputs[1].element.placeholder = '';
+    assert.equal(pm.validateScoringUnits().valid, false);
+    for (const [values, valid] of [[[4, 0], true], [[0, 4], true], [[0, 0], false], [[4, null], false],
+        [[4, ''], false], [[4, '0x'], false], [[4, -1], false], [[4, '0'], true]]) {
+        scoring.units = pm.sanitizePreset({ scoring: { units: values.map(maxScore => ({ maxScore })) } }).scoring.units;
+        assert.equal(pm.validateScoringUnits().valid, valid, JSON.stringify(values));
+    }
 });

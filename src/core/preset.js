@@ -1,3 +1,12 @@
+// 部分平台以 0 表示未识别，只有页面明确标注零分时才预填。
+function detectedUnitMaximum(input) {
+    if (input.maxScore > 0) return Number(input.maxScore);
+    const field = input.element;
+    const explicitZero = /^满分\s*[:：]?\s*0(?:\.0+)?\s*分?$/.test(field?.placeholder?.trim() || '')
+        || /^0(?:\.0+)?$/.test(field?.getAttribute?.('score')?.trim() || '');
+    return explicitZero ? 0 : null;
+}
+
 // ========== 全局配置方案管理器 ==========
 const PresetManager = {
     data: null,
@@ -84,8 +93,9 @@ const PresetManager = {
                     const us = parseFloat(unit.roundStep);
                     if (!isFinite(us) || us < 0.01 || us > 10) delete unit.roundStep;
                     else unit.roundStep = Math.round(us * 100) / 100;
-                    const ms = parseFloat(unit.maxScore);
-                    unit.maxScore = isFinite(ms) && ms >= 0 ? ms : 0;
+                    const value = unit.maxScore;
+                    const ms = typeof value === 'number' || (typeof value === 'string' && value.trim()) ? Number(value) : NaN;
+                    unit.maxScore = isFinite(ms) && ms >= 0 ? ms : null;
                     // label 强制字符串（#299）：防对象/数组混入渲染层
                     unit.label = String(unit.label == null ? '' : unit.label);
                     return unit;
@@ -199,7 +209,7 @@ const PresetManager = {
                 if (cfg.subQuestions && cfg.subQuestions.length > 0 && (!cfg.scoring.units || cfg.scoring.units.length === 0)) {
                     cfg.scoring.units = cfg.subQuestions.map((sq, i) => ({
                         label: sq.label || `第${i + 1}题`,
-                        maxScore: sq.maxScore || 0,
+                        maxScore: sq.maxScore ?? null,
                         index: i,
                         roundStep: sq.roundStep || cfg.scoring.roundStep || 1
                     }));
@@ -299,7 +309,7 @@ const PresetManager = {
                 // 多个输入框 → 每个都是一个评分单元
                 return inputs.map((inp, i) => ({
                     label: inp.label || `第${i + 1}题`,
-                    maxScore: inp.maxScore || 0,
+                    maxScore: detectedUnitMaximum(inp),
                     index: inp.index !== undefined ? inp.index : i
                 }));
             }
@@ -329,9 +339,12 @@ const PresetManager = {
         const units = this.getScoringUnits();
         const missingMaxScore = [];
         for (let i = 0; i < units.length; i++) {
-            if (!units[i].maxScore || units[i].maxScore <= 0) {
+            if (!Number.isFinite(units[i].maxScore) || units[i].maxScore < 0) {
                 missingMaxScore.push({ index: i, label: units[i].label || `第${i + 1}题` });
             }
+        }
+        if (units.length && !missingMaxScore.length && !units.some(unit => unit.maxScore > 0)) {
+            missingMaxScore.push({ index: 0, label: '总分' });
         }
         // 单题模式也需要检查 maxScore
         if (units.length === 0) {
