@@ -1075,6 +1075,11 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
             submitted = await retryUnattendedStep(runContext, 'submit', async () => {
                 if (!adapter?.submitGrade) return false;
                 if (submitAttempts++) await fillGradingScoreValues(runContext, score, rawSubScores, '提交前重新填分');
+                if (adapter.checkScoresBeforeSubmit) {
+                    const issue = adapter.checkScoresBeforeSubmit(rawSubScores?.length
+                        ? rawSubScores.map(unit => unit.score) : [score]);
+                    if (issue) throw gradingContextError(issue);
+                }
                 runContext.paperWaitKeys = adapter.getPaperWaitKeys?.(runContext.imageUrls);
                 let definitelyUnsent = false;
                 runContext.submitMayHaveBeenSent = true;
@@ -1111,6 +1116,7 @@ function showAutoSubmitDialog(score, comment, subScores, extraInfo) {
                 return accepted;
             });
         } catch (error) {
+            if (adapter?.checkScoresBeforeSubmit && error.code === 'GRADING_CONTEXT_CHANGED') throw error;
             const wuyueUnsent = adapter?.id === 'wuyue' && adapter.lastSubmissionOutcome === 'not-dispatched';
             if (!isGradingContextCurrent(runContext) || (!wuyueUnsent
                 && (!isUnattendedRun(runContext) || error.code === 'GRADING_STEP_RETRY'))) throw error;

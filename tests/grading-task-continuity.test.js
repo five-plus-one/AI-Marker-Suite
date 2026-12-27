@@ -143,12 +143,19 @@ test('智学网明确满分不匹配时停止准备，小数满分与未知满�
     const e=env(); e.sb.document.querySelectorAll=()=>[];
     load(e,'src/adapters/zhixue/selectors.js'); load(e,'src/adapters/zhixue/adapter.js');
     const a=vm.runInContext('ZhixueAdapter',e.sb);
-    const input=max=>({element:{getAttribute:()=>String(max),getClientRects:()=>[{}]}});
-    a.getScoreInputs=()=>[input(8)]; e.sb.PresetManager.getMaxScore=()=>10;
+    load(e,'src/core/preset.js');
+    const pm=vm.runInContext('PresetManager',e.sb);
+    pm.getScoringUnits=()=>[{maxScore:8}];
+    const input=max=>{
+        const element={getAttribute:()=>max===null?null:String(max),getClientRects:()=>[{}]};
+        return {element,maxScore:a._scoreMaximum(element)};
+    };
+    a.getScoreInputs=()=>[input(8)]; pm.getMaxScore=()=>10;
     assert.equal(a.prepareGrading(),false); assert.match(a.lastFillError,/满分为8分，批改方案为10分/);
-    e.sb.PresetManager.getMaxScore=()=>8; assert.equal(a.prepareGrading(),true); assert.equal(a.lastFillError,'');
+    pm.getMaxScore=()=>8; assert.equal(a.prepareGrading(),true); assert.equal(a.lastFillError,'');
     a.getScoreInputs=()=>[input(2.5),input(5.5)]; assert.equal(a.prepareGrading(),true);
-    a.getScoreInputs=()=>[input(0)]; assert.equal(a.prepareGrading(),true);
+    a.getScoreInputs=()=>[input(null)]; assert.equal(a.prepareGrading(),true);
+    a.getScoreInputs=()=>[input(0)]; assert.equal(a.prepareGrading(),false);
     assert.equal(a._scoreMaximum({getAttribute:()=>null,placeholder:'满分8.5'}),8.5);
     assert.equal(a._scoreMaximum({getAttribute:()=>'-1',placeholder:'请输入分数'}),0);
 });
