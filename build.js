@@ -360,6 +360,7 @@ const BUILD_CONFIGS = [
                 'api.aimarking.five-plus-one.com',
                 'tools.aimarking.five-plus-one.com',
                 'zhixue-sc.oss-cn-hangzhou.aliyuncs.com',
+                'zhixue-gc-bj.oss-cn-beijing.aliyuncs.com',
                 'eiduo-online.oss-cn-hangzhou.aliyuncs.com',
                 'esabj.ks3-cn-beijing.ksyuncs.com',
                 'qw-xinkao.oss-cn-hangzhou.aliyuncs.com',

@@ -1,0 +1,169 @@
+<!doctype html><meta charset="utf-8"><title>智学网 · 作业批改</title>
+<style>
+body{margin:0;background:#eef1f6;color:#242935;font:16px/1.6 "Microsoft YaHei",sans-serif}
+header,aside,.sheet{padding:18px;background:white}
+header{display:flex;justify-content:space-between}
+main{display:grid;grid-template-columns:1fr min(38%,320px);min-height:90vh}
+.sheet{margin:4vw 2vw;align-self:start}
+.image-wrapper img{width:100%}
+aside{background:#f6f9fc}
+aside button,.score-btn,aside input{font:inherit;padding:6px 10px;background:white;border:1px solid #ccd4de;border-radius:6px}
+.action-buttons{position:fixed;right:0;bottom:0;padding:8px;background:white;width:min(100%,320px);display:flex;justify-content:space-evenly}
+.green-btn{background:#00bfae;color:white}.red-btn{color:#cb2740}
+.score-btn{display:inline-block;margin:10px 6px 0 0}
+.correct-tool-info{margin-bottom:16px}.score-interval-select input{width:54px}
+@media(max-width:600px){main{grid-template-columns:1fr;align-content:start}.sheet{margin:12px}}
+</style>
+<div class="smart-hw-container">
+  <header><b>语文同步练习</b><span class="mode-switch">单题　整卷</span><span>查看答案</span></header>
+  <main>
+    <div class="question-viewer sheet">1. 写出下列句子中加点词的含义。
+      <div class="image-wrapper"><img src="/__fixture/answer.svg?student=one"></div>
+      <p>2. 请简要概括文章的主要内容。</p>
+    </div>
+    <aside class="sidebar-right-container"><div class="operation-panel">
+      <b>分数设置　满分 18 分</b><hr>
+      <div class="correct-tool-title"><span>1(1) 填空题</span></div>
+      <div class="correct-tool-info">满分 <span class="green">3</span> 分</div>
+      <button class="green-btn">满分</button> <button class="red-btn">零分</button>
+      <p class="score-interval-select">分值间隔　<input value="1分" readonly></p>
+      <div class="score-btn-group"><div class="score-btn">1</div><div class="score-btn">2</div></div>
+    </div><div class="action-buttons"><button disabled>上一人</button><button>下一人</button></div></aside>
+  </main>
+</div>
+<pre id="result" hidden></pre>
+<script>
+const root = document.querySelector('.smart-hw-container'), image = root.querySelector('img');
+const area = { topicImageUrl: image.src, x: 10, y: 5, width: 248, height: 45 };
+const student = { studentId: 'one', scanImageId: 'scan-one', answerAreaPositions: [area] };
+const view = root.__vue__ = {
+  $options: { name: 'PyjCorrect' }, $el: root, hwId: 'homework-fixture', curClassId: 'fixture-class',
+  hwTitle: '语文同步练习', curStudentItem: student, curTopicItem: { questionId: 'q1', childQuestionId: 'q1-1', hasSubTopic: true },
+  curBlankId: '', cutImageList: [image.src], maxScore: 3, scoreType: 'MARK'
+};
+const storage = new Map([
+  ['ai-grading-show-onboarding', false], ['ai-grading-hide-question-onboarding', true],
+  ['ai-grading-presets', JSON.stringify({active: '语文练习', bindings: {}, list: {
+    语文练习: {answer: '参考答案', rubric: '按关键词给分', scoring: {maxScore: 3, roundStep: 1}}
+  }})],
+  ['aimarker-connected-account-v1', { accountId: 1, apiKey: 'sk-' + 'a'.repeat(32) }]
+]);
+window.GM_getValue = (key, fallback) => storage.get(key) ?? fallback;
+window.GM_setValue = (key, value) => storage.set(key, value);
+window.GM_deleteValue = key => storage.delete(key);
+window.GM_listValues = () => [...storage.keys()];
+window.GM_registerMenuCommand = () => {};
+window.GM_xmlhttpRequest = options => {
+  if (options.url !== image.src) queueMicrotask(() => options.onerror?.());
+  else {
+    const canvas = document.createElement('canvas');
+    canvas.width = image.naturalWidth; canvas.height = image.naturalHeight;
+    canvas.getContext('2d').drawImage(image, 0, 0);
+    canvas.toBlob(async blob => options.onload({ status: 200, response: await blob.arrayBuffer() }), 'image/png');
+  }
+  return { abort() {} };
+};
+const submissions = [];
+function nativeSave(stuScore) {
+  const xhr = new XMLHttpRequest();
+  xhr.open('POST', 'https://pyj.zhixue.com/api-dihw-marking/online/hw/marking/correct');
+  xhr.setRequestHeader('Content-Type', 'application/json');
+  const payload = { hwId: view.hwId, classId: view.curClassId, studentId: view.curStudentItem.studentId,
+    scanImageId: view.curStudentItem.scanImageId, questionId: view.curTopicItem.questionId,
+    childQuestionId: view.curTopicItem.childQuestionId, blankId: view.curBlankId || null, stuScore };
+  submissions.push(payload);
+  xhr.send(JSON.stringify(payload));
+}
+root.querySelector('.green-btn').onclick = () => nativeSave(view.maxScore);
+root.querySelector('.red-btn').onclick = () => nativeSave(0);
+for (const button of root.querySelectorAll('.score-btn')) button.onclick = () => nativeSave(Number(button.textContent));
+</script>
+<script src="/__fixture/ai_marker.user.js"></script>
+<script>
+(async () => {
+  const runId = new URLSearchParams(location.search).get('run'), checks = [];
+  const check = (value, label) => { if (!value) throw Error(label); checks.push(label); };
+  const finish = result => document.getElementById('result').textContent =
+    btoa(unescape(encodeURIComponent(JSON.stringify({runId, width:innerWidth, checks, ...result}))));
+  try {
+    const adapter = window.__AI_MARKER_ADAPTER__;
+    await image.decode();
+    const find = selector => document.querySelector(selector);
+    for (let n = 0; n < 100 && !find('#btn-detect-inputs'); n++) await new Promise(resolve => setTimeout(resolve, 40));
+    check(adapter.isMarkingPage() && find('.ai-grade-btn')?.getClientRects().length, '作业单题页显示批改入口');
+    if (find('#ai-grading-settings.open')) find('.ai-settings-btn').click();
+    await window.__captureBrowserFixture?.('single');
+    check(find('.ai-grade-btn').getBoundingClientRect().bottom <= find('.action-buttons').getBoundingClientRect().top,
+      '批改入口避让换人栏');
+    view.wholeMode = true;
+    find('.ai-grade-btn').click();
+    check(document.body.textContent.includes('选择“单题”'), '整卷模式提示单题入口');
+    await window.__captureBrowserFixture?.('guard');
+    check(parseFloat(getComputedStyle(find('.toast-notification')).top) >= find('.mode-switch').getBoundingClientRect().bottom,
+      '切换提示避让顶部模式栏');
+    if (innerWidth <= 560) check(find('.toast-notification').getBoundingClientRect().top > image.getBoundingClientRect().bottom,
+      '窄屏提示避让作答区域');
+    view.wholeMode = false;
+    document.querySelectorAll('.toast-close').forEach(button => button.click());
+    if (!find('#ai-grading-settings.open')) find('.ai-settings-btn').click();
+    find('.settings-nav-item[data-page="grading"]').click();
+    find('#btn-detect-inputs').click();
+    check(find('.su-max-score').value === '3' && find('.su-round-step').value === '1', '读取小题满分与分值间隔');
+    find('#btn-detect-inputs').scrollIntoView({block:'center'});
+    await window.__captureBrowserFixture?.('score');
+    if (innerWidth <= 560 && window.__captureBrowserFixture) {
+      check(find('.settings-pages').getBoundingClientRect().bottom <= find('.toast-notification.show').getBoundingClientRect().top,
+        '窄屏读分提示避让设置列表');
+    }
+    check(find('.su-max-score').clientWidth >= 32, '小题分输入框可读');
+    check(find('.su-del-btn').getBoundingClientRect().right <= find('.scoring-table').getBoundingClientRect().right,
+      '分数表操作在表格内');
+    find('.ai-settings-btn').click();
+    check(await adapter.prepareGrading(), adapter.lastFillError || '当前小题可评分');
+    const taskId = adapter.getTaskIdentifier(), paperId = adapter.getPaperIdentity();
+    const crop = new Image();
+    crop.src = 'data:image/jpeg;base64,' + await adapter.fetchImageAsBase64(adapter.gatherAnswerImages()[0], undefined, {respectGlobalPause:false});
+    await crop.decode();
+    check(crop.naturalWidth === 248 && crop.naturalHeight === 45, '从原图截取当前小题');
+    student.answerAreaPositions = [{ ...area, x: 299 }];
+    check(!adapter.getPaperIdentity() && !adapter.fillScores([3]), '越界时停止评分');
+    student.answerAreaPositions = [];
+    check(!adapter.gatherAnswerImages().length, '小题缺少坐标时等待');
+    student.answerAreaPositions = [area];
+    view.wholeMode = true;
+    check(!adapter.getScoreInputs().length && !adapter.fillScores([1]), '整卷模式保护');
+    view.wholeMode = false;
+    check(!adapter.fillScores([1.5]) && adapter.fillScores([1]) && submissions.length === 0, '仅暂存可选分数');
+    student.scanImageId = 'replacement';
+    check(!await adapter.submitGrade() && submissions.length === 0, '同一学生换卷时停止提交');
+    student.scanImageId = 'scan-one';
+    const total = find('.correct-tool-info .green');
+    check(adapter.fillScores([1]), '暂存分数后等待确认');
+    view.maxScore = 4;
+    total.textContent = '4';
+    check(!await adapter.submitGrade() && !submissions.length, '满分变更后停止旧分数提交');
+    view.maxScore = 3;
+    total.textContent = '3';
+    check(adapter.fillScores([1]) && await adapter.submitGrade() && submissions.length === 1, '按当前学生、题号和分值确认保存');
+    check(adapter.fillScores([2]) && !await adapter.submitGrade() && submissions.length === 2, '保存失败时停止');
+    view.curBlankId = 'blank-2';
+    view.curBlankItem = { blankId: view.curBlankId, answerAreaPositions: [{...area, width: 130}] };
+    crop.src = 'data:image/jpeg;base64,' + await adapter.fetchImageAsBase64(image.src, undefined, {respectGlobalPause:false});
+    await crop.decode();
+    check(crop.naturalWidth === 130 && crop.naturalHeight === 45, '分空评分只读取当前空');
+    check(!await adapter.waitForNextPaper('', {taskId, paperId}), '切换到新空时停止原任务');
+    check(adapter.fillScores([0]) && await adapter.submitGrade() && submissions.at(-1).blankId === 'blank-2', '按当前空确认零分');
+    check(adapter.fillScores([3]) && await adapter.submitGrade() && submissions.at(-1).stuScore === 3, '按当前空确认满分');
+    view.curBlankId = '';
+    view.curBlankItem = null;
+    view.curStudentItem = {studentId:'two', scanImageId:'scan-two', answerAreaPositions:[{...area, topicImageUrl: image.src.replace('one', 'two')}]};
+    view.cutImageList = [view.curStudentItem.answerAreaPositions[0].topicImageUrl];
+    check(!adapter.getPaperIdentity() && !adapter.fillScores([1]), '换人时等待新图');
+    image.src = view.cutImageList[0];
+    await image.decode();
+    check(await adapter.waitForNextPaper('', {taskId, paperId}) && submissions.length === 4,
+      '只在同题新答卷加载完成后继续');
+    finish({passed:true});
+  } catch(error) { finish({passed:false, error:error.message, stack:error.stack}); }
+})();
+</script>
