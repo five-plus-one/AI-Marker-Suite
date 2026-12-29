@@ -181,7 +181,7 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
             'dongni-multi-paper-recovery-exhausted',
             'dongni-point-scores-1', 'dongni-point-scores-3', 'dongni-point-scores-4', 'dongni-point-scores-errors-1',
             'dameijia', 'kaow', 'txdat', 'txdat-trial', 'bolexue', 'bolexue-multi', 'bolexue-trial', 'bolexue-review',
-            'jiukexing-ready', 'jiukexing-multi', 'jiukexing-late', 'jiukexing-spa', 'zhixue', 'zhixue-homework',
+            'jiukexing-ready', 'jiukexing-multi', 'jiukexing-late', 'jiukexing-spa', 'zhixue', 'zhixue-homework', 'zhixue-pyj',
             'zhixue-continuity-exam', 'zhixue-continuity-homework', 'zhixue-multi-paper', 'zhixue-multi-paper-container', 'haofenshu', 'yuandingbang',
             'hanhan', 'xinjiaoyu', 'schcur', 'wzedu-ready', 'wzedu-keyboard', 'wzedu-late', 'wzedu-spa', 'wzedu-bound', 'wzedu-review', 'youfen-ready', 'aitanjiu-single', 'aitanjiu-trial', 'aitanjiu-units', 'aitanjiu-batch', 'xiaoleyouyue-ready', 'xiaoleyouyue-multi', 'xiaoleyouyue-late', 'xiaoleyouyue-2tt', 'xiaoleyouyue-2tt-batch', 'xiaoxianai-ready', 'xiaoxianai-late', 'xiaoxianai-spa', 'xiaoxianai-exam', 'huixue-ready', 'huixue-late', 'huixue-spa', 'huizhou-ready', 'huizhou-late', 'huizhou-spa', 'xiangshangxue-ready', 'xiangshangxue-multi', 'xiangshangxue-late', 'qimingdaren', 'jsedutech', 'jsedutech-hheduc']
             .filter(fixture => !selected || fixture === selected || (!exact && fixture.startsWith(selected + '-')));
@@ -212,6 +212,7 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
         const yuandingbangJpeg = fs.readFileSync(path.join(root, 'tests/fixtures/yuandingbang-answer.jpg'));
         const wzeduHtml = fs.readFileSync(path.join(root, 'tests/fixtures/wzedu.html'), 'utf8');
         const zhixueHtml = fs.readFileSync(path.join(root, 'tests/fixtures/zhixue.html'), 'utf8');
+        const zhixuePyjHtml = fs.readFileSync(path.join(root, 'tests/fixtures/zhixue-pyj.html'), 'utf8');
         const zhixueHomeworkHtml = fs.readFileSync(path.join(root, 'tests/fixtures/zhixue-homework.html'), 'utf8');
         const zhixueContinuityHtml = fs.readFileSync(path.join(root, 'tests/fixtures/zhixue-continuity.html'), 'utf8');
         const zhixueMultiPaperHtml = fs.readFileSync(path.join(root, 'tests/fixtures/zhixue-multi-paper.html'), 'utf8');
@@ -436,6 +437,12 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
                 } else if (url.hostname === 'www.zhixue.com' && url.pathname === '/webmarking/marking/personal/') {
                     body = url.searchParams.has('multi-paper') ? zhixueMultiPaperHtml :
                         url.searchParams.has('continuity') ? zhixueContinuityHtml : zhixueHtml; type = 'text/html; charset=utf-8'; status = 200;
+                } else if (['www.zhixue.com', 'wap.zhixue.com'].includes(url.hostname) && url.pathname === '/tfbWowbookWeb/' && url.searchParams.has('pyj')) {
+                    body = zhixuePyjHtml; type = 'text/html; charset=utf-8'; status = 200;
+                } else if (url.hostname === 'pyj.zhixue.com' && url.pathname === '/api-dihw-marking/online/hw/marking/correct') {
+                    const payload = JSON.parse(event.params.request.postData || '{}');
+                    body = JSON.stringify({ code: payload.stuScore === 2 ? '40000000' : '10000000' });
+                    type = 'application/json'; status = 200;
                 } else if (url.hostname === 'www.zhixue.com' && url.pathname === '/tfbWowbookWeb/') {
                     body = url.searchParams.has('continuity') ? zhixueContinuityHtml : zhixueHomeworkHtml; type = 'text/html; charset=utf-8'; status = 200;
                 } else if (url.hostname === 'pyj.zhixue.com' && url.pathname === '/api-dihw-marking/online/sz/marking/modifyScore') {
@@ -558,7 +565,7 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
                         ...(['img-oss.sdzdf.com', 'bs-exam-bucket.oss-cn-beijing.aliyuncs.com', 'yyj-xkw-1357989693.cos.ap-beijing.myqcloud.com', 'esabj.ks3-cn-beijing.ksyuncs.com'].includes(url.hostname)
                             ? [{ name: 'Access-Control-Allow-Origin', value: '*' }] : []),
                         ...(url.hostname === 'pyj.zhixue.com' ? [
-                            { name: 'Access-Control-Allow-Origin', value: 'https://www.zhixue.com' },
+                            { name: 'Access-Control-Allow-Origin', value: event.params.request.headers.Origin === 'https://wap.zhixue.com' ? 'https://wap.zhixue.com' : 'https://www.zhixue.com' },
                             { name: 'Access-Control-Allow-Methods', value: 'POST,OPTIONS' },
                             { name: 'Access-Control-Allow-Headers', value: 'content-type' },
                         ] : []),
@@ -583,7 +590,7 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
                 interceptionError = new Error(`${error.message} (${event.params.request.url}; request ${event.params.networkId}; navigation ${requestNavigation}/${navigation})`);
             });
         });
-        for (const fixture of fixtures) for (const width of widths) for (const theme of themes) for (const touch of ['embedded-ui', 'diagnostic-export', 'api-endpoints', 'model-catalog', 'schcur', 'aitanjiu-single', 'aitanjiu-trial', 'aitanjiu-batch', 'zhixue-multi-paper', 'zhixue-multi-paper-container', 'dongni-multi-paper', 'dongni-multi-paper-keyboard', 'dongni-multi-paper-switch-normal', 'dongni-point-scores-1', 'qiwang', 'marking-oss-xinkao', 'txdat-trial'].includes(fixture) ? [false, true] : [false]) {
+        for (const fixture of fixtures) for (const width of widths) for (const theme of themes) for (const touch of ['embedded-ui', 'diagnostic-export', 'api-endpoints', 'model-catalog', 'schcur', 'aitanjiu-single', 'aitanjiu-trial', 'aitanjiu-batch', 'zhixue-multi-paper', 'zhixue-multi-paper-container', 'zhixue-pyj', 'dongni-multi-paper', 'dongni-multi-paper-keyboard', 'dongni-multi-paper-switch-normal', 'dongni-point-scores-1', 'qiwang', 'marking-oss-xinkao', 'txdat-trial'].includes(fixture) ? [false, true] : [false]) {
             consoleMessages = [];
             await client.send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
             await client.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }] });
@@ -630,7 +637,7 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
             const dcesa = fixture === 'dcesa';
             const xinkao = fixture.startsWith('xinkao-');
             const zhixue = ['zhixue', 'zhixue-continuity-exam', 'zhixue-multi-paper', 'zhixue-multi-paper-container'].includes(fixture);
-            const zhixueHomework = fixture === 'zhixue-homework' || fixture === 'zhixue-continuity-homework';
+            const zhixueHomework = fixture === 'zhixue-pyj' || fixture === 'zhixue-homework' || fixture === 'zhixue-continuity-homework';
             const continuity = fixture.startsWith('zhixue-continuity-') ? '&continuity=1' : '';
             const wzedu = fixture.startsWith('wzedu-');
             const huizhou = fixture.startsWith('huizhou-');
@@ -721,7 +728,9 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
                 (fixture === 'zhixue-multi-paper' ? '&multi-paper=1' : '');
             if (fixture === 'zhixue-multi-paper-container') url = 'https://www.zhixue.com/htm-container-web/index.html?run=' +
                 runId + '&multi-paper=1&app-1=' + encodeURIComponent(encodeURIComponent('/webmarking/demo/#/marking/personal/'));
-            if (zhixueHomework) url = 'https://www.zhixue.com/tfbWowbookWeb/?run=' + runId + continuity + '#/smarthw/?hwId=homework-fixture&classId=fixture-class';
+            if (fixture === 'zhixue-pyj') url = 'https://' + (touch ? 'wap' : 'www') + '.zhixue.com/tfbWowbookWeb/?pyj=1&run=' + runId +
+                '#/pyjCorrect/?hwId=homework-fixture&classId=fixture-class&from_newcontainer=true';
+            else if (zhixueHomework) url = 'https://www.zhixue.com/tfbWowbookWeb/?run=' + runId + continuity + '#/smarthw/?hwId=homework-fixture&classId=fixture-class';
             if (wzedu) url = 'https://yuejuan.wzedu.cn/static-v2/exam/index.html?run=' + runId + '&mode=' + fixture.slice(6)
                 + (fixture === 'wzedu-spa' ? '#/marking/gradingList/list' : '#/marking/grading?questionId=42&choiceIndex=0')
                 + (fixture === 'wzedu-review' ? '&review=true&thisType=2&toNext=false' : '');
