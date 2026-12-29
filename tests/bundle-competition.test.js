@@ -128,6 +128,7 @@ test('百分智考试服务只在已支持的阅卷入口注册', () => {
 
 for (const [host, name] of [
     ['mxlm.onlyets.com', '辽宁名校联盟阅卷服务平台'],
+    ['hsjjlk.onlyets.com', '考试服务云平台'],
     ['jtyjy.onlyets.com', '金太阳考试服务云平台'],
 ]) test(name + '限定在 HTTPS 阅卷页', () => {
     const path = '/mark/v6/view/fixture';
