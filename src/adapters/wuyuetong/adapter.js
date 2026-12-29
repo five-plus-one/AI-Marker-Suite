@@ -10,7 +10,7 @@ const WuyuetongAdapter = {
     iconUrl: '',
 
     shouldInitialize() {
-        return window.location.hostname.includes('wyna.onlyets.com');
+        return window.location.hostname === 'wyna.onlyets.com';
     },
 
     isMarkingPage() {
