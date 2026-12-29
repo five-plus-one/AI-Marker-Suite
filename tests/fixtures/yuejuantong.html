@@ -35,14 +35,14 @@
     window.unsafeWindow = window;
     const bfzks = location.hostname === 'www.bfzks.com';
     const jtyjy = location.hostname === 'jtyjy.onlyets.com';
-    const hsjjlk = location.hostname === 'hsjjlk.onlyets.com';
+    const genericTenant = ['hsjjlk.onlyets.com', 'school-27.onlyets.com'].includes(location.hostname);
     let reports = 0;
-    if (hsjjlk) {
+    if (genericTenant) {
         document.querySelector('#submitMark').outerHTML =
             '<button id="reportModalTrigger">异常卷提交</button><input id="submitMark" type="button" value="提交(Enter)">';
         document.querySelector('#reportModalTrigger').onclick = () => reports++;
     }
-    const v6 = hsjjlk || jtyjy || location.hostname === 'mxlm.onlyets.com';
+    const v6 = genericTenant || jtyjy || location.hostname === 'mxlm.onlyets.com';
     const markviewLegacyMap = function () {};
     markviewLegacyMap.prototype.get = () => undefined;
     markviewLegacyMap.prototype.put = () => {};
@@ -71,7 +71,7 @@
         };
         try {
             const adapter = window.__AI_MARKER_ADAPTER__;
-            const platformName = hsjjlk ? '考试服务云平台' : jtyjy ? '金太阳考试服务云平台' : v6 ? '辽宁名校联盟阅卷服务平台' : bfzks ? '百分智考试服务' : '悦卷通阅卷';
+            const platformName = genericTenant ? '考试服务云平台' : jtyjy ? '金太阳考试服务云平台' : v6 ? '辽宁名校联盟阅卷服务平台' : bfzks ? '百分智考试服务' : '悦卷通阅卷';
             check(adapter?.id === 'ruiya' && adapter.name === platformName, '阅卷入口与平台名称');
             if (bfzks) {
                 check(adapter.getQuestionContext()?.question === '第56-65题', '识别百分智原生题块名称');
@@ -215,11 +215,11 @@
                 const input = inputs[0].element;
                 input.id = 'txtfixture';
                 inputs[1].element.closest('.panel-item-input').remove();
-                const maxScore = hsjjlk ? 14 : jtyjy ? 17 : v6 ? 10 : 15;
+                const maxScore = genericTenant ? 14 : jtyjy ? 17 : v6 ? 10 : 15;
                 const score = jtyjy ? 12 : v6 ? 8.5 : 13.5;
                 document.querySelector('font span').textContent = String(maxScore);
                 if (v6) {
-                    const title = hsjjlk ? '22（一评）' : jtyjy ? '18（一评）' : '17（一评）';
+                    const title = genericTenant ? '22（一评）' : jtyjy ? '18（一评）' : '17（一评）';
                     document.querySelector('#lblTSub + .btn-group button').textContent = title;
                     const palette = document.querySelector('#ulfixtureA');
                     palette.id = 'ulfixture';
@@ -238,7 +238,7 @@
                     check(!adapter.fillScores([12.5]) && !adapter.fillScores([18]) && sent === 2, '整数题拒绝半分及超出满分的分数');
                 }
                 check(adapter.fillScores([score]) && input.value === String(score) && sent === 2, '按单题分值填分，等候提交');
-                if (hsjjlk) {
+                if (genericTenant) {
                     button.disabled = true;
                     check(!await adapter.submitGrade() && sent === 2, '提交按钮禁用时暂停');
                     button.disabled = false;
@@ -257,7 +257,7 @@
                     '核对单题保存回执后识别任务完成');
                 check(!await adapter.waitForNextPaper(dataUrl, { paperId: lastId, taskId }), '任务结束后不翻到其他卷');
             }
-            if (hsjjlk) check(reports === 0, '普通评分与异常卷提交相互独立');
+            if (genericTenant) check(reports === 0, '普通评分与异常卷提交相互独立');
             document.querySelector('#reviewPanel').hidden = false;
             check(adapter.isRegradeMode(), '识别回评面板');
             document.querySelector('#rdSteps').click();

@@ -155,11 +155,12 @@ async function verifyGroup(browserClient, selected, bundle, exact = false) {
             bfzks: 'https://www.bfzks.com',
             mxlm: 'https://mxlm.onlyets.com',
             hsjjlk: 'https://hsjjlk.onlyets.com',
+            'onlyets-tenant': 'https://school-27.onlyets.com',
             jtyjy: 'https://jtyjy.onlyets.com'
         };
         const markviewHosts = Object.values(markviewOrigins).map(origin => new URL(origin).hostname);
         const markviewPath = '/mark/v6/view/fixture';
-        const fixtures = ['embedded-ui', 'diagnostic-export', 'workflow', 'model-catalog', 'api-endpoints', 'renderer', 'bundle', 'output-mode', 'subscore', 'xinkao-cloud', 'xinkao-campus', 'xinkao-intranet', 'xinkao-public', 'qiwang', 'marking-oss-xinkao', 'yunhen', 'willclass', 'qitian', 'taowei', 'yuejuantong', 'bfzks', 'mxlm', 'jtyjy', 'hsjjlk', 'baishi', 'xkw-cloud', 'eiduo', 'dcesa', 'review-evidence', 'question-guard', 'startup', 'startup-registration', 'startup-navigation', 'qiguang',
+        const fixtures = ['embedded-ui', 'diagnostic-export', 'workflow', 'model-catalog', 'api-endpoints', 'renderer', 'bundle', 'output-mode', 'subscore', 'xinkao-cloud', 'xinkao-campus', 'xinkao-intranet', 'xinkao-public', 'qiwang', 'marking-oss-xinkao', 'yunhen', 'willclass', 'qitian', 'taowei', 'yuejuantong', 'bfzks', 'mxlm', 'jtyjy', 'hsjjlk', 'onlyets-tenant', 'baishi', 'xkw-cloud', 'eiduo', 'dcesa', 'review-evidence', 'question-guard', 'startup', 'startup-registration', 'startup-navigation', 'qiguang',
             'browser-context-cookies', 'browser-context-local-storage', 'fuulea-single', 'fuulea-multi', 'fuulea-trial',
             'fuulea-forbidden', 'fuulea-foreign-route', 'congyi-trial', 'congyi-multi', 'congyi-rejected', 'congyi-navigation',
             'congyi-batch-flow', 'congyi-batch-rejected',
