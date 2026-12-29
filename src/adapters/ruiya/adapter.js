@@ -29,6 +29,7 @@ const RUIYA_TIMING = {
 
 const ONLYETS_V6_TENANTS = [
     ['mxlm.onlyets.com', '辽宁名校联盟阅卷服务平台'],
+    ['hsjjlk.onlyets.com', '考试服务云平台'],
     ['jtyjy.onlyets.com', '金太阳考试服务云平台'],
 ];
 const isOnlyEtsV6Host = host => ONLYETS_V6_TENANTS.some(([domain]) => domain === host);
@@ -58,7 +59,7 @@ const RuiyaAdapter = {
     urlPatterns: ['*://ruiya.onlyets.com/*', '*://*.yuejuan51.com/*', '*://yuejuan51.com/*',
         '*://*.yuejuantong.com/*', '*://yuejuantong.com/*',
         '*://www.bfzks.com/*', '*://bfzks.com/*', '*://mxlm.onlyets.com/mark/v6/view/*',
-        '*://jtyjy.onlyets.com/mark/v6/view/*'],
+        '*://hsjjlk.onlyets.com/mark/v6/view/*', '*://jtyjy.onlyets.com/mark/v6/view/*'],
     iconUrl: '',
 
     // ---------- 宿主判定 ----------
