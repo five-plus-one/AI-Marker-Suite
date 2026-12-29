@@ -946,6 +946,6 @@ const ZhixueAdapter = {
 };
 
 if (ZhixueAdapter.shouldInitialize()) {
-    window.__AI_MARKER_ADAPTER__ = typeof ZhixueHomeworkAdapter !== 'undefined' && ZhixueHomeworkAdapter.shouldInitialize()
+    window.__AI_MARKER_ADAPTER__ = typeof ZhixueHomeworkAdapter !== 'undefined' && ZhixueHomeworkAdapter.isHomeworkApp()
         ? ZhixueHomeworkAdapter : ZhixueAdapter;
 }
