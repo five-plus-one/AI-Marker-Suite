@@ -27,12 +27,13 @@ const RUIYA_TIMING = {
     ALLOW_RESOURCE_FALLBACK: false,
 };
 
-const ONLYETS_V6_TENANTS = [
-    ['mxlm.onlyets.com', '辽宁名校联盟阅卷服务平台'],
-    ['hsjjlk.onlyets.com', '考试服务云平台'],
-    ['jtyjy.onlyets.com', '金太阳考试服务云平台'],
-];
-const isOnlyEtsV6Host = host => ONLYETS_V6_TENANTS.some(([domain]) => domain === host);
+// 单级租户共用 V6 阅卷流程。睿芽与威科姆保留各自的多版本入口。
+const isOnlyEtsV6Host = host => host !== 'ruiya.onlyets.com' && host !== 'wyna.onlyets.com'
+    && /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.onlyets\.com$/.test(host);
+const ONLYETS_V6_NAMES = {
+    'mxlm.onlyets.com': '辽宁名校联盟阅卷服务平台',
+    'jtyjy.onlyets.com': '金太阳考试服务云平台',
+};
 const ONLYETS_V6_PATH = /^\/mark\/v6\/view\/[^/]+\/?$/;
 
 const RUIYA_TENANTS = [
@@ -40,14 +41,14 @@ const RUIYA_TENANTS = [
     ['yuejuan51.com', '恒佳阅卷'],
     ['yuejuantong.com', '悦卷通阅卷'],
     ['bfzks.com', '百分智考试服务'],
-    ...ONLYETS_V6_TENANTS,
 ];
 
 function getRuiyaTenant() {
     const hostname = (window.location.hostname || '').toLowerCase();
+    if (isOnlyEtsV6Host(hostname)) return [hostname, ONLYETS_V6_NAMES[hostname] || '考试服务云平台'];
     return RUIYA_TENANTS.find(([domain]) => {
         if (hostname === domain) return true;
-        if (isOnlyEtsV6Host(domain)) return false;
+        if (domain === 'ruiya.onlyets.com') return false;
         if (domain === 'bfzks.com') return hostname === 'www.bfzks.com';
         return hostname.endsWith(`.${domain}`);
     });
@@ -58,8 +59,7 @@ const RuiyaAdapter = {
     id: 'ruiya',
     urlPatterns: ['*://ruiya.onlyets.com/*', '*://*.yuejuan51.com/*', '*://yuejuan51.com/*',
         '*://*.yuejuantong.com/*', '*://yuejuantong.com/*',
-        '*://www.bfzks.com/*', '*://bfzks.com/*', '*://mxlm.onlyets.com/mark/v6/view/*',
-        '*://hsjjlk.onlyets.com/mark/v6/view/*', '*://jtyjy.onlyets.com/mark/v6/view/*'],
+        '*://www.bfzks.com/*', '*://bfzks.com/*', '*://*.onlyets.com/mark/v6/view/*'],
     iconUrl: '',
 
     // ---------- 宿主判定 ----------
