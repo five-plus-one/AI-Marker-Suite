@@ -128,8 +128,11 @@ test('百分智考试服务只在已支持的阅卷入口注册', () => {
 
 for (const [host, name] of [
     ['mxlm.onlyets.com', '辽宁名校联盟阅卷服务平台'],
+    ['hsjjlk.onlyets.com', '考试服务云平台'],
+    ['school-27.onlyets.com', '考试服务云平台'],
+    ['newwyna.onlyets.com', '考试服务云平台'],
     ['jtyjy.onlyets.com', '金太阳考试服务云平台'],
-]) test(name + '限定在 HTTPS 阅卷页', () => {
+]) test(host + ' 限定在 HTTPS 阅卷页', () => {
     const path = '/mark/v6/view/fixture';
     const result = run({ host, path });
     assert.deepStrictEqual(result.errors, []);
@@ -139,6 +142,7 @@ for (const [host, name] of [
         { host, path, protocol: 'http:' },
         { host, path: '/mark' },
         { host, path: '/mark/v6/view/' },
+        { host, path: '/mark/v5/view/fixture' },
         { host, path: '/mark/re/list/fixture' },
         { host, path: path + '/extra' },
         { host: 'school.' + host, path },
@@ -147,6 +151,19 @@ for (const [host, name] of [
         const result = run(form);
         assert.deepStrictEqual(result.errors, []);
         assert.strictEqual(result.writes.length, 0);
+    }
+});
+
+test('OnlyETS 主域、相邻域名和专用阅卷入口分流', () => {
+    const path = '/mark/v6/view/fixture';
+    for (const host of ['onlyets.com', 'school.onlyets.com.example.org', 'wyna.onlyets.com.example.org',
+        'school.ruiya.onlyets.com', 'school.wyna.onlyets.com', 'school-onlyets.com']) {
+        assert.deepStrictEqual(run({ host, path }).writes, []);
+    }
+    for (const [host, id] of [['ruiya.onlyets.com', 'ruiya'], ['wyna.onlyets.com', 'wuyuetong']]) {
+        const result = run({ host, path });
+        assert.strictEqual(result.writes.length, 1);
+        assert.strictEqual(result.winner.id, id);
     }
 });
 
