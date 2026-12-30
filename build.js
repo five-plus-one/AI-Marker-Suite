@@ -277,6 +277,7 @@ const BUILD_CONFIGS = [
                 '*://yuejuan.yuandingbang.cn/web/*',
                 '*://ls.xiaoxianai.cn/*',
                 '*://liankao.1000cb.com/Home/Mark*',
+                '*://kaoshi.1000cb.com/Home/Mark*',
                 '*://120.55.199.134/*',
                 '*://hb.leascent.com/home/index*',
                 '*://yc05.591yj.cn/home/index*',
