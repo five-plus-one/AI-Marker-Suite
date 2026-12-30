@@ -4,7 +4,9 @@ const vm = require('node:vm');
 const fs = require('node:fs');
 const source = fs.readFileSync(require('node:path').join(__dirname, '../src/adapters/youfen/adapter.js'), 'utf8');
 function setup(options = {}) {
-    const path = 'https://xzb-onlinemarking.oss-cn-beijing.aliyuncs.com/liankao/testdb/24/DILI';
+    const host = options.host || 'liankao.1000cb.com';
+    const directory = options.directory || 'liankao';
+    const path = 'https://xzb-onlinemarking.oss-cn-beijing.aliyuncs.com/' + directory + '/testdb/24/DILI';
     class Input {
         constructor(max = 5) { this.dataset = {max: String(max), min:'0', seg:'1.0'}; this._v = ''; }
         get value() { return this._v; } set value(v) { this._v = String(v); }
@@ -30,7 +32,7 @@ function setup(options = {}) {
         if (options.networkError) xhr.onFail?.();
         else xhr.onDone?.(options.response || {result:1});
     }};
-    w.location={host:'liankao.1000cb.com',hostname:'liankao.1000cb.com',pathname:'/Home/Mark',href:'http://liankao.1000cb.com/Home/Mark',origin:'http://liankao.1000cb.com'};
+    w.location=new URL('http://' + host + (options.pathname || '/Home/Mark'));
     w.document={querySelectorAll:selector=>selector==='.modal.in'?[]:inputs,
         querySelector:selector=>({'#scorePanel':{},'#imgPaper':img,'#chkAutoPost':auto,'#scoreOld':old,'#score':score,'#btnSumScore':button}[selector] || null)};
     w.ChangePanelFlag=()=>{w.panelFlag=1;input.value='';};
@@ -72,4 +74,30 @@ test('稀疏评分数组在写入任何原生值之前拒绝', async () => {
     assert.equal(a.fillScores(Array(fields.length)), false);
     assert.deepEqual(fields.map(unit => unit.element.value), before);
     assert.equal(await a.submitGrade(), false);
+});
+
+test('考试入口按当前题块取图、填分、保存并等待换卷', async () => {
+    const s = setup({host:'kaoshi.1000cb.com', directory:'kaoshi'});
+    assert.equal(await fill(s, [0]), true);
+    assert.equal(s.auto.checked, false);
+    assert.equal(s.w.panelFlag, 1);
+    assert.equal(s.clicks(), 0);
+    assert.match((await s.a.gatherAnswerImages())[0], /\/kaoshi\/testdb\/24\/DILI\/24930011\/0\.tif\?/);
+    assert.equal(await s.a.submitGrade(), true);
+    assert.equal(s.sent().score, 0);
+    assert.equal(await s.a.submitGrade(), false);
+    s.w.currentPaper = {...s.w.currentPaper, id:321, examCode:'24930012'};
+    assert.equal(await s.a.waitForNextPaper(), true);
+    assert.equal(s.a.fillScores([4]), false);
+});
+
+test('考试入口仅匹配阅卷页，两个入口各自校验图片目录', async () => {
+    const host = 'kaoshi.1000cb.com';
+    assert.equal(setup({host:host+'.example.org'}).a, undefined);
+    assert.equal(setup({host, pathname:'/Home/MarkOther'}).a, undefined);
+    for (const s of [setup({host}), setup({directory:'kaoshi'})]) {
+        assert.equal(s.a.getPaperIdentity(), null);
+        assert.equal((await s.a.gatherAnswerImages()).length, 0);
+        assert.equal(s.a.fillScores([3]), false);
+    }
 });
