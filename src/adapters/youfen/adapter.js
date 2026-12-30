@@ -1,8 +1,8 @@
 // 优分优学：按原生题块获取答卷，独立校验填分与保存结果。
 const YoufenAdapter = {
     id: 'youfen', name: '优分优学', iconUrl: '',
-    urlPatterns: ['*://liankao.1000cb.com/Home/Mark*'],
-    shouldInitialize() { return window.location.hostname === 'liankao.1000cb.com' && window.location.pathname === '/Home/Mark'; },
+    urlPatterns: ['*://liankao.1000cb.com/Home/Mark*', '*://kaoshi.1000cb.com/Home/Mark*'],
+    shouldInitialize() { return ['liankao.1000cb.com', 'kaoshi.1000cb.com'].includes(window.location.hostname) && window.location.pathname === '/Home/Mark'; },
     _page() { return typeof unsafeWindow !== 'undefined' ? unsafeWindow : window; },
     _number(v) {
         if (typeof v !== 'number' && (typeof v !== 'string' || !/^\d+(?:\.\d+)?$/.test(v))) return null;
@@ -53,9 +53,10 @@ const YoufenAdapter = {
             || !img.src.startsWith('data:image/png;base64,')) return null;
         let base;
         try { base = new URL(t.path); } catch (_) { return null; }
+        const directory = window.location.hostname === 'kaoshi.1000cb.com' ? 'kaoshi' : 'liankao';
         if (base.protocol !== 'https:' || base.hostname !== 'xzb-onlinemarking.oss-cn-beijing.aliyuncs.com'
             || base.port || base.username || base.password || base.search || base.hash
-            || !base.pathname.startsWith(`/liankao/${w.project.dataBaseName}/${w.project.proId}/`)) return null;
+            || !base.pathname.startsWith(`/${directory}/${w.project.dataBaseName}/${w.project.proId}/`)) return null;
         const files = p.url.split(';');
         if (files.some(file => !/^\d+\.(?:tif|tiff|png|jpg|jpeg)$/i.test(file))) return null;
         const rects = String(t.rect || '').split(',').map(rect => rect.split('-').map(Number));
