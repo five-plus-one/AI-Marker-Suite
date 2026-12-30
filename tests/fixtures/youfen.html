@@ -10,7 +10,8 @@ window.GM_getValue=(k,v)=>storage[k]??v;window.GM_setValue=(k,v)=>storage[k]=v;w
 window.GM_xmlhttpRequest=opts=>{queueMicrotask(()=>opts.onload?.({status:200,response:new Uint8Array([137,80,78,71]).buffer}));return{abort(){}}};
 var project={dataBaseName:'testdb',proId:24,subId:11};
 var question={questionIndex:2,arb:'default',xzt:'0'};
-var currentItem={saveType:1,path:'https://xzb-onlinemarking.oss-cn-beijing.aliyuncs.com/liankao/testdb/24/DILI',mode:0,index:2,title:'16.2',maxScore:5,minScore:0,interval:1,optionalTitle:'0',stepSet:'',rect:'0-90-1243-1478-290'};
+const directory=location.hostname==='kaoshi.1000cb.com'?'kaoshi':'liankao';
+var currentItem={saveType:1,path:'https://xzb-onlinemarking.oss-cn-beijing.aliyuncs.com/'+directory+'/testdb/24/DILI',mode:0,index:2,title:'16.2',maxScore:5,minScore:0,interval:1,optionalTitle:'0',stepSet:'',rect:'0-90-1243-1478-290'};
 function paper(id,examCode){return{id,examCode,url:'0.tif;1.tif',proId:24,subId:'11',questionIndex:'2',optionalTitle:'0',dataBaseName:'testdb',path:currentItem.path,mode:0,scoreMode:0,arb:'default',date:null,stepScore:null}}
 var currentPaper=paper(320,'24930011'),panelFlag=0,commitable=true,keyEnabled=true,drawTag='default',paperTag='default',direction=1;
 var prefilters=[],saves=0,fail=false;
@@ -32,7 +33,7 @@ try{
  const a=window.__AI_MARKER_ADAPTER__;
  check(a?.id==='youfen'&&document.querySelectorAll('.ai-grade-btn').length===1,'完整脚本识别平台并显示唯一入口');
  check(await a.prepareGrading()&&!document.querySelector('#chkAutoPost').checked&&panelFlag===1,'切换键盘给分并关闭平台自动提交');
- const urls=await a.gatherAnswerImages(),identity=a.getPaperIdentity();check(urls.length===1&&identity&&urls[0].includes('crop,x_90,y_1243,w_1478,h_290'),'原生题块与答卷绑定');
+ const urls=await a.gatherAnswerImages(),identity=a.getPaperIdentity();check(urls.length===1&&identity&&urls[0].includes('/'+directory+'/testdb/24/')&&urls[0].includes('crop,x_90,y_1243,w_1478,h_290'),'原生题块与答卷绑定');
  const detached=a.fetchImageAsBase64;check((await detached(urls[0])).length>0,'独立下载入口可用');
  check(a.getScoreInputs()[0].maxScore===5&&a.getQuestionContext().question==='16.2','题号与满分正确');
  check(!a.fillScores([1.5])&&!a.fillScores([6]),'拒绝超分和错误步长');
